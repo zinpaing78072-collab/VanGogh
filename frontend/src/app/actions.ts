@@ -64,12 +64,13 @@ export function browseTitle(key: DomainKey, kind: QueryKind): string {
 /** Switch the visible form. The session's own view decides browse vs detail. */
 export function activateDomain(key: DomainKey): void {
   setState((state) => {
-    // From Settings/Profile the same form's button must still leave the
-    // overlay, so only Browse and Detail are "already there" no-ops.
+    // From Settings/Profile/My Lists the same form's button must still leave
+    // the overlay, so only Browse and Detail are "already there" no-ops.
     if (
       state.activeDomain === key &&
       state.view !== "settings" &&
-      state.view !== "profile"
+      state.view !== "profile" &&
+      state.view !== "lists"
     ) {
       return state;
     }

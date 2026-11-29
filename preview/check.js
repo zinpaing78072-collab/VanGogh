@@ -1517,6 +1517,12 @@ const TESTS = [
             await click('#sidebarNav [data-nav="favorites"]');
             const viaFavorites = await view();
 
+            // The form the user came from must leave My Lists on the first
+            // click, not be swallowed as an "already here" no-op.
+            await click('#sidebarNav [data-domain="movie"]');
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const backToForm = await view();
+
             const progressCount = allAgain.cards.filter(card => card.status === "progress").length;
             const musicCard = open.cards.filter(card => card.form === "Music")[0];
             const movieCard = open.cards.filter(card => card.form === "Movies")[0];
@@ -1584,6 +1590,9 @@ const TESTS = [
                         && viaFavorites.favoritesPressed === "true"
                         && viaFavorites.cards.every(card => card.favorite),
                     viaFavorites.cards.length + " / " + viaFavorites.favoritesPressed),
+                check("the covered form's own button leaves My Lists on the first click",
+                    !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
+                    backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
             ];
         }

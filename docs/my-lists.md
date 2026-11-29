@@ -72,6 +72,10 @@ a second run never resurrects a row the user removed. The preview harness
 - Actions per row: favorite, advance (want → progress → done → want) and
   remove. Clicking the row opens that form's detail view; `detailReturn` makes
   Back/Escape return to the queue.
+- The "already on this form" no-op applies only to Browse and Detail: the form
+  button for the form *under* My Lists still leaves the queue on the first
+  click (`switchDomain` / `activateDomain` exclude `view === "lists"`), and
+  leaving the queue does not overwrite the covered form's saved scroll.
 - Detail pages share `useSavedItem` (`hooks/useLibrary.ts`), so their
   bookmark/star buttons read and write the same rows the queue paints.
 - `styles/library.css` uses role tokens only — a theme decorates it, never
