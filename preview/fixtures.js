@@ -244,7 +244,7 @@
 
 
     /* My Lists sample rows — the same shape the SQLite seed uses (LibraryItem).
-     * Coverage: every form, every status, both list memberships, a progress bar
+     * Coverage: every form, every status, favorites on and off, a progress bar
      * and a personal note. `savedAt` is newest-first so the queue's order is
      * visible without a sort control. */
     var library = [
@@ -253,7 +253,7 @@
             year: 2010, meta: "Science Fiction \u00b7 2h 28m", rating: "8.4",
             artUrl: "posters/inception.jpg",
             overview: "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea.",
-            watchlist: false, favorite: true, status: "done", progress: 100,
+            watchlist: true, favorite: true, status: "done", progress: 100,
             note: "The spinning top still wins arguments.", savedAt: "2026-11-22T20:00:00Z"
         },
         {
@@ -261,7 +261,7 @@
             year: 1965, meta: "592 pages \u00b7 Science fiction", rating: "4.2",
             artUrl: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
             overview: "The desert planet Arrakis is the only source of the spice, and the most dangerous place in the universe.",
-            watchlist: false, favorite: true, status: "done", progress: 100,
+            watchlist: true, favorite: true, status: "done", progress: 100,
             note: "The spice must flow. So must my re-read.", savedAt: "2026-11-24T18:00:00Z"
         },
         {
@@ -269,7 +269,7 @@
             year: 2022, meta: "Pop \u00b7 3:20", rating: "",
             artUrl: "https://images.genius.com/b0a4a333ab573ec339f47e0761dd804a.1000x1000x1.jpg",
             overview: "The lead single from Midnights, a self-aware pop portrait of insomnia and insecurity.",
-            watchlist: false, favorite: true, status: "done", progress: 100,
+            watchlist: true, favorite: true, status: "done", progress: 100,
             note: "", savedAt: "2026-11-23T20:00:00Z"
         },
         {

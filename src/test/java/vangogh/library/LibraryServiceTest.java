@@ -1,5 +1,6 @@
 package vangogh.library;
 
+import io.vavr.control.Either;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -9,17 +10,22 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The SQLite store behind My Lists. The sample seed is off here, so each test
- * sees exactly the rows it writes; a second test seeds once and proves the
- * sample library lands only on an empty database.
+ * My Lists over the storage layer. The sample seed is off here, so each test
+ * sees exactly the rows it writes; the last test seeds once and proves the
+ * sample library lands only on an empty queue.
  */
-class LibraryStoreTest {
+class LibraryServiceTest {
 
     @TempDir
     Path temp;
 
-    private LibraryStore store() {
-        return new LibraryStore(temp.resolve("library.db"), false);
+    private LibraryService library() {
+        return new LibraryService(temp.resolve("library.db"), false);
+    }
+
+    private static <T> T ok(Either<?, T> result) {
+        assertTrue(result.isRight(), () -> "expected a right, got " + result);
+        return result.get();
     }
 
     private static LibraryItem movie(String id, String title, boolean watchlist, boolean favorite) {
@@ -35,20 +41,20 @@ class LibraryStoreTest {
     }
 
     @Test
-    void aFreshStoreIsEmpty() {
-        LibraryStore store = store();
+    void aFreshLibraryIsEmpty() {
+        LibraryService library = library();
 
-        assertTrue(store.isEmpty());
-        assertEquals(List.of(), store.loadAll());
+        assertTrue(library.isEmpty());
+        assertEquals(List.of(), ok(library.load()));
     }
 
     @Test
-    void saveThenLoadRoundTripsEveryField() {
-        LibraryStore store = store();
+    void saveThenLoadRoundTripsTheCardAndTheRow() {
+        LibraryService library = library();
 
-        store.save(movie("27205", "Inception", true, true));
+        ok(library.save(movie("27205", "Inception", true, true)));
 
-        List<LibraryItem> items = store.loadAll();
+        List<LibraryItem> items = ok(library.load());
         assertEquals(1, items.size());
         LibraryItem item = items.get(0);
         assertEquals("27205", item.id());
@@ -69,18 +75,18 @@ class LibraryStoreTest {
 
     @Test
     void savingTheSameKeyTwiceUpdatesInsteadOfDuplicating() {
-        LibraryStore store = store();
-        store.save(movie("27205", "Inception", true, false));
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, false)));
 
         LibraryItem updated = new LibraryItem("27205", "movie", "Inception",
                 "Christopher Nolan", 2010, "Science Fiction · 2h 28m", "8.4",
                 "https://image.tmdb.org/t/p/w500/poster.jpg", "A dream heist.",
-                false, true, LibraryItem.DONE, 100, "Watched it twice.", "2026-11-23T20:00:00Z");
-        store.save(updated);
+                true, true, LibraryItem.DONE, 100, "Watched it twice.", "2026-11-23T20:00:00Z");
+        ok(library.save(updated));
 
-        List<LibraryItem> items = store.loadAll();
+        List<LibraryItem> items = ok(library.load());
         assertEquals(1, items.size());
-        assertFalse(items.get(0).watchlist());
+        assertTrue(items.get(0).watchlist());
         assertTrue(items.get(0).favorite());
         assertEquals(LibraryItem.DONE, items.get(0).status());
         assertEquals(100, items.get(0).progress());
@@ -89,13 +95,13 @@ class LibraryStoreTest {
 
     @Test
     void theSameSourceIdCanLiveInTwoForms() {
-        LibraryStore store = store();
-        store.save(movie("Dune", "Dune", true, false));
-        store.save(new LibraryItem("Dune", "book", "Dune", "Frank Herbert", 1965,
+        LibraryService library = library();
+        ok(library.save(movie("Dune", "Dune", true, false)));
+        ok(library.save(new LibraryItem("Dune", "book", "Dune", "Frank Herbert", 1965,
                 "592 pages", "4.2", "https://covers.openlibrary.org/b/id/1-L.jpg", "",
-                false, true, LibraryItem.WANT, 0, "", "2026-11-20T18:00:00Z"));
+                true, true, LibraryItem.WANT, 0, "", "2026-11-20T18:00:00Z")));
 
-        List<LibraryItem> items = store.loadAll();
+        List<LibraryItem> items = ok(library.load());
         assertEquals(2, items.size());
         assertEquals(java.util.Set.of("movie:Dune", "book:Dune"),
                 items.stream().map(LibraryItem::key).collect(java.util.stream.Collectors.toSet()));
@@ -103,40 +109,69 @@ class LibraryStoreTest {
 
     @Test
     void loadIsNewestSaveFirst() {
-        LibraryStore store = store();
-        store.save(movieAt("1", "Oldest", "2026-01-01T00:00:00Z", true, false));
-        store.save(movieAt("2", "Newest", "2026-11-01T00:00:00Z", true, false));
+        LibraryService library = library();
+        ok(library.save(movieAt("1", "Oldest", "2026-01-01T00:00:00Z", true, false)));
+        ok(library.save(movieAt("2", "Newest", "2026-11-01T00:00:00Z", true, false)));
 
         assertEquals(List.of("Newest", "Oldest"),
-                store.loadAll().stream().map(LibraryItem::title).toList());
+                ok(library.load()).stream().map(LibraryItem::title).toList());
     }
 
     @Test
-    void removeDropsTheRowAndItsListMembership() {
-        LibraryStore store = store();
-        store.save(movie("27205", "Inception", true, true));
+    void aToggleKeepsTheOriginalSaveDateSoTheQueueDoesNotReorder() {
+        LibraryService library = library();
+        ok(library.save(movieAt("1", "First", "2026-01-01T00:00:00Z", true, false)));
+        ok(library.save(movieAt("2", "Second", "2026-06-01T00:00:00Z", true, false)));
 
-        store.remove("movie:27205");
+        ok(library.save(movieAt("1", "First", "2026-11-01T00:00:00Z", true, true)));
 
-        assertTrue(store.isEmpty());
-        assertEquals(List.of(), store.loadAll());
+        assertEquals(List.of("Second", "First"),
+                ok(library.load()).stream().map(LibraryItem::title).toList());
+    }
+
+    @Test
+    void removeDropsTheQueueRow() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+
+        ok(library.remove("movie:27205"));
+
+        assertTrue(library.isEmpty());
+        assertEquals(List.of(), ok(library.load()));
     }
 
     @Test
     void removeOfAMissingKeyIsANoOp() {
-        LibraryStore store = store();
+        LibraryService library = library();
 
-        store.remove("movie:nope");
+        ok(library.remove("movie:nope"));
 
-        assertTrue(store.isEmpty());
+        assertTrue(library.isEmpty());
     }
 
     @Test
-    void theSampleLibrarySeedsAnEmptyDatabaseOnce() {
-        Path db = temp.resolve("seeded.db");
-        LibraryStore first = new LibraryStore(db, true);
+    void removeWithoutAKeyIsRefused() {
+        LibraryService library = library();
 
-        List<LibraryItem> seeded = first.loadAll();
+        assertTrue(library.remove(" ").isLeft());
+        assertTrue(library.remove(null).isLeft());
+    }
+
+    @Test
+    void saveWithoutAnIdIsRefused() {
+        LibraryService library = library();
+
+        assertTrue(library.save(movie("  ", "Nameless", true, false)).isLeft());
+        assertTrue(library.load().isRight());
+        assertTrue(library.isEmpty());
+    }
+
+    @Test
+    void theSampleLibrarySeedsAnEmptyQueueOnce() {
+        Path db = temp.resolve("seeded.db");
+        LibraryService first = new LibraryService(db, true);
+
+        List<LibraryItem> seeded = ok(first.load());
         assertFalse(seeded.isEmpty());
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("movie")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("music")));
@@ -144,13 +179,13 @@ class LibraryStoreTest {
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("game")));
         assertTrue(seeded.stream().allMatch(item -> !item.artUrl().isBlank()));
 
-        first.remove("movie:27205");
-        int afterRemoval = first.loadAll().size();
+        ok(first.remove("movie:27205"));
+        int afterRemoval = ok(first.load()).size();
 
         // A second open must not re-seed (the user removed a row on purpose).
-        LibraryStore second = new LibraryStore(db, true);
-        assertEquals(afterRemoval, second.loadAll().size());
-        assertFalse(second.loadAll().stream().anyMatch(item -> item.id().equals("27205")));
+        LibraryService second = new LibraryService(db, true);
+        assertEquals(afterRemoval, ok(second.load()).size());
+        assertFalse(ok(second.load()).stream().anyMatch(item -> item.id().equals("27205")));
     }
 
     @Test

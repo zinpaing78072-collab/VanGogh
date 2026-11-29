@@ -9,7 +9,8 @@ import { songDraft } from "../../../lib/library";
 import { hidePlayer, resetPlayer, seekPlayer, togglePlayer } from "./player";
 
 /**
- * Song detail: the bento layout from prototypes/song-detail-layouts/bento.html.
+ * Song detail: the bento layout — a 12-column dashboard of artwork, credits
+ * and the player.
  *
  * Data arrives from the Genius detail pair; the reply carries the hero artwork
  * as a data URI, so there is no separate art drain. Lyrics, duration and audio

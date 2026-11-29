@@ -3,7 +3,7 @@
  * Same glass vocabulary as the movie/song detail screens: the tiles reuse
  * --panel, --border and the gold accent; the sidebar/header are the app shell
  * and are untouched here. Layout follows
- * prototypes/book-detail-layouts/bento.html: a 12-column dashboard with
+ * The layout is a 12-column dashboard with
  * cover / identity / record on the first row, the description beside the
  * similar rail, then editions beside the author card. The responsive ladder
  * folds that to 6 columns, then to one stack.

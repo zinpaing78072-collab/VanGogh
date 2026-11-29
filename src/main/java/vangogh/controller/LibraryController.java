@@ -3,11 +3,12 @@ package vangogh.controller;
 import build.krema.core.KremaCommand;
 import build.krema.core.event.EventEmitter;
 import io.vavr.control.Option;
+import vangogh.error.FetchError;
 import vangogh.library.DefaultLibraryArtFetcher;
 import vangogh.library.LibraryArtFetcher;
 import vangogh.library.LibraryItem;
 import vangogh.library.LibraryReply;
-import vangogh.library.LibraryStore;
+import vangogh.library.LibraryService;
 
 import java.util.List;
 import java.util.Map;
@@ -23,14 +24,14 @@ import java.util.concurrent.atomic.AtomicInteger;
  * and the page drains it through {@link #pollLibraryArt()}, exactly like the
  * browse poster streams.
  *
- * <p>The page keys rows by {@code form:id}; the same key is the store's primary
- * key, so two forms can share a source id without colliding.
+ * <p>The page keys rows by {@code form:id}; the service maps that key onto the
+ * shared {@code item}/{@code saved} tables.
  */
 public class LibraryController {
 
     private static final int IO_THREADS = 4;
 
-    private final LibraryStore store;
+    private final LibraryService library;
     private final LibraryArtFetcher artFetcher;
     private final ExecutorService executor;
 
@@ -45,13 +46,13 @@ public class LibraryController {
     private final AtomicInteger artGeneration = new AtomicInteger();
 
     public LibraryController() {
-        this(new LibraryStore(), new DefaultLibraryArtFetcher(),
+        this(new LibraryService(), new DefaultLibraryArtFetcher(),
                 Executors.newFixedThreadPool(IO_THREADS));
     }
 
     /** Package-private seam: tests use a temp database and a stub fetcher. */
-    LibraryController(LibraryStore store, LibraryArtFetcher artFetcher, ExecutorService executor) {
-        this.store = store;
+    LibraryController(LibraryService library, LibraryArtFetcher artFetcher, ExecutorService executor) {
+        this.library = library;
         this.artFetcher = artFetcher;
         this.executor = executor;
     }
@@ -63,11 +64,7 @@ public class LibraryController {
     /** The whole library, newest save first. Artwork is a separate stream. */
     @KremaCommand
     public LibraryReply loadLibrary() {
-        try {
-            return LibraryReply.ok(store.loadAll());
-        } catch (RuntimeException e) {
-            return LibraryReply.error("Could not load My Lists: " + e.getMessage());
-        }
+        return library.load().fold(LibraryController::error, LibraryReply::ok);
     }
 
     /**
@@ -77,28 +74,16 @@ public class LibraryController {
      */
     @KremaCommand
     public LibraryReply saveLibraryItem(LibraryItem item) {
-        if (item == null || item.id().isBlank()) {
-            return LibraryReply.error("Cannot save an item without an id.");
-        }
-        try {
-            store.save(item);
-            return LibraryReply.ok(store.loadAll());
-        } catch (RuntimeException e) {
-            return LibraryReply.error("Could not save to My Lists: " + e.getMessage());
-        }
+        return library.save(item)
+                .flatMap(ok -> library.load())
+                .fold(LibraryController::error, LibraryReply::ok);
     }
 
     @KremaCommand
     public LibraryReply removeLibraryItem(String key) {
-        if (key == null || key.isBlank()) {
-            return LibraryReply.error("Cannot remove an item without a key.");
-        }
-        try {
-            store.remove(key);
-            return LibraryReply.ok(store.loadAll());
-        } catch (RuntimeException e) {
-            return LibraryReply.error("Could not remove from My Lists: " + e.getMessage());
-        }
+        return library.remove(key)
+                .flatMap(ok -> library.load())
+                .fold(LibraryController::error, LibraryReply::ok);
     }
 
     /**
@@ -109,25 +94,25 @@ public class LibraryController {
      */
     @KremaCommand
     public int refreshLibraryArt() {
-        try {
-            List<LibraryItem> items = store.loadAll();
-            int generation = artGeneration.incrementAndGet();
-            artQueue.clear();
-            artDelivered.set(0);
-            artSkipped.set(0);
-
-            List<LibraryItem> posterable = items.stream()
-                    .filter(item -> !item.artUrl().isBlank())
-                    .toList();
-            artTotal.set(posterable.size());
-
-            for (LibraryItem item : posterable) {
-                executor.submit(() -> fetchArt(item, generation));
-            }
-            return posterable.isEmpty() ? -1 : posterable.size();
-        } catch (RuntimeException e) {
+        Option<java.util.List<LibraryItem>> loaded = library.load().toOption();
+        if (loaded.isEmpty()) {
             return -1;
         }
+        List<LibraryItem> items = loaded.get();
+        int generation = artGeneration.incrementAndGet();
+        artQueue.clear();
+        artDelivered.set(0);
+        artSkipped.set(0);
+
+        List<LibraryItem> posterable = items.stream()
+                .filter(item -> !item.artUrl().isBlank())
+                .toList();
+        artTotal.set(posterable.size());
+
+        for (LibraryItem item : posterable) {
+            executor.submit(() -> fetchArt(item, generation));
+        }
+        return posterable.isEmpty() ? -1 : posterable.size();
     }
 
     /**
@@ -152,8 +137,11 @@ public class LibraryController {
         return Math.max(outstanding, 0);
     }
 
-    // -------------------------------------------------------------- artwork
+    private static LibraryReply error(FetchError error) {
+        return LibraryReply.error(FetchError.uiMessage(error));
+    }
 
+    // -------------------------------------------------------------- artwork
     /**
      * A generation guards the stream: an older prefetch (started by a previous
      * refresh) must not land in the new one. The services' image caches make a

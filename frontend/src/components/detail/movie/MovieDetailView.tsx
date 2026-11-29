@@ -11,7 +11,8 @@ import { movieDraft } from "../../../lib/library";
 import { youtubeEmbedUrl, youtubeVideoId } from "../../../lib/youtube";
 
 /**
- * Movie detail: the bento layout from prototypes/movie-detail-layouts/bento.html.
+ * Movie detail: the bento layout — a 12-column dashboard with poster,
+ * identity and details on the first row.
  *
  * Artwork arrives by slot through the movieDetailArt drain — poster, cast:<i>,
  * still:<i>, similar:<id> — and each slot keeps its placeholder until its data

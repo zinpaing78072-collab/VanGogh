@@ -9,7 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import vangogh.library.LibraryArtFetcher;
 import vangogh.library.LibraryItem;
 import vangogh.library.LibraryReply;
-import vangogh.library.LibraryStore;
+import vangogh.library.LibraryService;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -42,8 +42,8 @@ class LibraryControllerTest {
         pools.forEach(ExecutorService::shutdownNow);
     }
 
-    private LibraryStore store() {
-        return new LibraryStore(temp.resolve("library.db"), false);
+    private LibraryService library() {
+        return new LibraryService(temp.resolve("library.db"), false);
     }
 
     private static LibraryItem item(String id, String title) {
@@ -101,7 +101,7 @@ class LibraryControllerTest {
 
     @Test
     void loadOnAnEmptyStoreAnswersOkWithNoItems() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
 
         LibraryReply reply = controller.loadLibrary();
 
@@ -114,7 +114,7 @@ class LibraryControllerTest {
 
     @Test
     void loadingTheLibraryDoesNotStartArtworkOnItsOwn() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
         controller.saveLibraryItem(item("1", "Inception"));
 
         controller.loadLibrary();
@@ -125,7 +125,7 @@ class LibraryControllerTest {
 
     @Test
     void saveThenLoadReturnsTheWholeLibraryNewestFirst() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
 
         controller.saveLibraryItem(itemAt("1", "Inception", "2026-11-01T20:00:00Z"));
         LibraryReply reply = controller.saveLibraryItem(itemAt("2", "Interstellar", "2026-11-22T20:00:00Z"));
@@ -138,7 +138,7 @@ class LibraryControllerTest {
 
     @Test
     void saveWithoutAnIdIsRefused() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
 
         LibraryReply reply = controller.saveLibraryItem(item("  ", "Nameless"));
 
@@ -149,7 +149,7 @@ class LibraryControllerTest {
 
     @Test
     void removeDropsTheItemAndReturnsTheRest() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
         controller.saveLibraryItem(item("1", "Inception"));
         controller.saveLibraryItem(item("2", "Interstellar"));
 
@@ -162,7 +162,7 @@ class LibraryControllerTest {
 
     @Test
     void removeWithoutAKeyIsRefused() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
 
         assertEquals("error", controller.removeLibraryItem(" ").status());
         assertEquals("error", controller.removeLibraryItem(null).status());
@@ -170,7 +170,7 @@ class LibraryControllerTest {
 
     @Test
     void artworkStreamsThroughTheDrainAsKeyedEvents() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
         var emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
@@ -196,7 +196,7 @@ class LibraryControllerTest {
 
     @Test
     void aFailedArtworkFetchCountsAsSkippedAndStillCompletes() {
-        var controller = new LibraryController(store(), FLAKY_ART, pool());
+        var controller = new LibraryController(library(), FLAKY_ART, pool());
         controller.setEventEmitter(new TestEventEmitter());
         controller.saveLibraryItem(new LibraryItem("bad", "movie", "Bad Art", "", 2010,
                 "", "", "https://example.test/bad.jpg", "", true, false,
@@ -209,7 +209,7 @@ class LibraryControllerTest {
 
     @Test
     void anItemWithoutArtworkNeverEntersTheStream() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
         var emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
@@ -223,7 +223,7 @@ class LibraryControllerTest {
 
     @Test
     void aLoadWithNoEmitterStillCompletesTheDrain() {
-        var controller = new LibraryController(store(), STUB_ART, pool());
+        var controller = new LibraryController(library(), STUB_ART, pool());
         controller.saveLibraryItem(item("1", "Inception"));
         controller.refreshLibraryArt();
 

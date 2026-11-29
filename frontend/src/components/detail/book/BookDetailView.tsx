@@ -10,7 +10,8 @@ import { secureLink } from "../../../lib/format";
 import { bookDraft } from "../../../lib/library";
 
 /**
- * Book detail: the bento layout from prototypes/book-detail-layouts/bento.html.
+ * Book detail: the bento layout — a 12-column dashboard of cover, record
+ * ledger and description.
  *
  * Artwork streams by slot — cover, author, edition:<i>, similar:<workKey> —
  * and the author slot paints twice (identity byline and author tile). A

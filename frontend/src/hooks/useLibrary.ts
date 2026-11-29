@@ -105,26 +105,22 @@ export async function saveLibraryDraft(draft: LibraryDraft): Promise<void> {
 }
 
 /**
- * Turn a detail page's star or bookmark on and off. Dropping the last list
- * membership removes the row — a saved item always belongs to at least one
- * list. `savedAt` is preserved so a toggle never reorders the queue.
+ * Turn a detail page's bookmark on and off. The saved row *is* the My Lists
+ * membership — storage has no separate watchlist flag — so dropping the
+ * bookmark removes the row even when it is favorited; a favorite always
+ * belongs to the queue.
  */
-export async function toggleLibraryFavorite(item: LibraryItem): Promise<void> {
-  const favorite = !item.favorite;
-  if (!favorite && !item.watchlist) {
+export async function toggleLibraryWatchlist(item: LibraryItem): Promise<void> {
+  if (item.watchlist) {
     await removeLibraryEntry(item);
     return;
   }
-  await saveLibraryDraft({ ...item, favorite });
+  await saveLibraryDraft({ ...item, watchlist: true });
 }
 
-export async function toggleLibraryWatchlist(item: LibraryItem): Promise<void> {
-  const watchlist = !item.watchlist;
-  if (!watchlist && !item.favorite) {
-    await removeLibraryEntry(item);
-    return;
-  }
-  await saveLibraryDraft({ ...item, watchlist });
+/** Favorites are a flag on a saved row, so clearing it keeps the row. */
+export async function toggleLibraryFavorite(item: LibraryItem): Promise<void> {
+  await saveLibraryDraft({ ...item, favorite: !item.favorite });
 }
 
 export async function removeLibraryEntry(item: LibraryItem): Promise<void> {

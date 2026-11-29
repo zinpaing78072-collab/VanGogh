@@ -10,7 +10,7 @@ VanGogh is a desktop application (Java 25 + Krema 0.3.2 system webview) that rec
 - **Input**: A keyword or content name (e.g. `"Inception"`, `"Taylor Swift"`, `"Minecraft"`)
 - **Output**: Related content across Movies, Music, Books, and Games (all four wired)
 - **Mechanism**: The frontend invokes `requestMovies` / `requestGames` / `requestGeniusMusic` / `requestBooks` — these `@KremaCommand` handlers only *kick off* the IO-pool fetch and return the request's generation immediately (blocking the UI thread on network I/O froze the window; see the Windows constraint below). Card metadata arrives through the `pollMovieData` / `pollGameData` / `pollGeniusMusicData` / `pollBookData` drains (`pending` / `done` / `error` / `superseded`); artwork streams through the `pollMoviePosters` / `pollGamePosters` / `pollGeniusMusicPosters` / `pollBookCovers` drains (emitting `"poster"` / `"gamePoster"` / `"musicPoster"` / `"bookCover"`). Skeleton cards show while a fetch is in flight.
-- **Navigation**: a collapsible sidebar switches the content form with one button per form (Music / Movies / Books / Games) — all four connect to their APIs (TMDB, TheGamesDB, Genius, Open Library). **Settings** (sidebar foot) opens two cards: **Appearance** (theme picker, read/written through `loadTheme` / `saveTheme` into `~/.van-gogh/theme.conf`) and **AI recommendations** (reads and writes `~/.van-gogh/llm.conf` through `loadLlmSettings` / `saveLlmSettings`, so a key saved there is the key the engine uses). The other menu items (Home, My Lists, Favorites) and the notification button are shell chrome with no backend yet; the header avatar opens the **Profile** page (a presentation slice: identity, universe stats and collection tiles, with no profile store behind it). `Menu` and `Library` are section labels, not destinations.
+- **Navigation**: a collapsible sidebar switches the content form with one button per form (Music / Movies / Books / Games) — all four connect to their APIs (TMDB, TheGamesDB, Genius, Open Library). **Settings** (sidebar foot) opens two cards: **Appearance** (theme picker, read/written through `loadTheme` / `saveTheme` into `~/.van-gogh/theme.conf`) and **AI recommendations** (reads and writes `~/.van-gogh/llm.conf` through `loadLlmSettings` / `saveLlmSettings`, so a key saved there is the key the engine uses). **My Lists** and **Favorites** are one destination with two filters: the saved-item queue, Favorites being the same queue with the favorites filter on (see `docs/my-lists.md`). **Home** and the notification button are still shell chrome with no backend; the header avatar opens the **Profile** page (a presentation slice: identity, universe stats and collection tiles, with no profile store behind it). `Menu` and `Library` are section labels, not destinations.
 
 ### Tech stack
 - **Language**: Java 25 (LTS), compiled with `--release 25`
@@ -57,7 +57,8 @@ VanGogh is a desktop application (Java 25 + Krema 0.3.2 system webview) that rec
     until those sources land)
   - `BookController`, `OpenLibraryBookService`, and `OpenLibraryClient` — Open Library search/weekly-trending and cover streaming (books are the design-system Book Card: poster-card layout, `year  Author · N pages` meta, own click detail); `requestBooks` with `kind=recommend` routes through the LLM engine (books resolved by `BookResolver`). `requestBookDetail` / `pollBookDetail` / `pollBookDetailArt` resolve one work (identity, record ledger, description + subjects, editions, author card, similar rail) with `BookDetailMapper` folding the work/editions/ratings/author payloads, and stream cover/author/edition/similar artwork as data URIs through `bookDetailArt` events keyed by slot (`cover`, `author`, `edition:<i>`, `similar:<workKey>`); the identity's **Browse sample** action embeds the first scanned edition (`ocaid` from the editions payload) in the Internet Archive BookReader as an in-page overlay above the shell — full pages for public-domain works, the library's preview for lending-restricted scans
   - `vangogh.theme.ThemeConfig` + `ThemeController` — the skin picker: `loadTheme` / `saveTheme` (synchronous, `~/.van-gogh/theme.conf`), reply `{status, theme, themes}`, so the Settings chips are rendered from the Java registry (`ThemeConfig.KNOWN`) and the page carries no theme ids, labels or colours. Theme = CSS only: `frontend/src/theme/theme.ts` moves `html[data-theme]` and the `#themeSkin` href. See `docs/themes.md`
-  - `vangogh.storage` — the persistence layer (data only): `Database` owns the SQLite file (`~/.van-gogh/vangogh.db` by default), applies the committed DDL once behind `PRAGMA user_version`, and serializes every read/write through one connection. Five repositories (`UserRepository`, `ItemRepository`, `SavedRepository`, `SearchRepository`, `SearchItemRepository`) are typed by jOOQ classes generated at build time from `src/main/resources/db/schema.sql` — the build runs that DDL into `target/codegen.db` and reverse-engineers it, so nothing generated is committed and no developer database is required. Domain records live in `vangogh.storage.model`; DB failures are `FetchError.Storage`. No commands, no UI, and neither shell opens the database yet — the first My Lists slice wires it. Design: `docs/superpowers/specs/2026-11-26-storage-schema-design.md`
+  - `vangogh.storage` — the persistence layer (data only): `Database` owns the SQLite file (`~/.van-gogh/vangogh.db` by default), applies the committed DDL once behind `PRAGMA user_version`, and serializes every read/write through one connection. Five repositories (`UserRepository`, `ItemRepository`, `SavedRepository`, `SearchRepository`, `SearchItemRepository`) are typed by jOOQ classes generated at build time from `src/main/resources/db/schema.sql` — the build runs that DDL into `target/codegen.db` and reverse-engineers it, so nothing generated is committed and no developer database is required. Domain records live in `vangogh.storage.model`; DB failures are `FetchError.Storage`. `LibraryController` is the first caller (through `vangogh.library.LibraryService`); no other slice writes yet. Design: `docs/superpowers/specs/2026-11-26-storage-schema-design.md`
+  - `LibraryController` + `vangogh.library.LibraryService` — My Lists, the first storage-backed slice. `loadLibrary` / `saveLibraryItem(item)` / `removeLibraryItem(key)` are synchronous local SQLite calls; artwork streams through `refreshLibraryArt` / `pollLibraryArt` as `libraryArt` events keyed `form:sourceId`. The service maps the page's flat `LibraryItem` onto `item` (`source` = `<provider>:<id>`, card fields in `metadata` JSON) and `saved` (the queue row: favorite, status `want`/`progress`/`done`, progress, note, `saved_at`); a saved row *is* the My Lists membership, so Favorites is a flag on it. `src/main/resources/library/seed.json` seeds 18 real rows once, only when the queue is empty. Design and mapping: `docs/my-lists.md`
   - Profile page — presentation slice: the header avatar opens `ProfileView`
     (identity + "Member since", the "My Entertainment Universe" numbers, four
     collection tiles). It is an overlay like Settings: Back/Escape return to the
@@ -101,19 +102,23 @@ the hashed module bundle.
   `navigation.ts`, `App.tsx` (subscriptions + layout).
 - `frontend/src/hooks/` — `useContent` (request → data drain → artwork drain),
   `useDetail` (detail request + art drain, keyed by the detail `nonce`),
-  `useArtwork` (App-level event subscriptions), `useEscape`,
-  `useNarrowSidebar` (`NARROW_WIDTH = 900`).
+  `useArtwork` (App-level event subscriptions), `useLibrary` (the library read,
+  the artwork drain, the save/toggle/advance/remove writes and `useSavedItem`),
+  `useEscape`, `useNarrowSidebar` (`NARROW_WIDTH = 900`).
 - `frontend/src/components/` — `shell/{Sidebar,Header}`, `browse/BrowseView`
   plus `cards/` (shared `CardShell`/`CardArtwork`, portrait `PosterCard`,
-  `MusicCard`, `BookCard`, placeholders), `settings/SettingsView`,
-  `profile/ProfileView` (plus its `profileData.ts` fixtures), and one
-  folder per detail view: `detail/song` (incl. `player.ts`, the module-level
-  player store the detail and its `PlayerBar` share), `detail/movie`,
-  `detail/book`, `detail/game`.
+  `MusicCard`, `BookCard`, placeholders), `library/MyListsView` (the queue),
+  `settings/SettingsView`, `profile/ProfileView` (plus its `profileData.ts`
+  fixtures), and one folder per detail view: `detail/song` (incl. `player.ts`,
+  the module-level player store the detail and its `PlayerBar` share),
+  `detail/movie`, `detail/book`, `detail/game`.
+- `frontend/src/lib/library.ts` / `libraryCard.ts` — the detail→row and
+  row→card mappers the queue and the detail pages share.
 - `frontend/src/styles/` — `base.css` (structure + role tokens' Starry
   defaults), `music-detail.css`, `movie-detail.css`, `book-detail.css`,
-  `game-detail.css`, `settings.css`, `profile.css`, `tailwind.css`; imported
-  once, in that order, so the bundled sheet is a single `<link>`.
+  `game-detail.css`, `library.css`, `settings.css`, `profile.css`,
+  `tailwind.css`; imported once, in that order, so the bundled sheet is a
+  single `<link>`.
 - `frontend/public/` — `theme-starry.css`,
   `theme-liquidneon.css`, the backdrops, `posters/`. Vite copies them to the
   output root verbatim, so `#themeSkin` and the backdrop `url()`s still resolve
@@ -224,6 +229,7 @@ models, prompt design) are left to each builder slice.
 - `architecture.md` — how to add new content domains (Music, Book, Game, TV)
 - `docs/llm-engine.md` — LLM recommendation engine: config, request kinds, error text, quota, tests
 - `docs/themes.md` — theme layers, the role-token contract, and the recipe for theme #3
+- `docs/my-lists.md` — the queue, its IPC surface and the page↔storage mapping
 - `repos/krema/` — vendored Krema source (read-only reference)
 - Vault counterpart of this description: `10 Projects/VanGogh/description.md`
   (keep in sync when this section changes)

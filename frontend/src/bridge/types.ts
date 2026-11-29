@@ -287,6 +287,10 @@ export interface LibraryItem {
   /** The source's own artwork URL; the data URI arrives on the art stream. */
   artUrl: string;
   overview: string;
+  /**
+   * True for every saved row: the `saved` table *is* the My Lists membership
+   * (storage has no separate watchlist flag). Clearing it removes the row.
+   */
   watchlist: boolean;
   favorite: boolean;
   status: LibraryStatus;

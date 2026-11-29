@@ -897,7 +897,19 @@ const TESTS = [
                     - document.getElementById("movieView").clientWidth)
             })`));
 
+            // The saved row *is* the watchlist membership (storage has no
+            // separate flag), so the first click removes the row and the second
+            // saves it again. Both directions must repaint the button.
             await page.evaluate(`document.querySelector('#movieView [data-action="watchlist"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="watchlist"]')
+                .getAttribute("aria-pressed") === "false"`);
+            const watchlistOff = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
+            })`));
+            await page.evaluate(`document.querySelector('#movieView [data-action="watchlist"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="watchlist"]')
+                .getAttribute("aria-pressed") === "true"`);
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
                 text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
@@ -996,9 +1008,11 @@ const TESTS = [
                     trailer.coversShell + " / " + trailer.ratio.toFixed(3)),
                 check("Escape closes the player and stays on the detail",
                     trailerClosed === true, trailerClosed),
-                check("watchlist toggles on and says so",
-                    watchlist.pressed === "true" && watchlist.text.indexOf("In watchlist") !== -1,
-                    watchlist.pressed + " / " + watchlist.text),
+                check("watchlist toggles off, then back on and says so",
+                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Watchlist") !== -1
+                        && watchlist.pressed === "true"
+                        && watchlist.text.indexOf("In watchlist") !== -1,
+                    watchlistOff.text + " → " + watchlist.text),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("a similar card opens that film in the same view",
                     related.title === relatedTitle && related.generation === firstGen + 1,
@@ -1414,7 +1428,10 @@ const TESTS = [
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]').classList.contains("active"),
                 formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
                 title: (document.querySelector("#listsView .lib-title") || {}).textContent || "",
-                summary: (document.getElementById("librarySummary") || {textContent: ""}).textContent.replace(/\\s+/g, " ").trim(),
+                summary: [...document.querySelectorAll("#librarySummary span")]
+                    .map(el => (el.textContent || "").replace(/\\s+/g, " ").trim())
+                    .filter(text => text.length > 0)
+                    .join(" "),
                 statusLabel: (document.querySelector(".lib-status-value") || {}).textContent || "",
                 cards: [...document.querySelectorAll("#libraryQueue .lib-qcard")].map(card => ({
                     status: card.dataset.status,
@@ -1523,7 +1540,7 @@ const TESTS = [
                         && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,
                     "movie " + movieCard.ratio + " / music " + musicCard.ratio),
                 check("the summary counts every status",
-                    open.summary === "7 saved 3 want to 3 in progress 1 finished",
+                    open.summary === "7 saved 1 want to 3 in progress 3 finished",
                     open.summary),
                 check("the status menu opens", menuOpen === true, menuOpen),
                 check("In progress filters the queue in place",
