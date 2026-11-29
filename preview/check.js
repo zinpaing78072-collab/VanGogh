@@ -897,7 +897,19 @@ const TESTS = [
                     - document.getElementById("movieView").clientWidth)
             })`));
 
+            // The saved row *is* the watchlist membership (storage has no
+            // separate flag), so the first click removes the row and the second
+            // saves it again. Both directions must repaint the button.
             await page.evaluate(`document.querySelector('#movieView [data-action="watchlist"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="watchlist"]')
+                .getAttribute("aria-pressed") === "false"`);
+            const watchlistOff = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
+            })`));
+            await page.evaluate(`document.querySelector('#movieView [data-action="watchlist"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="watchlist"]')
+                .getAttribute("aria-pressed") === "true"`);
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
                 text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
@@ -996,9 +1008,11 @@ const TESTS = [
                     trailer.coversShell + " / " + trailer.ratio.toFixed(3)),
                 check("Escape closes the player and stays on the detail",
                     trailerClosed === true, trailerClosed),
-                check("watchlist toggles on and says so",
-                    watchlist.pressed === "true" && watchlist.text.indexOf("In watchlist") !== -1,
-                    watchlist.pressed + " / " + watchlist.text),
+                check("watchlist toggles off, then back on and says so",
+                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Watchlist") !== -1
+                        && watchlist.pressed === "true"
+                        && watchlist.text.indexOf("In watchlist") !== -1,
+                    watchlistOff.text + " → " + watchlist.text),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("a similar card opens that film in the same view",
                     related.title === relatedTitle && related.generation === firstGen + 1,
@@ -1378,7 +1392,7 @@ const TESTS = [
 
             return [
                 check("four form buttons in the sidebar", open.forms === 4, open.forms),
-                check("three not-yet-wired items", open.inert === 3, open.inert),
+                check("one not-yet-wired item (Home)", open.inert === 1, open.inert),
                 check("Menu and Library are section labels", open.labels === "Menu / Library", open.labels),
                 check("the form on screen is the active button", open.active === "movie", open.active),
                 check("a dummy item fires no request", afterDummy.generation === beforeDummy.generation,
@@ -1397,6 +1411,180 @@ const TESTS = [
                     restored.sidebarWidth > 200 && restored.brandDisplay !== "none"
                         && restored.expanded === "true",
                     restored.sidebarWidth + "px, brand " + restored.brandDisplay)
+            ];
+        }
+    },
+
+    {
+        name: "my lists: queue, filters, actions, detail round-trip",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const view = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("listsView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active"),
+                favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]').classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                title: (document.querySelector("#listsView .lib-title") || {}).textContent || "",
+                headless: !document.querySelector("#listsView .lib-pagehead")
+                    && !document.getElementById("librarySummary"),
+                firstBlock: (document.getElementById("listsView").firstElementChild || {}).className || "",
+                statusLabel: (document.querySelector(".lib-status-value") || {}).textContent || "",
+                cards: [...document.querySelectorAll("#libraryQueue .lib-qcard")].map(card => ({
+                    status: card.dataset.status,
+                    id: card.dataset.id,
+                    title: (card.querySelector(".lib-qtitle") || {}).textContent || "",
+                    form: (card.querySelector(".lib-qfoot span") || {}).textContent || "",
+                    favorite: !!card.querySelector(".lib-pill.favorite"),
+                    ratio: (() => {
+                        const r = card.querySelector(".lib-qposter").getBoundingClientRect();
+                        return r.width ? Math.round((r.height / r.width) * 100) / 100 : 0;
+                    })(),
+                    withArt: !!card.querySelector(".lib-qposter .poster-img:not(.hidden)"),
+                    broken: [...card.querySelectorAll("img")]
+                        .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length
+                })),
+                columns: getComputedStyle(document.getElementById("libraryQueue")).gridTemplateColumns.split(" ").length,
+                overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+                empty: (document.getElementById("libraryEmpty") || {textContent: ""}).textContent.trim(),
+                chips: [...document.querySelectorAll("#listsView .lib-chip")]
+                    .map(b => b.dataset.queueForm + ":" + b.getAttribute("aria-pressed")).join(","),
+                favoritesPressed: (document.getElementById("libraryFavoritesOnly") || {getAttribute: () => ""})
+                    .getAttribute("aria-pressed"),
+                detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+            })`));
+
+            const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const ids = (state) => state.cards.map(card => card.id).join(",");
+
+            await click('#sidebarNav [data-nav="lists"]');
+            await page.waitFor("window.__preview.stats().libraryArtDone === true");
+            const open = await view();
+
+            // The status dropdown filters in place and keeps the counts.
+            await click("#libraryStatusButton");
+            const menuOpen = await page.evaluate(
+                '!document.getElementById("libraryStatusMenu").classList.contains("hidden")');
+            await click('#libraryStatusMenu [data-status-filter="progress"]');
+            const inProgress = await view();
+
+            await click("#libraryStatusButton");
+            await click('#libraryStatusMenu [data-status-filter="all"]');
+            const allAgain = await view();
+
+            // Form chips narrow the same library.
+            await click('#listsView [data-queue-form="movie"]');
+            const movies = await view();
+            await click('#listsView [data-queue-form="all"]');
+
+            // Favorites only is the sidebar Favorites entry's filter too.
+            await click("#libraryFavoritesOnly");
+            const favorites = await view();
+            await click("#libraryFavoritesOnly");
+            const favoritesOff = await view();
+
+            // Advance moves want → progress and writes through the bridge.
+            await click('#libraryQueue [data-q-advance="movie:680"]');
+            await page.waitFor("window.__preview.stats().librarySaves >= 1");
+            const advanced = await view();
+
+            // A star on a watchlisted row keeps the row (it still belongs to a list).
+            await click('#libraryQueue [data-q-fav="movie:680"]');
+            await page.waitFor("window.__preview.stats().librarySaves >= 2");
+            const starred = await view();
+
+            // Remove drops the row.
+            await click('#libraryQueue [data-q-remove="music:8434253"]');
+            await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
+            const removed = await view();
+
+            // Opening a row lands on its detail; Escape returns to the queue.
+            await click('#libraryQueue .lib-qcard[data-id="movie:27205"]');
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            const detail = await view();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            const back = await view();
+
+            // Below 1180px the queue becomes one column.
+            await page.resize(1180);
+            const narrow = await view();
+            await page.resize(1280);
+
+            // The Favorites sidebar entry opens the same page pre-filtered.
+            await click('#sidebarNav [data-nav="favorites"]');
+            const viaFavorites = await view();
+
+            const progressCount = allAgain.cards.filter(card => card.status === "progress").length;
+            const musicCard = open.cards.filter(card => card.form === "Music")[0];
+            const movieCard = open.cards.filter(card => card.form === "Movies")[0];
+
+            return [
+                check("My Lists opens from the sidebar and hides the grid",
+                    open.open && open.browseHidden && open.listsActive && open.formActive === 0,
+                    open.open + " / " + open.browseHidden + " / " + open.formActive),
+                check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
+                check("rows are newest-save first",
+                    open.cards[0].title === "Dune" && open.cards[6].title === "Pulp Fiction",
+                    open.cards[0].title + " → " + open.cards[6].title),
+                check("two queue rows per line on a wide window", open.columns === 2, open.columns),
+                check("one row per line below 1180px", narrow.columns === 1, narrow.columns),
+                check("every row streamed its artwork",
+                    open.cards.every(card => card.withArt) && open.cards.every(card => card.broken === 0),
+                    open.cards.filter(card => !card.withArt).length + " missing"),
+                check("artwork keeps its real shape",
+                    movieCard.ratio > 1.45 && movieCard.ratio < 1.55
+                        && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,
+                    "movie " + movieCard.ratio + " / music " + musicCard.ratio),
+                check("the page opens straight into the filter toolbar",
+                    open.headless && open.firstBlock.indexOf("lib-toolbar") !== -1
+                        && open.title === "",
+                    open.firstBlock + " / " + open.headless),
+                check("the status menu opens", menuOpen === true, menuOpen),
+                check("In progress filters the queue in place",
+                    inProgress.cards.length === progressCount && inProgress.cards.length === 3
+                        && inProgress.cards.every(card => card.status === "progress")
+                        && inProgress.statusLabel === "In progress",
+                    inProgress.cards.length + " / " + inProgress.statusLabel),
+                check("All saved restores the whole queue",
+                    allAgain.cards.length === 7 && allAgain.statusLabel === "All saved",
+                    allAgain.cards.length + " / " + allAgain.statusLabel),
+                check("a form chip narrows to that form",
+                    movies.cards.length === 2 && movies.cards.every(card => card.form === "Movies"),
+                    ids(movies)),
+                check("Favorites only shows the starred rows",
+                    favorites.cards.length === 5 && favorites.cards.every(card => card.favorite)
+                        && favorites.favoritesPressed === "true",
+                    favorites.cards.length + " / " + favorites.favoritesPressed),
+                check("turning the filter off restores the queue",
+                    favoritesOff.cards.length === 7 && favoritesOff.favoritesPressed === "false",
+                    favoritesOff.cards.length),
+                check("advance moves a row want → in progress",
+                    advanced.cards.filter(card => card.id === "movie:680")
+                        .every(card => card.status === "progress"),
+                    ids(advanced)),
+                check("a star on a watchlisted row keeps the row",
+                    starred.cards.length === 7
+                        && starred.cards.filter(card => card.id === "movie:680")
+                            .every(card => card.favorite),
+                    starred.cards.length),
+                check("remove drops the row",
+                    removed.cards.length === 6
+                        && !removed.cards.some(card => card.id === "music:8434253"),
+                    removed.cards.length),
+                check("a queue row opens its detail",
+                    detail.detailOpen && !detail.open, detail.detailOpen + " / " + detail.open),
+                check("Escape returns to the queue, not the grid",
+                    back.open && !back.detailOpen && back.listsActive,
+                    back.open + " / " + back.detailOpen),
+                check("the Favorites entry opens the filtered page",
+                    viaFavorites.open && viaFavorites.favoritesActive
+                        && viaFavorites.favoritesPressed === "true"
+                        && viaFavorites.cards.every(card => card.favorite),
+                    viaFavorites.cards.length + " / " + viaFavorites.favoritesPressed),
+                check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
             ];
         }
     },

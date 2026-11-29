@@ -2,8 +2,7 @@
  *
  * Same glass vocabulary as music-detail.css: the detail tiles reuse --panel,
  * --border and the gold accent; the sidebar/header are the app shell and are
- * untouched here. Layout follows prototypes/movie-detail-layouts/bento.html:
- * a 12-column dashboard with poster / identity / details on the first row,
+ * untouched here. The layout is a 12-column dashboard with poster / identity / details on the first row,
  * synopsis beside the similar rail, then cast beside the artwork. The
  * responsive ladder folds that to 6 columns, then to one stack.
  *

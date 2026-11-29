@@ -355,10 +355,6 @@ public class MovieController {
 
     /** Resolve the API key the same way as before. */
     private static String resolveApiKey() {
-        String apiKey = System.getenv("TMDB_API_KEY");
-        if (apiKey == null || apiKey.isEmpty()) {
-            apiKey = "d0269af3b7b5a40e157c5e8ae28ff0a3";
-        }
-        return apiKey;
+        return vangogh.net.ApiKeys.tmdb();
     }
 }

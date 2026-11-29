@@ -2,7 +2,7 @@
  *
  * Same Starry Night glass as style.css: the detail tiles reuse --panel,
  * --border and the gold accent; the sidebar/header are the app shell and are
- * untouched here. Layout follows prototypes/song-detail-layouts/bento.html:
+ * untouched here. The layout is a 12-column dashboard:
  * a 12-column dashboard with cover / identity / details on the first row,
  * lyrics + About in the middle and credits + related below. The player bar
  * stays pinned to the bottom of the content column.

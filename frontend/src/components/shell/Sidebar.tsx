@@ -7,9 +7,13 @@ interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
   activeDomain: DomainKey;
-  view: "browse" | "detail" | "settings" | "profile";
+  view: "browse" | "detail" | "settings" | "profile" | "lists";
+  /** True while My Lists is open with the Favorites filter on. */
+  favoritesOnly: boolean;
   onSelect: (domain: DomainKey) => void;
   onSettings: () => void;
+  /** My Lists and Favorites are one destination with two filters. */
+  onLibrary: (favoritesOnly: boolean) => void;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -125,11 +129,14 @@ export function Sidebar({
   onToggle,
   activeDomain,
   view,
+  favoritesOnly,
   onSelect,
   onSettings,
+  onLibrary,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
+  const onListsView = view === "lists";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -181,7 +188,7 @@ export function Sidebar({
             icon={key}
             label={DOMAINS[key].label}
             collapsed={collapsed}
-            active={!onSettingsView && !onProfileView && key === activeDomain}
+            active={!onSettingsView && !onProfileView && !onListsView && key === activeDomain}
             dataDomain={key}
             onClick={() => onSelect(key)}
           />
@@ -189,13 +196,21 @@ export function Sidebar({
 
         <p className="nav-label nav-label-spaced">Library</p>
 
-        <NavItem icon="lists" label="My Lists" collapsed={collapsed} inert dataNav="lists" />
+        <NavItem
+          icon="lists"
+          label="My Lists"
+          collapsed={collapsed}
+          active={onListsView && !favoritesOnly}
+          dataNav="lists"
+          onClick={() => onLibrary(false)}
+        />
         <NavItem
           icon="favorites"
           label="Favorites"
           collapsed={collapsed}
-          inert
+          active={onListsView && favoritesOnly}
           dataNav="favorites"
+          onClick={() => onLibrary(true)}
         />
       </nav>
 

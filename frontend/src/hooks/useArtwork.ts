@@ -3,6 +3,7 @@ import { on } from "../bridge/bridge";
 import { DOMAINS, DOMAIN_KEYS } from "../bridge/domains";
 import { setBrowseArtwork } from "../app/actions";
 import { recordDetailArt } from "./useDetail";
+import { recordLibraryArt } from "./useLibrary";
 
 /**
  * Four page-lifetime artwork subscriptions (Krema has no unsubscribe). A late
@@ -25,6 +26,11 @@ export function useArtwork(): void {
           recordDetailArt(key, payload.slot, payload.dataUri);
         });
       }
+    });
+
+    // My Lists streams its own artwork, keyed by `form:sourceId`.
+    on("libraryArt", (payload) => {
+      recordLibraryArt(String(payload.id), payload.dataUri);
     });
   }, []);
 }

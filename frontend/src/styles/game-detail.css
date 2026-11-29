@@ -2,8 +2,8 @@
  *
  * Same glass vocabulary as the movie/book/song detail screens: the tiles reuse
  * --panel, --border and the gold accent; the sidebar/header are the app shell
- * and are untouched here. Layout follows
- * prototypes/game-detail/v2-immersive.html: a fanart hero holding the boxart,
+ * and are untouched here. The layout is an immersive page: a fanart hero
+ * holding the boxart,
  * title, lede and actions; a four-cell stat band; a sticky record rail beside
  * an editorial article; and the related-games rail below. The responsive
  * ladder un-sticks the rail and folds the band, the stills and the rail to a

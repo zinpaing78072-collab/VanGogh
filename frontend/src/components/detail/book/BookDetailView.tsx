@@ -4,11 +4,14 @@ import { backToBrowse, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Book, BookAuthor, BookDetail } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
+import { useSavedItem } from "../../../hooks/useLibrary";
 import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
+import { bookDraft } from "../../../lib/library";
 
 /**
- * Book detail: the bento layout from prototypes/book-detail-layouts/bento.html.
+ * Book detail: the bento layout — a 12-column dashboard of cover, record
+ * ledger and description.
  *
  * Artwork streams by slot — cover, author, edition:<i>, similar:<workKey> —
  * and the author slot paints twice (identity byline and author tile). A
@@ -276,8 +279,7 @@ function Identity({
   authorUri: string;
 }) {
   const [sampleOpen, setSampleOpen] = useState(false);
-  const [watchlist, setWatchlist] = useState(false);
-  const [favorite, setFavorite] = useState(false);
+  const saved = useSavedItem("book", detail.workKey, () => bookDraft(detail));
 
   const chips = [
     detail.year ? String(detail.year) : "",
@@ -328,21 +330,21 @@ function Identity({
         ) : null}
         <button
           type="button"
-          className={cn("book-action", watchlist && "active")}
+          className={cn("book-action", saved.watchlist && "active")}
           data-action="watchlist"
-          aria-pressed={watchlist}
-          onClick={() => setWatchlist((current) => !current)}
+          aria-pressed={saved.watchlist}
+          onClick={saved.toggleWatchlist}
         >
-          {watchlist ? "✓ Want to read" : "+ Want to read"}
+          {saved.watchlist ? "✓ Want to read" : "+ Want to read"}
         </button>
         <button
           type="button"
-          className={cn("book-action", favorite && "active")}
+          className={cn("book-action", saved.favorite && "active")}
           data-action="favorite"
-          aria-pressed={favorite}
-          onClick={() => setFavorite((current) => !current)}
+          aria-pressed={saved.favorite}
+          onClick={saved.toggleFavorite}
         >
-          <span aria-hidden="true">{favorite ? "♥" : "♡"}</span> Favorite
+          <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
         </button>
         {openLibrary ? (
           <a

@@ -1,0 +1,434 @@
+/* My Lists — the queue.
+ *
+ * One library across the four content forms, newest save first. A status
+ * dropdown, form chips and a Favorites toggle filter it in place; rows stay
+ * horizontal so the artwork keeps its real shape (2:3 posters, 1:1 covers)
+ * instead of being cropped into a shared thumbnail.
+ *
+ * Role tokens only: this sheet decorates, a theme sheet repaints. The two-column
+ * queue is base geometry, so the reflow lives here and never in a theme.
+ */
+
+.lib-container {
+    max-width: 1500px;
+    padding: 30px 30px 96px;
+}
+
+/* ------------------------------------------------------------------ toolbar */
+
+.lib-panel {
+    position: relative;
+    background-color: var(--panel-firm-a70);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.lib-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    margin-bottom: 22px;
+}
+
+.lib-toolbar-spacer {
+    flex: 1 1 auto;
+}
+
+.lib-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--text-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.lib-select:hover {
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+.lib-select svg {
+    width: 11px;
+    height: 11px;
+}
+
+.lib-select[aria-pressed="true"] {
+    border-color: var(--accent);
+    background-color: var(--accent-a12);
+    color: var(--text);
+}
+
+.lib-status-wrap {
+    position: relative;
+}
+
+.lib-status-select {
+    min-width: 214px;
+}
+
+.lib-status-select .lib-status-value {
+    color: var(--text);
+}
+
+.lib-status-select svg {
+    margin-left: auto;
+}
+
+.lib-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 30;
+    min-width: 190px;
+    padding: 5px;
+    background-color: var(--panel-deep);
+    border: 1px solid var(--border-strong);
+    box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.9);
+}
+
+.lib-menu button {
+    display: flex;
+    width: 100%;
+    padding: 8px 10px;
+    background: transparent;
+    border: 0;
+    color: var(--text-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-align: left;
+    cursor: pointer;
+}
+
+.lib-menu button:hover,
+.lib-menu button[aria-checked="true"] {
+    background-color: var(--accent-a12);
+    color: var(--text);
+}
+
+.lib-menu button .count {
+    margin-left: auto;
+    padding-left: 16px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.lib-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.lib-chip {
+    padding: 7px 10px;
+    background-color: transparent;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.lib-chip:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+}
+
+.lib-chip[aria-pressed="true"] {
+    background-color: var(--accent-a12);
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+/* -------------------------------------------------------------------- queue */
+
+.lib-queue {
+    display: grid;
+    /* Two horizontal rows per line on a wide window; one once a half-width card
+       can no longer hold a 118px poster beside readable copy. */
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 10px;
+}
+
+.lib-qcard {
+    position: relative;
+    display: grid;
+    grid-template-columns: 118px minmax(0, 1fr) auto;
+    gap: 16px;
+    align-items: start;
+    padding: 12px;
+    background-color: var(--panel-firm-a70);
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--muted-a22);
+    border-radius: var(--radius);
+    cursor: pointer;
+    animation: cardIn 0.4s cubic-bezier(0.2, 0.7, 0.25, 1) both;
+    animation-delay: calc(var(--i, 0) * 22ms);
+    transition: border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.lib-qcard:hover,
+.lib-qcard:focus-visible {
+    background-color: var(--panel-firm-a88);
+}
+
+.lib-qcard:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+}
+
+/* Status is a left edge: want / in progress / finished stay distinguishable
+   without a second row of chrome. Declared after :hover so it is not washed
+   out by the hover border. */
+.lib-qcard[data-status="want"] {
+    border-left-color: var(--text-muted);
+}
+
+.lib-qcard[data-status="progress"] {
+    border-left-color: var(--accent);
+}
+
+.lib-qcard[data-status="done"] {
+    border-left-color: var(--text-soft-strong);
+}
+
+/* Full-size artwork in its own shape — a poster is never squashed. */
+.lib-qposter {
+    width: 118px;
+    aspect-ratio: 2 / 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid var(--border);
+    background-color: var(--panel-deep);
+}
+
+.lib-qposter.square {
+    aspect-ratio: 1;
+    align-self: center;
+}
+
+.lib-qposter img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.lib-qcopy {
+    min-width: 0;
+    padding: 2px 0;
+}
+
+.lib-qtop {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 7px;
+}
+
+.lib-qtitle {
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+.lib-qmeta {
+    margin-top: 5px;
+    overflow: hidden;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.lib-qnote {
+    max-width: 72ch;
+    margin-top: 9px;
+    color: var(--text-soft);
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+.lib-qfoot {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-top: 10px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.lib-qfoot .dot {
+    width: 4px;
+    height: 4px;
+    background-color: var(--muted-a22);
+}
+
+.lib-qprogress {
+    height: 3px;
+    margin-top: 9px;
+    background-color: var(--muted-a10);
+}
+
+.lib-qprogress i {
+    display: block;
+    height: 100%;
+    background-color: var(--accent);
+}
+
+.lib-qactions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.lib-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    background-color: transparent;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    color: var(--text-soft-dim);
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.lib-icon-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+.lib-icon-btn:hover,
+.lib-icon-btn[aria-pressed="true"] {
+    color: var(--accent-hover);
+    border-color: var(--accent);
+    background-color: var(--accent-a10);
+}
+
+/* -------------------------------------------------------------------- pills */
+
+.lib-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-soft);
+    white-space: nowrap;
+}
+
+.lib-pill svg {
+    width: 10px;
+    height: 10px;
+}
+
+.lib-pill.favorite {
+    border-color: var(--accent-a55);
+    color: var(--accent-hover);
+}
+
+.lib-pill.status-want {
+    border-color: var(--muted-a22);
+    color: var(--text-muted);
+}
+
+.lib-pill.status-progress {
+    border-color: var(--accent-hover-a42);
+    color: var(--accent-hover);
+}
+
+.lib-pill.status-done {
+    border-color: var(--border);
+    color: var(--text-muted);
+}
+
+/* -------------------------------------------------------------------- empty */
+
+.lib-empty {
+    margin-top: 16px;
+    padding: 22px 20px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+    color: var(--text-soft);
+    font-size: 13px;
+}
+
+.lib-empty strong {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text);
+    font-size: 14px;
+}
+
+/* ------------------------------------------------------------------ reflow */
+
+@media (max-width: 1180px) {
+    .lib-queue {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 900px) {
+    .lib-container {
+        padding: 22px 20px 80px;
+    }
+}
+
+@media (max-width: 520px) {
+    .lib-qcard {
+        grid-template-columns: 78px minmax(0, 1fr);
+    }
+
+    .lib-qposter {
+        width: 78px;
+    }
+
+    .lib-qactions {
+        grid-column: 1 / -1;
+        justify-content: flex-end;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lib-qcard {
+        animation: none;
+    }
+}

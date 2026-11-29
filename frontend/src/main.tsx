@@ -6,6 +6,7 @@ import "./styles/book-detail.css";
 import "./styles/game-detail.css";
 import "./styles/settings.css";
 import "./styles/profile.css";
+import "./styles/library.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { initTheme } from "./theme/theme";

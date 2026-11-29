@@ -3,8 +3,10 @@ import { backToBrowse, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Game, GameDetail, RelatedGame } from "../../../bridge/types";
 import { cn } from "../../../lib/cn";
+import { gameDraft } from "../../../lib/library";
 import { secureLink } from "../../../lib/format";
 import { useEscape } from "../../../hooks/useEscape";
+import { useSavedItem } from "../../../hooks/useLibrary";
 
 /**
  * Game detail: the immersive layout.
@@ -646,8 +648,7 @@ function Lightbox({
 }
 
 function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, string> }) {
-  const [watchlist, setWatchlist] = useState(false);
-  const [favorite, setFavorite] = useState(false);
+  const saved = useSavedItem("game", String(detail.id), () => gameDraft(detail));
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption: string } | null>(
     null
   );
@@ -668,10 +669,10 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
       <Hero
         detail={detail}
         art={art}
-        watchlist={watchlist}
-        favorite={favorite}
-        onWatchlist={() => setWatchlist((current) => !current)}
-        onFavorite={() => setFavorite((current) => !current)}
+        watchlist={saved.watchlist}
+        favorite={saved.favorite}
+        onWatchlist={saved.toggleWatchlist}
+        onFavorite={saved.toggleFavorite}
       />
       <StatBand detail={detail} />
       <div className="game-body">
