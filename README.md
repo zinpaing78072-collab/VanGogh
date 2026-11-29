@@ -75,7 +75,8 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 
 | Doc | Covers |
 |---|---|
-| [AGENTS.md](AGENTS.md) | Project conventions: architecture, IPC contract, threading rules, build and git workflow |
+| [AGENTS.md](AGENTS.md) | Agent rules: commands, IPC constraints, frontend invariants, git workflow |
+| [docs/features.md](docs/features.md) | What ships, how each slice is wired, and the settled roadmap |
 | [architecture.md](architecture.md) | How a content domain is wired, end to end, and how to add one |
 | [docs/llm-engine.md](docs/llm-engine.md) | AI configuration, prompts, resolution, errors |
 | [docs/themes.md](docs/themes.md) | Theme layers, the role-token contract, and how to add a skin |
