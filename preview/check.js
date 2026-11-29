@@ -494,6 +494,10 @@ async function hoverTransitions(page) {
 // frame of the transition — work Starry Night's hover never does, and the
 // reason the other two skins felt rougher under the pointer.
 const CHEAP_HOVER = ["transform", "border-color", "background-color", "color", "opacity"];
+// Starry Night's hover is base's own, and it is the standard for every skin: the
+// lift and the edge on the card, the scale on the poster, the colour on the
+// title. A theme picks the colours; it does not add motion.
+const STANDARD_HOVER = ["border-color", "color", "transform"];
 
 function hoverMotionChecks(skin, running, declared) {
     // A border tween arrives as one transition per side.
@@ -501,6 +505,7 @@ function hoverMotionChecks(skin, running, declared) {
         r.split("@")[0].replace(/^border-(top|right|bottom|left)-color$/, "border-color")))];
     const heavy = animated.concat(declared.split(", "))
         .filter((p) => p === "filter" || p === "box-shadow");
+    const set = animated.slice().sort();
     return [
         check(skin + ": hovering a card starts its transitions",
             running.length > 0, running.join(" ")),
@@ -510,7 +515,9 @@ function hoverMotionChecks(skin, running, declared) {
         check(skin + ": the lift, the edge and the poster scale all move",
             animated.includes("transform") && animated.includes("border-color")
                 && running.some((r) => r.startsWith("transform@poster-img")),
-            running.join(" "))
+            running.join(" ")),
+        check(skin + ": the hover animates exactly Starry Night's set",
+            set.join(", ") === STANDARD_HOVER.join(", "), set.join(", "))
     ];
 }
 
@@ -1980,8 +1987,8 @@ const TESTS = [
                         && d.toggle === "rgb(0, 240, 255)"
                         && d.aiToggleStyled === "1px",
                     d.cardBorder + " / " + d.toggle + " / border " + d.aiToggleStyled),
-                check("the card hover eases lift, edge and tint",
-                    d.cardTween === "transform, border-color, background-color", d.cardTween),
+                check("the card hover eases the same lift and edge as Starry Night",
+                    d.cardTween === "transform, border-color", d.cardTween),
                 check("the poster scale eases, the grade stays put",
                     d.artTween === "transform", d.artTween),
                 check("the nav icon's cyan turns on the tween too",
@@ -2023,8 +2030,8 @@ const TESTS = [
                         && toggle[0] > 140 && toggle[0] < 200
                         && Math.abs(toggle[0] - toggle[2]) < 40,
                     d.cardBorder + " / " + d.toggle),
-                check("the card hover eases lift, edge, tint and glow",
-                    d.cardTween === "transform, border-color, background-color",
+                check("the card hover eases the same lift and edge as Starry Night",
+                    d.cardTween === "transform, border-color",
                     d.cardTween),
                 check("the poster scale eases, the grade stays put",
                     d.artTween === "transform", d.artTween),

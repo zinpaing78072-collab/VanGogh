@@ -308,16 +308,17 @@
     background-color: var(--neon-pink);
 }
 
-/* Movie card — translucent slab with HUD brackets that ignite on hover.
+/* Movie card — translucent slab with static HUD brackets.
    The glass is alpha only (no per-card backdrop blur): a blur pass on every
    card in the grid is the dominant scroll cost, same note as base.css. */
 .movie-card {
     position: relative;
     background-color: rgba(18, 9, 36, 0.58);
-    /* Transform, border and tint all tween. A hovered card is one small layer,
-       so easing its alpha is cheap; snapping it read as a flicker next to
-       Starry's eased border. The bracket glow has its own transition below. */
-    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    /* Starry Night's hover contract, unchanged: the lift and the edge ease, and
+       that is all. A tint tween here (background-color) was one property more
+       than the default skin animates; the hover read is the lift, the pink edge
+       and the cyan title, the same three Starry gives. */
+    transition: transform 0.2s ease, border-color 0.2s ease;
     box-shadow: none;
 }
 
@@ -331,12 +332,11 @@
     opacity: 0.45;
     pointer-events: none;
     z-index: 3;
-    /* Only the colour eases. An opacity tween on a pseudo-element makes WebKit
-       promote and raster a fresh layer on the hover's first frame: measured in
-       the system webview at 90–105 ms worst frames, against 19 ms for Starry
-       Night's card. The brackets still light up — the opacity change lands in
-       one paint on a 16px corner, which reads as instant, not as a jump. */
-    transition: border-color 0.2s ease;
+    /* Resting chrome: the brackets do not change on hover. They used to ignite
+       through an `opacity` tween, which WebKit could not carry — it promotes
+       and rasters a layer for the pseudo-element on the first frame (90–105 ms
+       worst frames against 19 ms for Starry Night's card). No transition, no
+       hover state, nothing to pay for. */
 }
 
 .movie-card::before {
@@ -354,15 +354,8 @@
 }
 
 .movie-card:hover {
-    background-color: rgba(32, 14, 60, 0.78);
     border-color: var(--neon-pink);
     box-shadow: none;
-}
-
-.movie-card:hover::before,
-.movie-card:hover::after {
-    opacity: 1;
-    border-color: var(--neon-pink);
 }
 
 .card-poster {
@@ -375,9 +368,8 @@
 
 .card-poster img {
     /* One static grade for both states. A graded `filter` that changes on hover
-       re-rasterizes the whole poster on every frame; the ignite below is a tint
-       that eases by colour instead, the same trick that keeps Starry Night's
-       lift smooth. */
+       re-rasterizes the whole poster on every frame; the hover is the same
+       composited scale Starry Night uses. */
     filter: saturate(1.05) contrast(1.08) brightness(0.98);
     transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
@@ -385,26 +377,6 @@
 .card-cover img {
     filter: saturate(1.05) contrast(1.08) brightness(0.98);
     transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
-}
-
-.card-poster::after,
-.card-cover::after {   /* the ignite — a neon wash that fades in on hover */
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    /* A solid tint, not a gradient, and it eases by colour: `background-color`
-       is a cheap paint the same way the card's own tint is, while a gradient
-       can only fade through `opacity` — and an opacity tween on a pseudo-layer
-       is the one thing WebKit could not carry smoothly here (see the brackets
-       above). */
-    background-color: rgba(0, 240, 255, 0);
-    transition: background-color 0.3s ease;
-}
-
-.movie-card:hover .card-poster::after,
-.movie-card:hover .card-cover::after {
-    background-color: rgba(0, 240, 255, 0.12);
 }
 
 .poster-placeholder {
@@ -436,10 +408,6 @@
 
 .movie-card:hover .card-title {
     color: var(--neon-cyan);
-}
-
-.movie-card:hover .card-subtitle {
-    color: var(--neon-pink-hot);
 }
 
 /* Scrollbar */

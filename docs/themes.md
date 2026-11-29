@@ -121,25 +121,24 @@ when editing, or a stray gold glow reappears in the neon skin.
   A theme's `prefers-reduced-motion` block must also reset its own card
   transitions, because the theme sheet loads after base and its plain
   `.movie-card { transition: … }` outranks base's media block.
-- **Only ease what the compositor can carry.** The other half of that contract:
-  a property in the list is a promise to redo work on every frame, and two of
-  them redo far more than the rest. A `filter` tween re-rasterizes the whole
-  poster, and a `box-shadow` tween re-blurs the shadow, on each frame — which is
-  what still read as a stutter after the snapping was fixed. Starry Night's card
-  hover eases `transform`, `border-color` and `color` and nothing else, so a
-  theme that wants a graded or glowing hover gets it *statically*: put the grade
-  in the resting rule, and if the hover must still lift, ease a tint layer's
-  colour (Liquid Neon's `.card-poster::after` ignite) instead of tweening the
-  filter. `preview/check.js` moves a real pointer over a card in each skin and
-  fails if `filter` or `box-shadow` is running.
-- **An `opacity` tween on a pseudo-element is not free either.** It reads like
-  the cheapest thing possible, but in the system webview it costs more than the
-  transform it accompanies: on the hover's first frame WebKit promotes and
-  rasters a new layer for the pseudo-element, which measured 90–105 ms worst
-  frames for Liquid Neon's brackets against 19 ms for Starry Night's card. Ease
-  a *colour* on the pseudo-element (`border-color`, `background-color`) or let
-  the change land in one paint; a 16px corner snapping reads as instant, not as
-  a jump.
+- **Every skin hovers the same way.** Base owns the card hover and Starry Night
+  uses it untouched: the card eases `transform` (the lift) and `border-color`
+  (the edge), the poster eases `transform` (the scale), the title eases `color`,
+  and the shadow changes in one paint because it is not in the transition list.
+  That set *is* the contract, not a floor: a theme does not add hover motion of
+  its own — no tint that brightens, no brackets that light up, no subtitle that
+  changes colour. A theme's identity is its resting look; the hover is the same
+  gesture in every skin.
+- **Only ease what the compositor can carry.** Two properties are not equal
+  inside that set: a `filter` tween re-rasterizes the whole poster and a
+  `box-shadow` tween re-blurs the shadow on every frame, which is what read as a
+  stutter after the snapping was fixed. A graded or glowing look is *static* —
+  put it in the resting rule. An `opacity` tween on a pseudo-element is not free
+  either: WebKit promotes and rasters a layer for it on the hover's first frame,
+  measured in the system webview at 90–105 ms worst frames for Liquid Neon's
+  brackets against 19 ms for Starry Night's card. `preview/check.js` moves a real
+  pointer over a card in each skin, fails if `filter`/`box-shadow` is running,
+  and fails if a skin animates anything Starry Night does not.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
   and the controls transition their colours, so anything that reads computed
   styles right after a swap sees the *old* skin. `preview/check.js` waits for the
