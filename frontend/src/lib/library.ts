@@ -1,20 +1,25 @@
 import type {
+  Book,
   BookDetail,
+  Game,
   GameDetail,
   LibraryDraft,
   LibraryForm,
   LibraryItem,
+  Movie,
   MovieDetail,
+  Song,
   SongDetail,
 } from "../bridge/types";
 
 /**
- * Detail record → My Lists row.
+ * Source record → My Lists row.
  *
- * A save is only ever started from a detail page, so these mappers take the
- * detail shapes (they carry the director, developer, album and page count the
- * browse cards do not). Every field the queue paints is derived from the source
- * record — nothing is invented.
+ * A save starts either on a detail page or from a card's bookmark in the
+ * browse grid. The detail mappers carry the director, developer, album and page
+ * count the cards do not; the card mappers fill only what the grid knows and
+ * leave the rest empty rather than inventing it. Every field the queue paints
+ * is derived from the source record.
  */
 
 export function libraryKey(form: LibraryForm, id: string): string {
@@ -109,6 +114,65 @@ export function bookDraft(detail: BookDetail): LibraryDraft {
     rating: scoreLabel(detail.rating),
     artUrl: text(detail.coverUrl),
     overview: oneLine(detail.description),
+  };
+}
+
+// ------------------------------------------------------- browse card → row
+
+/** The grid's movie card: no director, so `creator` stays empty. */
+export function movieCardDraft(movie: Movie): LibraryDraft {
+  return {
+    id: String(movie.id),
+    form: "movie",
+    title: oneLine(movie.title) || "Untitled film",
+    creator: "",
+    year: Number(movie.year) || 0,
+    meta: oneLine(movie.genre),
+    rating: scoreLabel(Number(movie.rating)),
+    artUrl: text(movie.posterUrl),
+    overview: oneLine(movie.overview),
+  };
+}
+
+export function gameCardDraft(game: Game): LibraryDraft {
+  return {
+    id: String(game.id),
+    form: "game",
+    title: oneLine(game.game_title) || "Untitled game",
+    creator: "",
+    year: Number(String(game.release_date || "").slice(0, 4)) || 0,
+    meta: oneLine(game.genre),
+    rating: oneLine(game.ageRating),
+    artUrl: text(game.posterUrl),
+    overview: oneLine(game.overview),
+  };
+}
+
+export function songCardDraft(song: Song): LibraryDraft {
+  return {
+    id: String(song.id),
+    form: "music",
+    title: oneLine(song.title) || "Untitled song",
+    creator: oneLine(song.artist),
+    year: Number(song.year) || 0,
+    meta: joinMeta([oneLine(song.primaryType), oneLine(song.genre)]),
+    rating: "",
+    artUrl: text(song.posterUrl),
+    overview: "",
+  };
+}
+
+export function bookCardDraft(book: Book): LibraryDraft {
+  return {
+    id: book.workKey,
+    form: "book",
+    title: oneLine(book.title) || "Untitled book",
+    creator: oneLine(book.author),
+    year: Number(book.year) || 0,
+    meta: book.pages > 0 ? `${book.pages} pages` : oneLine(book.subjects),
+    rating: scoreLabel(Number(book.rating)),
+    artUrl: text(book.coverUrl),
+    overview: oneLine(book.firstSentence),
   };
 }
 

@@ -165,12 +165,14 @@ export function useSavedItem(
       void (which === "favorite" ? toggleLibraryFavorite(item) : toggleLibraryWatchlist(item));
       return;
     }
-    // First save from a detail page: a brand-new row starts on Want to.
+    // First save: a brand-new row starts on Want to, and it is always the
+    // My Lists membership — starring an unsaved item puts it in the queue too,
+    // so the bookmark reads pressed on every stored row.
     void saveLibraryDraft({
       ...build(),
       status: "want",
       progress: 0,
-      watchlist: which === "watchlist",
+      watchlist: true,
       favorite: which === "favorite",
     });
   };

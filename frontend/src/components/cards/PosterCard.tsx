@@ -1,5 +1,7 @@
 import type { Game, Movie } from "../../bridge/types";
+import { gameCardDraft, movieCardDraft } from "../../lib/library";
 import { CardArtwork, CardShell } from "./CardShell";
+import { CardSaveActions } from "./CardSaveActions";
 import { PosterPlaceholder } from "./Placeholder";
 
 interface PosterCardProps {
@@ -25,6 +27,12 @@ export function PosterCard({ domain, item, index, artwork, onOpen }: PosterCardP
       identity={{ [`data-${domain}-id`]: String(item.id) }}
       onOpen={onOpen}
     >
+      <CardSaveActions
+        form={domain}
+        id={String(item.id)}
+        title={title}
+        build={() => (domain === "game" ? gameCardDraft(game) : movieCardDraft(movie))}
+      />
       <CardArtwork
         className="card-poster"
         alt={`${title} poster`}

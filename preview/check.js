@@ -570,6 +570,116 @@ const TESTS = [
         }
     },
     {
+        name: "browse cards save and favorite in place",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const cardState = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector('#movieGrid .movie-card[data-movie-id="157336"]');
+                if (!card) return { card: false };
+                const save = card.querySelector("[data-card-save]");
+                const fav = card.querySelector("[data-card-favorite]");
+                const actions = card.querySelector(".card-actions");
+                const cr = card.getBoundingClientRect();
+                const ar = actions ? actions.getBoundingClientRect() : null;
+                return {
+                    card: true,
+                    save: !!save,
+                    fav: !!fav,
+                    savePressed: save ? save.getAttribute("aria-pressed") : null,
+                    favPressed: fav ? fav.getAttribute("aria-pressed") : null,
+                    topRight: !!ar && ar.top - cr.top < 24 && cr.right - ar.right < 24,
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            const queueState = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const row = document.querySelector('#libraryQueue .lib-qcard[data-id="movie:157336"]');
+                return {
+                    inQueue: !!row,
+                    title: row ? (row.querySelector(".lib-qtitle") || {}).textContent || "" : "",
+                    favorite: !!row && !!row.querySelector(".lib-pill.favorite"),
+                    queueLength: document.querySelectorAll("#libraryQueue .lib-qcard").length
+                };
+            })())`));
+
+            const openLists = async () => {
+                await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+                await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
+                await page.waitFor("window.__preview.stats().libraryArtDone === true");
+            };
+
+            const backToGrid = async () => {
+                await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+                await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            };
+
+            const before = await cardState();
+
+            // Save from the bookmark: the card flips pressed, the detail stays shut.
+            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]').click(); true`);
+            await page.waitFor("window.__preview.stats().librarySaves >= 1");
+            const saved = await cardState();
+
+            await openLists();
+            const queued = await queueState();
+
+            // Back to the grid and star it.
+            await backToGrid();
+            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-favorite]').click(); true`);
+            await page.waitFor("window.__preview.stats().librarySaves >= 2");
+            const starred = await cardState();
+
+            await openLists();
+            const queuedStar = await queueState();
+
+            // The bookmark now removes the row from My Lists.
+            await backToGrid();
+            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]').click(); true`);
+            await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
+            const removed = await cardState();
+
+            await openLists();
+            const afterRemove = await queueState();
+
+            // Every form's grid cards carry the same two controls.
+            const formButtons = {};
+            for (const form of ["game", "music", "book", "movie"]) {
+                await page.selectForm(form);
+                formButtons[form] = await page.evaluate(`(() => {
+                    const cards = [...document.querySelectorAll("#movieGrid .movie-card:not(.skeleton-card)")];
+                    return cards.length > 0 && cards.every(card =>
+                        !!card.querySelector("[data-card-save]")
+                        && !!card.querySelector("[data-card-favorite]"));
+                })()`);
+            }
+
+            return [
+                check("every grid card carries a save and a favorite button",
+                    before.card && before.save && before.fav, before.card + " / " + before.save + " / " + before.fav),
+                check("the controls sit in the card's top-right corner", before.topRight, before.topRight),
+                check("the bookmark saves the card in place",
+                    saved.savePressed === "true" && !saved.detailOpen,
+                    saved.savePressed + " / detail " + saved.detailOpen),
+                check("a grid save lands in My Lists with the card's title",
+                    queued.inQueue && queued.title === "Interstellar",
+                    queued.inQueue + " / " + queued.title),
+                check("the star flags the saved card",
+                    starred.favPressed === "true" && !starred.detailOpen,
+                    starred.favPressed + " / detail " + starred.detailOpen),
+                check("My Lists paints the starred row as a favorite",
+                    queuedStar.inQueue && queuedStar.favorite, queuedStar.favorite),
+                check("clicking the bookmark again removes the row",
+                    removed.savePressed === "false" && !afterRemove.inQueue
+                        && afterRemove.queueLength === 7,
+                    removed.savePressed + " / " + afterRemove.queueLength),
+                check("the controls exist on all four forms",
+                    Object.values(formButtons).every(Boolean), JSON.stringify(formButtons))
+            ];
+        }
+    },
+    {
         name: "sidebar switches all four forms",
         path: "/movie-page/index.html",
         run: async (page) => {

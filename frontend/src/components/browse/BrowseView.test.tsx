@@ -1,9 +1,18 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failBrowse, finishBrowse, startBrowse } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
 import type { Book, Game, Movie } from "../../bridge/types";
+import { saveLibraryItem } from "../../bridge/commands";
 import { BrowseView } from "./BrowseView";
+
+vi.mock("../../bridge/commands", () => ({
+  deleteLibraryItem: vi.fn(),
+  loadLibrary: vi.fn(),
+  pollLibraryArt: vi.fn(),
+  refreshLibraryArt: vi.fn(),
+  saveLibraryItem: vi.fn(),
+}));
 
 const MOVIES: Movie[] = [
   {
@@ -56,6 +65,29 @@ const BOOKS: Book[] = [
 beforeEach(() => {
   resetStore();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  vi.mocked(saveLibraryItem).mockImplementation(async (draft) => ({
+    status: "ok",
+    error: null,
+    items: [
+      {
+        id: String(draft.id),
+        form: draft.form,
+        title: draft.title,
+        creator: draft.creator,
+        year: draft.year,
+        meta: draft.meta,
+        rating: draft.rating,
+        artUrl: draft.artUrl,
+        overview: draft.overview,
+        watchlist: !!draft.watchlist,
+        favorite: !!draft.favorite,
+        status: draft.status ?? "want",
+        progress: draft.progress ?? 0,
+        note: draft.note ?? "",
+        savedAt: "2026-11-29T00:00:00Z",
+      },
+    ],
+  }));
 });
 
 afterEach(() => {
@@ -125,6 +157,45 @@ describe("BrowseView", () => {
     expect(state.view).toBe("detail");
     expect(state.sessions.movie.detail?.item).toMatchObject({ id: 603 });
     expect(state.sessions.movie.browse.items).toHaveLength(2);
+  });
+
+  it("saves a grid card from its bookmark without opening the detail", async () => {
+    finishBrowse("movie", MOVIES);
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>('[data-card-save="movie:603"]');
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+
+    button?.click();
+
+    expect(saveLibraryItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "603",
+        form: "movie",
+        title: "The Matrix",
+        year: 1999,
+        meta: "Science Fiction",
+        watchlist: true,
+        favorite: false,
+        status: "want",
+      })
+    );
+    expect(getState().view).toBe("browse");
+    await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("stars a grid card as a favorite and adds it to My Lists", async () => {
+    finishBrowse("movie", MOVIES);
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-card-favorite="movie:603"]'
+    );
+
+    button?.click();
+
+    expect(saveLibraryItem).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "603", favorite: true, watchlist: true })
+    );
+    await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
   });
 
   it("keeps the grid in the DOM when hidden", () => {
