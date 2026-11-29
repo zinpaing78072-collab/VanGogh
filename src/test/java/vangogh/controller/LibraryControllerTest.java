@@ -229,4 +229,44 @@ class LibraryControllerTest {
 
         drain(controller);
     }
+
+    /**
+     * The real IPC seam: Krema deserializes a single POJO argument from the
+     * whole args object with Jackson, so the page's draft (which omits the
+     * list fields) must bind to {@link LibraryItem} and land in SQLite. This is
+     * the path a detail page's save button takes; a record that Jackson cannot
+     * construct would arrive as null and the save would silently fail.
+     */
+    @Test
+    void thePagesSavePayloadBindsToTheRecordAndLandsInTheLibrary() throws Exception {
+        var controller = new LibraryController(library(), STUB_ART, pool());
+        var registry = new build.krema.core.CommandRegistry();
+        registry.register(controller);
+
+        // Exactly what movieDraft() sends: no watchlist/favorite/status/note.
+        String draft = """
+                {"id":"27205","form":"movie","title":"Inception",
+                 "creator":"Christopher Nolan","year":2010,
+                 "meta":"Science Fiction · 2h 28m","rating":"8.4",
+                 "artUrl":"https://image.tmdb.org/t/p/w500/poster.jpg",
+                 "overview":"A dream heist."}
+                """;
+        var request = new build.krema.core.ipc.IpcHandler.IpcRequest(
+                "saveLibraryItem", build.krema.core.util.Json.mapper().readTree(draft));
+
+        Object reply = registry.invoke(request);
+
+        assertInstanceOf(LibraryReply.class, reply);
+        LibraryReply saved = (LibraryReply) reply;
+        assertEquals("ok", saved.status());
+        assertEquals(1, saved.items().size());
+        assertEquals("Inception", saved.items().get(0).title());
+        assertEquals("movie:27205", saved.items().get(0).key());
+        assertEquals(LibraryItem.WANT, saved.items().get(0).status());
+
+        LibraryReply loaded = (LibraryReply) registry.invoke(
+                new build.krema.core.ipc.IpcHandler.IpcRequest("loadLibrary", null));
+        assertEquals(1, loaded.items().size());
+        assertEquals("movie:27205", loaded.items().get(0).key());
+    }
 }
