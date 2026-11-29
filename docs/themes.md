@@ -117,10 +117,28 @@ when editing, or a stray gold glow reappears in the neon skin.
   the rest of the state eases — the tell that made Liquid Neon and Dark Platinum
   feel rougher than Starry Night (card tint and artwork grade, nav icon colour,
   icon-button gradient, card-title gradient). `background-image` and gradient
-  swaps cannot tween at all: use a colour or `filter: brightness()` instead.
+  swaps cannot tween at all: use a colour instead, or a `filter` that stays put.
   A theme's `prefers-reduced-motion` block must also reset its own card
   transitions, because the theme sheet loads after base and its plain
   `.movie-card { transition: … }` outranks base's media block.
+- **Every skin hovers the same way.** Base owns the card hover and Starry Night
+  uses it untouched: the card eases `transform` (the lift) and `border-color`
+  (the edge), the poster eases `transform` (the scale), the title eases `color`,
+  and the shadow changes in one paint because it is not in the transition list.
+  That set *is* the contract, not a floor: a theme does not add hover motion of
+  its own — no tint that brightens, no brackets that light up, no subtitle that
+  changes colour. A theme's identity is its resting look; the hover is the same
+  gesture in every skin.
+- **Only ease what the compositor can carry.** Two properties are not equal
+  inside that set: a `filter` tween re-rasterizes the whole poster and a
+  `box-shadow` tween re-blurs the shadow on every frame, which is what read as a
+  stutter after the snapping was fixed. A graded or glowing look is *static* —
+  put it in the resting rule. An `opacity` tween on a pseudo-element is not free
+  either: WebKit promotes and rasters a layer for it on the hover's first frame,
+  measured in the system webview at 90–105 ms worst frames for Liquid Neon's
+  brackets against 19 ms for Starry Night's card. `preview/check.js` moves a real
+  pointer over a card in each skin, fails if `filter`/`box-shadow` is running,
+  and fails if a skin animates anything Starry Night does not.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
   and the controls transition their colours, so anything that reads computed
   styles right after a swap sees the *old* skin. `preview/check.js` waits for the

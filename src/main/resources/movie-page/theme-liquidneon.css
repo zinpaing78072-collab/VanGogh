@@ -308,16 +308,17 @@
     background-color: var(--neon-pink);
 }
 
-/* Movie card — translucent slab with HUD brackets that ignite on hover.
+/* Movie card — translucent slab with static HUD brackets.
    The glass is alpha only (no per-card backdrop blur): a blur pass on every
    card in the grid is the dominant scroll cost, same note as base.css. */
 .movie-card {
     position: relative;
     background-color: rgba(18, 9, 36, 0.58);
-    /* Transform, border and tint all tween. A hovered card is one small layer,
-       so easing its alpha is cheap; snapping it read as a flicker next to
-       Starry's eased border. The bracket glow has its own transition below. */
-    transition: transform 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    /* Starry Night's hover contract, unchanged: the lift and the edge ease, and
+       that is all. A tint tween here (background-color) was one property more
+       than the default skin animates; the hover read is the lift, the pink edge
+       and the cyan title, the same three Starry gives. */
+    transition: transform 0.2s ease, border-color 0.2s ease;
     box-shadow: none;
 }
 
@@ -331,7 +332,11 @@
     opacity: 0.45;
     pointer-events: none;
     z-index: 3;
-    transition: opacity 0.2s ease, border-color 0.2s ease;
+    /* Resting chrome: the brackets do not change on hover. They used to ignite
+       through an `opacity` tween, which WebKit could not carry — it promotes
+       and rasters a layer for the pseudo-element on the first frame (90–105 ms
+       worst frames against 19 ms for Starry Night's card). No transition, no
+       hover state, nothing to pay for. */
 }
 
 .movie-card::before {
@@ -349,15 +354,8 @@
 }
 
 .movie-card:hover {
-    background-color: rgba(32, 14, 60, 0.78);
     border-color: var(--neon-pink);
     box-shadow: none;
-}
-
-.movie-card:hover::before,
-.movie-card:hover::after {
-    opacity: 1;
-    border-color: var(--neon-pink);
 }
 
 .card-poster {
@@ -369,20 +367,16 @@
 }
 
 .card-poster img {
-    filter: saturate(0.94) contrast(1.06) brightness(0.94);
-    /* Scale and grade both ease; a snapping grade pops the artwork under the
-       pointer. One image per hovered card, so the filter pass stays cheap. */
-    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1), filter 0.45s ease;
+    /* One static grade for both states. A graded `filter` that changes on hover
+       re-rasterizes the whole poster on every frame; the hover is the same
+       composited scale Starry Night uses. */
+    filter: saturate(1.05) contrast(1.08) brightness(0.98);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .card-cover img {
-    filter: saturate(0.94) contrast(1.06) brightness(0.94);
-    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1), filter 0.45s ease;
-}
-
-.movie-card:hover .card-poster img,
-.movie-card:hover .card-cover img {
-    filter: saturate(1.25) contrast(1.12) brightness(1.02);
+    filter: saturate(1.05) contrast(1.08) brightness(0.98);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .poster-placeholder {
@@ -414,10 +408,6 @@
 
 .movie-card:hover .card-title {
     color: var(--neon-cyan);
-}
-
-.movie-card:hover .card-subtitle {
-    color: var(--neon-pink-hot);
 }
 
 /* Scrollbar */
@@ -490,6 +480,8 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     .movie-card { transition: none; }
     .card-poster img,
     .card-cover img { transition: none; }
+    .card-poster::after,
+    .card-cover::after { transition: none; }
 }
 
 /* Form chips — the theme picker and the AI provider presets. Base draws them
