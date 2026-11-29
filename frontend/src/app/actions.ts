@@ -292,6 +292,41 @@ export function finishLibrary(items: LibraryItem[]): void {
   }));
 }
 
+/**
+ * Optimistic write: paint one row before its IPC reply lands, so a card's
+ * bookmark/star lights on the click itself rather than a round-trip later.
+ * The reply replaces the whole list when it arrives; a newer write owns the
+ * list in the meantime (see `useLibrary`'s write sequence).
+ */
+export function upsertLibraryItem(item: LibraryItem): void {
+  setState((state) => {
+    const key = `${item.form}:${item.id}`;
+    const index = state.library.items.findIndex((row) => `${row.form}:${row.id}` === key);
+    const items =
+      index >= 0
+        ? state.library.items.map((row, i) => (i === index ? item : row))
+        : [item, ...state.library.items];
+    return { ...state, library: { ...state.library, items } };
+  });
+}
+
+/** Optimistic remove, the bookmark's off direction. */
+export function dropLibraryItem(key: string): void {
+  setState((state) => {
+    const items = state.library.items.filter((row) => `${row.form}:${row.id}` !== key);
+    if (items.length === state.library.items.length) return state;
+    return { ...state, library: { ...state.library, items } };
+  });
+}
+
+/** A failed write puts the rows back and reports the error above the queue. */
+export function restoreLibrary(items: LibraryItem[], error: string): void {
+  setState((state) => ({
+    ...state,
+    library: { ...state.library, status: "error", items, error },
+  }));
+}
+
 export function failLibrary(error: string): void {
   setState((state) => ({
     ...state,

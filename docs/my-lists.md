@@ -86,6 +86,11 @@ a second run never resurrects a row the user removed. The preview harness
   `lib/library.ts`), so a grid save carries only what the card knows — no
   director, developer or album is invented. Starring an unsaved card also puts
   it in the queue, because a `saved` row is the membership.
+- A write paints its row before the IPC round-trip (`upsertLibraryItem` /
+  `dropLibraryItem`, then the reply replaces the list). The bridge call is not
+  instant, so waiting for it made a click look dead and let an older reply land
+  after a newer one; `writeSeq` in `hooks/useLibrary.ts` keeps the newest write
+  the only one allowed to apply its reply.
 - `styles/library.css` uses role tokens only — a theme decorates it, never
   reflows it.
 

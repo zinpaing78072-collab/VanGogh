@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failBrowse, finishBrowse, startBrowse } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
 import type { Book, Game, Movie } from "../../bridge/types";
-import { saveLibraryItem } from "../../bridge/commands";
+import { saveLibraryItem, deleteLibraryItem } from "../../bridge/commands";
+import type { LibraryReply } from "../../bridge/types";
 import { BrowseView } from "./BrowseView";
 
 vi.mock("../../bridge/commands", () => ({
@@ -88,12 +89,21 @@ beforeEach(() => {
       },
     ],
   }));
+  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, items: [] });
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 describe("BrowseView", () => {
   it("paints one card per item with the domain's card class", () => {
@@ -196,6 +206,30 @@ describe("BrowseView", () => {
       expect.objectContaining({ id: "603", favorite: true, watchlist: true })
     );
     await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("lights the bookmark on the click, before the save reply", async () => {
+    finishBrowse("movie", MOVIES);
+    const pending = deferred<LibraryReply>();
+    vi.mocked(saveLibraryItem).mockImplementationOnce(() => pending.promise);
+
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>('[data-card-save="movie:603"]')!;
+
+    button.click();
+
+    // Optimistic paint: the press is visible while the IPC call is in flight.
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+
+    // A second click during the round-trip removes it again instead of
+    // re-saving from a stale "not saved" closure.
+    button.click();
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
+    expect(deleteLibraryItem).toHaveBeenCalledWith("movie:603");
+
+    // The older save reply must not resurrect the row.
+    pending.resolve({ status: "ok", error: null, items: [] });
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("keeps the grid in the DOM when hidden", () => {

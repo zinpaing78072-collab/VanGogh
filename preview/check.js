@@ -489,6 +489,36 @@ async function hoverTransitions(page) {
     return running;
 }
 
+// A real pointer click at the element's centre: `element.click()` bypasses
+// hit-testing, so it cannot catch a control that is visually covered or
+// positioned over a different card. Returns the hit test for the assertion.
+async function clickAt(page, selector) {
+    const box = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        const y = r.y + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return JSON.stringify({
+            found: true,
+            x: Math.round(x),
+            y: Math.round(y),
+            hit: !!hit && (hit === el || el.contains(hit))
+        });
+    })()`));
+    if (!box.found) {
+        throw new Error("clickAt: no element for " + selector);
+    }
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mousePressed", x: box.x, y: box.y, button: "left", buttons: 1, clickCount: 1
+    });
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased", x: box.x, y: box.y, button: "left", buttons: 0, clickCount: 1
+    });
+    return box;
+}
+
 // A hover may animate only what the compositor can carry. A `filter` or
 // `box-shadow` tween re-rasterizes the poster, or re-blurs the shadow, on every
 // frame of the transition — work Starry Night's hover never does, and the
@@ -618,7 +648,7 @@ const TESTS = [
             const before = await cardState();
 
             // Save from the bookmark: the card flips pressed, the detail stays shut.
-            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]').click(); true`);
+            const saveHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
             await page.waitFor("window.__preview.stats().librarySaves >= 1");
             const saved = await cardState();
 
@@ -627,7 +657,7 @@ const TESTS = [
 
             // Back to the grid and star it.
             await backToGrid();
-            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-favorite]').click(); true`);
+            const favHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-favorite]');
             await page.waitFor("window.__preview.stats().librarySaves >= 2");
             const starred = await cardState();
 
@@ -636,7 +666,7 @@ const TESTS = [
 
             // The bookmark now removes the row from My Lists.
             await backToGrid();
-            await page.evaluate(`document.querySelector('#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]').click(); true`);
+            const removeHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
             await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
             const removed = await cardState();
 
@@ -659,6 +689,9 @@ const TESTS = [
                 check("every grid card carries a save and a favorite button",
                     before.card && before.save && before.fav, before.card + " / " + before.save + " / " + before.fav),
                 check("the controls sit in the card's top-right corner", before.topRight, before.topRight),
+                check("a real pointer click lands on the card's own control",
+                    saveHit.hit && favHit.hit && removeHit.hit,
+                    saveHit.hit + " / " + favHit.hit + " / " + removeHit.hit),
                 check("the bookmark saves the card in place",
                     saved.savePressed === "true" && !saved.detailOpen,
                     saved.savePressed + " / detail " + saved.detailOpen),
