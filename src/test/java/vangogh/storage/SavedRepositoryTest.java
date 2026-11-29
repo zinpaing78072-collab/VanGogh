@@ -49,6 +49,17 @@ class SavedRepositoryTest {
     }
 
     @Test
+    void saveOrGetReturnsTheRowsOwnIdAfterAnInterveningInsert() {
+        long first = saved.saveOrGet(1L, movieId, TestData.NOW).get();
+        long other = saved.saveOrGet(1L, bookId, TestData.NOW).get();
+
+        long again = saved.saveOrGet(1L, movieId, TestData.NOW + 60).get();
+
+        assertEquals(first, again);
+        assertNotEquals(other, again);
+    }
+
+    @Test
     void aNewRowStartsOnTheWatchlistAndUnfavorited() {
         long id = saved.saveOrGet(1L, movieId, TestData.NOW).get();
 

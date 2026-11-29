@@ -55,6 +55,17 @@ class ItemRepositoryTest {
     }
 
     @Test
+    void upsertReturnsTheExistingIdEvenAfterAnotherInsert() {
+        long first = items.upsert(TestData.item("tmdb:27205", ContentForm.MOVIE, "Inception")).get();
+        long other = items.upsert(TestData.item("tmdb:603", ContentForm.MOVIE, "The Matrix")).get();
+
+        long again = items.upsert(TestData.item("tmdb:27205", ContentForm.MOVIE, "Inception")).get();
+
+        assertEquals(first, again);
+        assertNotEquals(other, again);
+    }
+
+    @Test
     void upsertRefreshesMetadataButKeepsThePosterAndExtra() {
         long id = items.upsert(TestData.item("tmdb:27205", ContentForm.MOVIE, "Inception")).get();
         byte[] bytes = "png-bytes".getBytes(StandardCharsets.UTF_8);
