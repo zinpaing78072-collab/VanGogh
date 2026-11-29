@@ -322,35 +322,6 @@ export function MyListsView({ hidden }: MyListsViewProps) {
 
   return (
     <main className={cn("container", "lib-container", hidden && "hidden")} id="listsView">
-      <div className="lib-pagehead">
-        <div className="lib-heading">
-          <p className="lib-eyebrow">Library</p>
-          <h1 className="lib-title">My Lists</h1>
-          <p className="lib-sub">
-            Everything you saved, across films, music, books and games. One queue,
-            filtered by status and form — the artwork keeps its real shape.
-          </p>
-        </div>
-      </div>
-
-      <div className="lib-counts" id="librarySummary" aria-live="polite">
-        <span>
-          <b>{counts.all}</b> saved
-        </span>
-        <span className="dot" />
-        <span>
-          <b>{counts.want}</b> want to
-        </span>
-        <span className="dot" />
-        <span>
-          <b>{counts.progress}</b> in progress
-        </span>
-        <span className="dot" />
-        <span>
-          <b>{counts.done}</b> finished
-        </span>
-      </div>
-
       <div className="lib-panel lib-toolbar">
         <StatusMenu counts={counts} value={library.statusFilter} />
 

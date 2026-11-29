@@ -1428,10 +1428,9 @@ const TESTS = [
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]').classList.contains("active"),
                 formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
                 title: (document.querySelector("#listsView .lib-title") || {}).textContent || "",
-                summary: [...document.querySelectorAll("#librarySummary span")]
-                    .map(el => (el.textContent || "").replace(/\\s+/g, " ").trim())
-                    .filter(text => text.length > 0)
-                    .join(" "),
+                headless: !document.querySelector("#listsView .lib-pagehead")
+                    && !document.getElementById("librarySummary"),
+                firstBlock: (document.getElementById("listsView").firstElementChild || {}).className || "",
                 statusLabel: (document.querySelector(".lib-status-value") || {}).textContent || "",
                 cards: [...document.querySelectorAll("#libraryQueue .lib-qcard")].map(card => ({
                     status: card.dataset.status,
@@ -1539,9 +1538,10 @@ const TESTS = [
                     movieCard.ratio > 1.45 && movieCard.ratio < 1.55
                         && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,
                     "movie " + movieCard.ratio + " / music " + musicCard.ratio),
-                check("the summary counts every status",
-                    open.summary === "7 saved 1 want to 3 in progress 3 finished",
-                    open.summary),
+                check("the page opens straight into the filter toolbar",
+                    open.headless && open.firstBlock.indexOf("lib-toolbar") !== -1
+                        && open.title === "",
+                    open.firstBlock + " / " + open.headless),
                 check("the status menu opens", menuOpen === true, menuOpen),
                 check("In progress filters the queue in place",
                     inProgress.cards.length === progressCount && inProgress.cards.length === 3
