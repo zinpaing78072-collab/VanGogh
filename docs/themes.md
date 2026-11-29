@@ -117,10 +117,21 @@ when editing, or a stray gold glow reappears in the neon skin.
   the rest of the state eases — the tell that made Liquid Neon and Dark Platinum
   feel rougher than Starry Night (card tint and artwork grade, nav icon colour,
   icon-button gradient, card-title gradient). `background-image` and gradient
-  swaps cannot tween at all: use a colour or `filter: brightness()` instead.
+  swaps cannot tween at all: use a colour instead, or a `filter` that stays put.
   A theme's `prefers-reduced-motion` block must also reset its own card
   transitions, because the theme sheet loads after base and its plain
   `.movie-card { transition: … }` outranks base's media block.
+- **Only ease what the compositor can carry.** The other half of that contract:
+  a property in the list is a promise to redo work on every frame, and two of
+  them redo far more than the rest. A `filter` tween re-rasterizes the whole
+  poster, and a `box-shadow` tween re-blurs the shadow, on each frame — which is
+  what still read as a stutter after the snapping was fixed. Starry Night's card
+  hover eases `transform`, `border-color` and `color` and nothing else, so a
+  theme that wants a graded or glowing hover gets it *statically*: put the grade
+  in the resting rule, and if the hover must still lift, fade a tint layer's
+  `opacity` (Liquid Neon's `.card-poster::after` ignite) instead of tweening the
+  filter. `preview/check.js` moves a real pointer over a card in each skin and
+  fails if `filter` or `box-shadow` is running.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
   and the controls transition their colours, so anything that reads computed
   styles right after a swap sees the *old* skin. `preview/check.js` waits for the

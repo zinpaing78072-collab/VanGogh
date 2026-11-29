@@ -388,24 +388,21 @@
         rgba(255, 255, 255, 0.02) 38%,
         rgba(0, 0, 0, 0.08) 100%);
     border: 1px solid var(--border);
-    /* The resting list carries the hover ring at zero alpha, so the three
-       shadows interpolate instead of being swapped. */
+    /* One resting shadow for both states: a shadow tween re-blurs the whole
+       card on every frame, which is exactly the work Starry Night's hover never
+       does. The hover read is the lifted edge and the brighter tint below. */
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09),
         0 18px 34px -24px rgba(0, 0, 0, 0.95),
-        0 0 0 1px rgba(210, 217, 225, 0);
-    /* Lift, edge, tint and glow all ease. One hovered card is a small layer,
-       so the tint/glow fade is cheap; snapping them read as a flicker next to
-       Starry's eased border. */
+        0 0 0 1px rgba(210, 217, 225, 0.10);
+    /* Lift, edge and tint ease — the three properties a hovered card can change
+       without re-rasterizing anything. */
     transition: transform 0.2s ease, border-color 0.2s ease,
-        background-color 0.2s ease, box-shadow 0.2s ease;
+        background-color 0.2s ease;
 }
 
 .movie-card:hover {
     background-color: rgba(55, 63, 73, 0.72);
     border-color: rgba(226, 234, 242, 0.52);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
-        0 22px 40px -22px #000,
-        0 0 0 1px rgba(210, 217, 225, 0.10);
 }
 
 .card-poster,
@@ -415,15 +412,12 @@
 
 .card-poster img,
 .card-cover img {
-    filter: saturate(0.98) contrast(1.04) brightness(1);
-    /* Scale and grade both ease; a snapping grade pops the artwork under the
-       pointer. One image per hovered card, so the filter pass stays cheap. */
-    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1), filter 0.45s ease;
-}
-
-.movie-card:hover .card-poster img,
-.movie-card:hover .card-cover img {
-    filter: saturate(1.06) contrast(1.07) brightness(1.06);
+    /* The grade is static: a graded `filter` that changes on hover re-rasters
+       the whole poster every frame, and on a grid that reads as a stutter next
+       to Starry Night's composited scale. Static also promotes the image, so
+       the scale below rides the layer instead of repainting it. */
+    filter: saturate(1.02) contrast(1.05) brightness(1.03);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .poster-placeholder {

@@ -369,20 +369,35 @@
 }
 
 .card-poster img {
-    filter: saturate(0.94) contrast(1.06) brightness(0.94);
-    /* Scale and grade both ease; a snapping grade pops the artwork under the
-       pointer. One image per hovered card, so the filter pass stays cheap. */
-    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1), filter 0.45s ease;
+    /* One static grade for both states. A graded `filter` that changes on hover
+       re-rasterizes the whole poster on every frame; the ignite below is an
+       opacity fade the compositor carries, which is the same trick that keeps
+       Starry Night's lift smooth. */
+    filter: saturate(1.05) contrast(1.08) brightness(0.98);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
 .card-cover img {
-    filter: saturate(0.94) contrast(1.06) brightness(0.94);
-    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1), filter 0.45s ease;
+    filter: saturate(1.05) contrast(1.08) brightness(0.98);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
 
-.movie-card:hover .card-poster img,
-.movie-card:hover .card-cover img {
-    filter: saturate(1.25) contrast(1.12) brightness(1.02);
+.card-poster::after,
+.card-cover::after {   /* the ignite — a neon wash that fades in on hover */
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg,
+        rgba(0, 240, 255, 0.14) 0%,
+        rgba(255, 46, 151, 0.10) 100%);
+    opacity: 0;
+    transition: opacity 0.3s ease;
+}
+
+.movie-card:hover .card-poster::after,
+.movie-card:hover .card-cover::after {
+    opacity: 1;
 }
 
 .poster-placeholder {
@@ -490,6 +505,8 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     .movie-card { transition: none; }
     .card-poster img,
     .card-cover img { transition: none; }
+    .card-poster::after,
+    .card-cover::after { transition: none; }
 }
 
 /* Form chips — the theme picker and the AI provider presets. Base draws them

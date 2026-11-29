@@ -455,6 +455,65 @@ const GRID_PROBE = `JSON.stringify((() => {
     };
 })())`;
 
+// A real pointer move, not a synthetic event or a forced :hover: this is the
+// CDP event a physical mouse sends, so Blink owns the hover state. Returns the
+// transitions the hover started, as `property@element`. The card is chosen by
+// artwork, because a card whose poster never arrived has a hidden <img> and
+// therefore no scale to ease.
+async function hoverTransitions(page) {
+    const box = JSON.parse(await page.evaluate(`(() => {
+        const cards = [...document.querySelectorAll("#movieGrid .movie-card")];
+        const index = cards.findIndex((c) => {
+            const img = c.querySelector(".poster-img");
+            return img && !img.classList.contains("hidden");
+        });
+        window.__hoverCard = cards[index];
+        const r = cards[index].getBoundingClientRect();
+        return JSON.stringify({
+            x: Math.round(r.x + r.width / 2),
+            y: Math.round(r.y + r.height / 2)
+        });
+    })()`));
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved", x: box.x, y: box.y, button: "none", buttons: 0
+    });
+    // Only the hovered card's own subtree: leaving the pointer over the sidebar
+    // on the way in can start a transition there, and that is not card motion.
+    const running = JSON.parse(await page.evaluate(`JSON.stringify([...document.getAnimations()]
+        .filter((a) => a instanceof CSSTransition && a.playState === "running"
+            && window.__hoverCard.contains(a.effect.target))
+        .map((a) => a.transitionProperty + "@" + (a.effect.target.className || a.effect.target.tagName)))`));
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseMoved", x: 2, y: 2, button: "none", buttons: 0
+    });
+    return running;
+}
+
+// A hover may animate only what the compositor can carry. A `filter` or
+// `box-shadow` tween re-rasterizes the poster, or re-blurs the shadow, on every
+// frame of the transition — work Starry Night's hover never does, and the
+// reason the other two skins felt rougher under the pointer.
+const CHEAP_HOVER = ["transform", "border-color", "background-color", "color", "opacity"];
+
+function hoverMotionChecks(skin, running, declared) {
+    // A border tween arrives as one transition per side.
+    const animated = [...new Set(running.map((r) =>
+        r.split("@")[0].replace(/^border-(top|right|bottom|left)-color$/, "border-color")))];
+    const heavy = animated.concat(declared.split(", "))
+        .filter((p) => p === "filter" || p === "box-shadow");
+    return [
+        check(skin + ": hovering a card starts its transitions",
+            running.length > 0, running.join(" ")),
+        check(skin + ": the hover only animates compositor-cheap properties",
+            heavy.length === 0 && animated.every((p) => CHEAP_HOVER.includes(p)),
+            animated.join(", ")),
+        check(skin + ": the lift, the edge and the poster scale all move",
+            animated.includes("transform") && animated.includes("border-color")
+                && running.some((r) => r.startsWith("transform@poster-img")),
+            running.join(" "))
+    ];
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -1923,8 +1982,8 @@ const TESTS = [
                     d.cardBorder + " / " + d.toggle + " / border " + d.aiToggleStyled),
                 check("the card hover eases lift, edge and tint",
                     d.cardTween === "transform, border-color, background-color", d.cardTween),
-                check("the poster scale and grade both tween",
-                    d.artTween === "transform, filter", d.artTween),
+                check("the poster scale eases, the grade stays put",
+                    d.artTween === "transform", d.artTween),
                 check("the nav icon's cyan turns on the tween too",
                     d.navTween === "opacity, color", d.navTween)
             ];
@@ -1965,10 +2024,10 @@ const TESTS = [
                         && Math.abs(toggle[0] - toggle[2]) < 40,
                     d.cardBorder + " / " + d.toggle),
                 check("the card hover eases lift, edge, tint and glow",
-                    d.cardTween === "transform, border-color, background-color, box-shadow",
+                    d.cardTween === "transform, border-color, background-color",
                     d.cardTween),
-                check("the poster scale and grade both tween",
-                    d.artTween === "transform, filter", d.artTween),
+                check("the poster scale eases, the grade stays put",
+                    d.artTween === "transform", d.artTween),
                 check("the nav icon eases opacity, colour and glow",
                     d.navTween === "opacity, color, filter", d.navTween)
             ];
@@ -1989,6 +2048,39 @@ const TESTS = [
                     d.theme === "starry" && d.skin === "theme-starry.css",
                     d.theme + " / " + d.skin)
             ];
+        }
+    },
+    {
+        name: "hover: Starry Night's card motion is composited",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return hoverMotionChecks("starry", running, declared);
+        }
+    },
+    {
+        name: "hover: Liquid Neon's card motion is composited",
+        path: "/movie-page/index.html?theme=liquidneon",
+        run: async (page) => {
+            await page.settle();
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return hoverMotionChecks("liquidneon", running, declared);
+        }
+    },
+    {
+        name: "hover: Dark Platinum's card motion is composited",
+        path: "/movie-page/index.html?theme=darkplatinum",
+        run: async (page) => {
+            await page.settle();
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return hoverMotionChecks("darkplatinum", running, declared);
         }
     },
     {
