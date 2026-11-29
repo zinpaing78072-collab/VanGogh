@@ -1,9 +1,19 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { failBrowse, finishBrowse, startBrowse } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
 import type { Book, Game, Movie } from "../../bridge/types";
+import { saveLibraryItem, deleteLibraryItem } from "../../bridge/commands";
+import type { LibraryReply } from "../../bridge/types";
 import { BrowseView } from "./BrowseView";
+
+vi.mock("../../bridge/commands", () => ({
+  deleteLibraryItem: vi.fn(),
+  loadLibrary: vi.fn(),
+  pollLibraryArt: vi.fn(),
+  refreshLibraryArt: vi.fn(),
+  saveLibraryItem: vi.fn(),
+}));
 
 const MOVIES: Movie[] = [
   {
@@ -56,12 +66,44 @@ const BOOKS: Book[] = [
 beforeEach(() => {
   resetStore();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  vi.mocked(saveLibraryItem).mockImplementation(async (draft) => ({
+    status: "ok",
+    error: null,
+    items: [
+      {
+        id: String(draft.id),
+        form: draft.form,
+        title: draft.title,
+        creator: draft.creator,
+        year: draft.year,
+        meta: draft.meta,
+        rating: draft.rating,
+        artUrl: draft.artUrl,
+        overview: draft.overview,
+        watchlist: !!draft.watchlist,
+        favorite: !!draft.favorite,
+        status: draft.status ?? "want",
+        progress: draft.progress ?? 0,
+        note: draft.note ?? "",
+        savedAt: "2026-11-29T00:00:00Z",
+      },
+    ],
+  }));
+  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, items: [] });
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 describe("BrowseView", () => {
   it("paints one card per item with the domain's card class", () => {
@@ -125,6 +167,69 @@ describe("BrowseView", () => {
     expect(state.view).toBe("detail");
     expect(state.sessions.movie.detail?.item).toMatchObject({ id: 603 });
     expect(state.sessions.movie.browse.items).toHaveLength(2);
+  });
+
+  it("saves a grid card from its bookmark without opening the detail", async () => {
+    finishBrowse("movie", MOVIES);
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>('[data-card-save="movie:603"]');
+    expect(button?.getAttribute("aria-pressed")).toBe("false");
+
+    button?.click();
+
+    expect(saveLibraryItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "603",
+        form: "movie",
+        title: "The Matrix",
+        year: 1999,
+        meta: "Science Fiction",
+        watchlist: true,
+        favorite: false,
+        status: "want",
+      })
+    );
+    expect(getState().view).toBe("browse");
+    await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("stars a grid card as a favorite and adds it to My Lists", async () => {
+    finishBrowse("movie", MOVIES);
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>(
+      '[data-card-favorite="movie:603"]'
+    );
+
+    button?.click();
+
+    expect(saveLibraryItem).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "603", favorite: true, watchlist: true })
+    );
+    await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
+  });
+
+  it("lights the bookmark on the click, before the save reply", async () => {
+    finishBrowse("movie", MOVIES);
+    const pending = deferred<LibraryReply>();
+    vi.mocked(saveLibraryItem).mockImplementationOnce(() => pending.promise);
+
+    const { container } = render(<BrowseView hidden={false} />);
+    const button = container.querySelector<HTMLButtonElement>('[data-card-save="movie:603"]')!;
+
+    button.click();
+
+    // Optimistic paint: the press is visible while the IPC call is in flight.
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
+
+    // A second click during the round-trip removes it again instead of
+    // re-saving from a stale "not saved" closure.
+    button.click();
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
+    expect(deleteLibraryItem).toHaveBeenCalledWith("movie:603");
+
+    // The older save reply must not resurrect the row.
+    pending.resolve({ status: "ok", error: null, items: [] });
+    await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
   });
 
   it("keeps the grid in the DOM when hidden", () => {

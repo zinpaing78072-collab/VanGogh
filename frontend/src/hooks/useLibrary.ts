@@ -7,12 +7,15 @@ import {
   saveLibraryItem,
 } from "../bridge/commands";
 import {
+  dropLibraryItem,
   failLibrary,
   finishLibrary,
+  restoreLibrary,
   setLibraryArt,
   startLibraryLoad,
+  upsertLibraryItem,
 } from "../app/actions";
-import { useStore } from "../app/store";
+import { getState, useStore } from "../app/store";
 import type { LibraryForm, LibraryItem } from "../app/types";
 import type { LibraryDraft, LibraryReply } from "../bridge/types";
 import { itemKey, libraryKey, nextStatus } from "../lib/library";
@@ -29,6 +32,13 @@ import { messageOf } from "../lib/format";
 
 const ART_POLL_MS = 150;
 
+/**
+ * The newest library write owns the store. Commands are serialized on the Java
+ * UI thread and each reply carries the whole queue, so an older reply is
+ * already represented by the newest one and must not overwrite it.
+ */
+let writeSeq = 0;
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -37,15 +47,16 @@ function sleep(ms: number): Promise<void> {
 export function useLibrary(): void {
   useEffect(() => {
     let cancelled = false;
+    const seq = writeSeq;
     void (async () => {
       startLibraryLoad();
       try {
         const reply = await loadLibrary();
-        if (cancelled) return;
+        if (cancelled || seq !== writeSeq) return;
         if (reply.status === "ok") finishLibrary(reply.items ?? []);
         else failLibrary(reply.error || "Could not load My Lists.");
       } catch (error) {
-        if (!cancelled) failLibrary(messageOf(error));
+        if (!cancelled && seq === writeSeq) failLibrary(messageOf(error));
       }
     })();
     return () => {
@@ -90,18 +101,54 @@ export function recordLibraryArt(id: string, dataUri: string): void {
 
 // ---------------------------------------------------------------- the writes
 
-function apply(reply: LibraryReply): void {
-  if (reply.status === "ok") finishLibrary(reply.items ?? []);
-  else failLibrary(reply.error || "Could not update My Lists.");
+/** The optimistic row a draft paints: the reply replaces it when it lands. */
+function rowOf(draft: LibraryDraft): LibraryItem {
+  return {
+    id: draft.id,
+    form: draft.form,
+    title: draft.title,
+    creator: draft.creator,
+    year: draft.year,
+    meta: draft.meta,
+    rating: draft.rating,
+    artUrl: draft.artUrl,
+    overview: draft.overview,
+    watchlist: draft.watchlist ?? true,
+    favorite: draft.favorite ?? false,
+    status: draft.status ?? "want",
+    progress: draft.progress ?? 0,
+    note: draft.note ?? "",
+    savedAt: draft.savedAt || new Date().toISOString(),
+  };
 }
 
-/** Save one record, keeping whatever the store already knows about it. */
-export async function saveLibraryDraft(draft: LibraryDraft): Promise<void> {
+async function settle(
+  seq: number,
+  previous: LibraryItem[],
+  command: () => Promise<LibraryReply>
+): Promise<void> {
   try {
-    apply(await saveLibraryItem(draft));
+    const reply = await command();
+    // A newer write already painted the store, and its reply carries this one.
+    if (seq !== writeSeq) return;
+    if (reply.status === "ok") finishLibrary(reply.items ?? []);
+    else restoreLibrary(previous, reply.error || "Could not update My Lists.");
   } catch (error) {
-    failLibrary(messageOf(error));
+    if (seq !== writeSeq) return;
+    restoreLibrary(previous, messageOf(error));
   }
+}
+
+/**
+ * Save one record. The row is painted before the IPC round-trip so a card's
+ * bookmark lights on the click itself, not one reply later — the reply then
+ * replaces the optimistic row with the stored one.
+ */
+export async function saveLibraryDraft(draft: LibraryDraft): Promise<void> {
+  const previous = getState().library.items;
+  const seq = ++writeSeq;
+  upsertLibraryItem(rowOf(draft));
+  await settle(seq, previous, () => saveLibraryItem(draft));
 }
 
 /**
@@ -124,11 +171,11 @@ export async function toggleLibraryFavorite(item: LibraryItem): Promise<void> {
 }
 
 export async function removeLibraryEntry(item: LibraryItem): Promise<void> {
-  try {
-    apply(await deleteLibraryItem(itemKey(item)));
-  } catch (error) {
-    failLibrary(messageOf(error));
-  }
+  const key = itemKey(item);
+  const previous = getState().library.items;
+  const seq = ++writeSeq;
+  dropLibraryItem(key);
+  await settle(seq, previous, () => deleteLibraryItem(key));
 }
 
 /** The queue's advance action: want → progress → done → want. */
@@ -165,12 +212,14 @@ export function useSavedItem(
       void (which === "favorite" ? toggleLibraryFavorite(item) : toggleLibraryWatchlist(item));
       return;
     }
-    // First save from a detail page: a brand-new row starts on Want to.
+    // First save: a brand-new row starts on Want to, and it is always the
+    // My Lists membership — starring an unsaved item puts it in the queue too,
+    // so the bookmark reads pressed on every stored row.
     void saveLibraryDraft({
       ...build(),
       status: "want",
       progress: 0,
-      watchlist: which === "watchlist",
+      watchlist: true,
       favorite: which === "favorite",
     });
   };

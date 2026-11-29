@@ -31,29 +31,32 @@ public final class SavedRepository {
         this.database = database;
     }
 
-    /** Creates the library row if absent and returns its id either way. */
+    /**
+     * Creates the library row if absent and returns its id either way.
+     *
+     * <p>No {@code RETURNING}: on SQLite jOOQ resolves it through
+     * {@code last_insert_rowid()}, and an {@code ON CONFLICT DO NOTHING} leaves that
+     * pointing at whatever was inserted last on the connection — often a different
+     * table's row. The read-back below is the only safe id source.
+     */
     public Either<FetchError, Long> saveOrGet(long userId, long itemId, long now) {
         return Database.attempt("saved.saveOrGet", () -> database.write(context -> {
-            Integer inserted = context.insertInto(SAVED)
+            context.insertInto(SAVED)
                     .set(SAVED.USER_ID, (int) userId)
                     .set(SAVED.ITEM_ID, (int) itemId)
                     .set(SAVED.SAVED_AT, (int) now)
                     .onConflict(SAVED.USER_ID, SAVED.ITEM_ID)
                     .doNothing()
-                    .returning(SAVED.ID)
-                    .fetchOne(SAVED.ID);
-            if (inserted != null) {
-                return (long) inserted;
-            }
-            Integer existing = context.select(SAVED.ID)
+                    .execute();
+            Integer id = context.select(SAVED.ID)
                     .from(SAVED)
                     .where(SAVED.USER_ID.eq((int) userId))
                     .and(SAVED.ITEM_ID.eq((int) itemId))
                     .fetchOne(SAVED.ID);
-            if (existing == null) {
+            if (id == null) {
                 throw new IllegalStateException("saved row missing after upsert");
             }
-            return (long) existing;
+            return (long) id;
         }));
     }
 

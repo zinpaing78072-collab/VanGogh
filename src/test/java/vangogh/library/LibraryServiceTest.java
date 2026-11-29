@@ -94,6 +94,23 @@ class LibraryServiceTest {
     }
 
     @Test
+    void aToggleOnAnOlderRowNeverTouchesTheNewestInsert() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "First", true, false)));
+        ok(library.save(movie("2", "Second", true, false)));
+
+        // Re-saving the older row is an ON CONFLICT update, which must resolve
+        // back to that row's own id — not to whatever was inserted last.
+        ok(library.save(movie("1", "First", true, true)));
+
+        List<LibraryItem> items = ok(library.load());
+        LibraryItem first = items.stream().filter(row -> row.id().equals("1")).findFirst().orElseThrow();
+        LibraryItem second = items.stream().filter(row -> row.id().equals("2")).findFirst().orElseThrow();
+        assertTrue(first.favorite());
+        assertFalse(second.favorite());
+    }
+
+    @Test
     void theSameSourceIdCanLiveInTwoForms() {
         LibraryService library = library();
         ok(library.save(movie("Dune", "Dune", true, false)));

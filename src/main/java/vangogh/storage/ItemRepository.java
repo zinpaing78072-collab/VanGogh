@@ -26,10 +26,18 @@ public final class ItemRepository {
         this.database = database;
     }
 
-    /** Inserts or refreshes a content row; returns its id. */
+    /**
+     * Inserts or refreshes a content row; returns its id.
+     *
+     * <p>jOOQ emulates {@code RETURNING} on SQLite with {@code last_insert_rowid()},
+     * which does not change when {@code ON CONFLICT DO UPDATE} updates an existing
+     * row: the call returns no row (or, worse, the id of an unrelated item inserted
+     * earlier on the connection). Read the id back by {@code source} instead, inside
+     * the same transaction.
+     */
     public Either<FetchError, Long> upsert(NewItem item) {
         return Database.attempt("item.upsert", () -> database.write(context -> {
-            Integer id = context.insertInto(ITEM)
+            context.insertInto(ITEM)
                     .set(ITEM.SOURCE, item.source())
                     .set(ITEM.FORM, item.form().wire())
                     .set(ITEM.TITLE, item.title())
@@ -41,10 +49,13 @@ public final class ItemRepository {
                     .set(ITEM.TITLE, DSL.excluded(ITEM.TITLE))
                     .set(ITEM.METADATA, DSL.excluded(ITEM.METADATA))
                     .set(ITEM.FETCHED_AT, DSL.excluded(ITEM.FETCHED_AT))
-                    .returning(ITEM.ID)
+                    .execute();
+            Integer id = context.select(ITEM.ID)
+                    .from(ITEM)
+                    .where(ITEM.SOURCE.eq(item.source()))
                     .fetchOne(ITEM.ID);
             if (id == null) {
-                throw new IllegalStateException("upsert returned no item id");
+                throw new IllegalStateException("upsert left no item row for " + item.source());
             }
             return (long) id;
         }));

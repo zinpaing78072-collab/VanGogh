@@ -489,6 +489,36 @@ async function hoverTransitions(page) {
     return running;
 }
 
+// A real pointer click at the element's centre: `element.click()` bypasses
+// hit-testing, so it cannot catch a control that is visually covered or
+// positioned over a different card. Returns the hit test for the assertion.
+async function clickAt(page, selector) {
+    const box = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        const y = r.y + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return JSON.stringify({
+            found: true,
+            x: Math.round(x),
+            y: Math.round(y),
+            hit: !!hit && (hit === el || el.contains(hit))
+        });
+    })()`));
+    if (!box.found) {
+        throw new Error("clickAt: no element for " + selector);
+    }
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mousePressed", x: box.x, y: box.y, button: "left", buttons: 1, clickCount: 1
+    });
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased", x: box.x, y: box.y, button: "left", buttons: 0, clickCount: 1
+    });
+    return box;
+}
+
 // A hover may animate only what the compositor can carry. A `filter` or
 // `box-shadow` tween re-rasterizes the poster, or re-blurs the shadow, on every
 // frame of the transition — work Starry Night's hover never does, and the
@@ -567,6 +597,119 @@ const TESTS = [
                 check("data drain settled", stats.status === "done", stats.status),
                 check("every queued poster was emitted", stats.artworkEmitted === 5, stats.artworkEmitted)
             ].concat(artworkInvariants(d));
+        }
+    },
+    {
+        name: "browse cards save and favorite in place",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const cardState = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector('#movieGrid .movie-card[data-movie-id="157336"]');
+                if (!card) return { card: false };
+                const save = card.querySelector("[data-card-save]");
+                const fav = card.querySelector("[data-card-favorite]");
+                const actions = card.querySelector(".card-actions");
+                const cr = card.getBoundingClientRect();
+                const ar = actions ? actions.getBoundingClientRect() : null;
+                return {
+                    card: true,
+                    save: !!save,
+                    fav: !!fav,
+                    savePressed: save ? save.getAttribute("aria-pressed") : null,
+                    favPressed: fav ? fav.getAttribute("aria-pressed") : null,
+                    topRight: !!ar && ar.top - cr.top < 24 && cr.right - ar.right < 24,
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            const queueState = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const row = document.querySelector('#libraryQueue .lib-qcard[data-id="movie:157336"]');
+                return {
+                    inQueue: !!row,
+                    title: row ? (row.querySelector(".lib-qtitle") || {}).textContent || "" : "",
+                    favorite: !!row && !!row.querySelector(".lib-pill.favorite"),
+                    queueLength: document.querySelectorAll("#libraryQueue .lib-qcard").length
+                };
+            })())`));
+
+            const openLists = async () => {
+                await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+                await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
+                await page.waitFor("window.__preview.stats().libraryArtDone === true");
+            };
+
+            const backToGrid = async () => {
+                await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+                await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            };
+
+            const before = await cardState();
+
+            // Save from the bookmark: the card flips pressed, the detail stays shut.
+            const saveHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
+            await page.waitFor("window.__preview.stats().librarySaves >= 1");
+            const saved = await cardState();
+
+            await openLists();
+            const queued = await queueState();
+
+            // Back to the grid and star it.
+            await backToGrid();
+            const favHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-favorite]');
+            await page.waitFor("window.__preview.stats().librarySaves >= 2");
+            const starred = await cardState();
+
+            await openLists();
+            const queuedStar = await queueState();
+
+            // The bookmark now removes the row from My Lists.
+            await backToGrid();
+            const removeHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
+            await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
+            const removed = await cardState();
+
+            await openLists();
+            const afterRemove = await queueState();
+
+            // Every form's grid cards carry the same two controls.
+            const formButtons = {};
+            for (const form of ["game", "music", "book", "movie"]) {
+                await page.selectForm(form);
+                formButtons[form] = await page.evaluate(`(() => {
+                    const cards = [...document.querySelectorAll("#movieGrid .movie-card:not(.skeleton-card)")];
+                    return cards.length > 0 && cards.every(card =>
+                        !!card.querySelector("[data-card-save]")
+                        && !!card.querySelector("[data-card-favorite]"));
+                })()`);
+            }
+
+            return [
+                check("every grid card carries a save and a favorite button",
+                    before.card && before.save && before.fav, before.card + " / " + before.save + " / " + before.fav),
+                check("the controls sit in the card's top-right corner", before.topRight, before.topRight),
+                check("a real pointer click lands on the card's own control",
+                    saveHit.hit && favHit.hit && removeHit.hit,
+                    saveHit.hit + " / " + favHit.hit + " / " + removeHit.hit),
+                check("the bookmark saves the card in place",
+                    saved.savePressed === "true" && !saved.detailOpen,
+                    saved.savePressed + " / detail " + saved.detailOpen),
+                check("a grid save lands in My Lists with the card's title",
+                    queued.inQueue && queued.title === "Interstellar",
+                    queued.inQueue + " / " + queued.title),
+                check("the star flags the saved card",
+                    starred.favPressed === "true" && !starred.detailOpen,
+                    starred.favPressed + " / detail " + starred.detailOpen),
+                check("My Lists paints the starred row as a favorite",
+                    queuedStar.inQueue && queuedStar.favorite, queuedStar.favorite),
+                check("clicking the bookmark again removes the row",
+                    removed.savePressed === "false" && !afterRemove.inQueue
+                        && afterRemove.queueLength === 7,
+                    removed.savePressed + " / " + afterRemove.queueLength),
+                check("the controls exist on all four forms",
+                    Object.values(formButtons).every(Boolean), JSON.stringify(formButtons))
+            ];
         }
     },
     {
@@ -1517,6 +1660,12 @@ const TESTS = [
             await click('#sidebarNav [data-nav="favorites"]');
             const viaFavorites = await view();
 
+            // The form the user came from must leave My Lists on the first
+            // click, not be swallowed as an "already here" no-op.
+            await click('#sidebarNav [data-domain="movie"]');
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const backToForm = await view();
+
             const progressCount = allAgain.cards.filter(card => card.status === "progress").length;
             const musicCard = open.cards.filter(card => card.form === "Music")[0];
             const movieCard = open.cards.filter(card => card.form === "Movies")[0];
@@ -1584,6 +1733,9 @@ const TESTS = [
                         && viaFavorites.favoritesPressed === "true"
                         && viaFavorites.cards.every(card => card.favorite),
                     viaFavorites.cards.length + " / " + viaFavorites.favoritesPressed),
+                check("the covered form's own button leaves My Lists on the first click",
+                    !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
+                    backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
             ];
         }

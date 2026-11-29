@@ -72,8 +72,25 @@ a second run never resurrects a row the user removed. The preview harness
 - Actions per row: favorite, advance (want → progress → done → want) and
   remove. Clicking the row opens that form's detail view; `detailReturn` makes
   Back/Escape return to the queue.
+- The "already on this form" no-op applies only to Browse and Detail: the form
+  button for the form *under* My Lists still leaves the queue on the first
+  click (`switchDomain` / `activateDomain` exclude `view === "lists"`), and
+  leaving the queue does not overwrite the covered form's saved scroll.
 - Detail pages share `useSavedItem` (`hooks/useLibrary.ts`), so their
   bookmark/star buttons read and write the same rows the queue paints.
+- The browse grid's cards carry the same two controls in their top-right
+  corner (`components/cards/CardSaveActions.tsx`): the bookmark adds/removes
+  the row, the star flags Favorite, and both stop the click so the card's
+  detail does not open underneath. Their drafts come from the card record
+  (`movieCardDraft` / `gameCardDraft` / `songCardDraft` / `bookCardDraft` in
+  `lib/library.ts`), so a grid save carries only what the card knows — no
+  director, developer or album is invented. Starring an unsaved card also puts
+  it in the queue, because a `saved` row is the membership.
+- A write paints its row before the IPC round-trip (`upsertLibraryItem` /
+  `dropLibraryItem`, then the reply replaces the list). The bridge call is not
+  instant, so waiting for it made a click look dead and let an older reply land
+  after a newer one; `writeSeq` in `hooks/useLibrary.ts` keeps the newest write
+  the only one allowed to apply its reply.
 - `styles/library.css` uses role tokens only — a theme decorates it, never
   reflows it.
 

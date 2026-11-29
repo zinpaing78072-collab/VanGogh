@@ -3,7 +3,6 @@ package vangogh.storage;
 import vangogh.storage.model.NewItem;
 import vangogh.storage.model.QueueFilter;
 
-/** Shared fixtures for the storage tests. */
 final class TestData {
 
     static final long NOW = 1_700_000_000L;

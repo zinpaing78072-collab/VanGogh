@@ -255,6 +255,20 @@
         });
     }
 
+    // The real browse records carry the source artwork URL (`posterUrl` on
+    // films, songs and games, `coverUrl` on books). The fixtures keep the card
+    // text only, so the reply adds the same field the Java records have — a
+    // card saved from the grid stores that URL in My Lists.
+    function withArtUrl(form, item) {
+        var copy = {};
+        Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
+        var field = form === "book" ? "coverUrl" : "posterUrl";
+        if (!copy[field]) {
+            copy[field] = artFor(form, item) || "";
+        }
+        return copy;
+    }
+
     function emit(eventName, payload) {
         var hs = handlers[eventName];
         if (!hs) {
@@ -317,7 +331,8 @@
             return { status: "error", error: "Simulated fetch failure (scenario=error)." };
         }
 
-        var items = scenario === "empty" ? [] : itemsFor(form, active.kind, active.query);
+        var items = scenario === "empty" ? [] : itemsFor(form, active.kind, active.query)
+            .map(function (item) { return withArtUrl(form, item); });
         delivered[generation] = items;
         status[generation] = "done";
         console.log("[preview] " + form + " done gen=" + generation + " items=" + items.length);

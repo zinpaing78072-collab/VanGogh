@@ -10,7 +10,6 @@ import vangogh.storage.model.SearchPickDraft;
 
 import static vangogh.db.Tables.SEARCH_ITEM;
 
-/** The picks belonging to one stored search. */
 public final class SearchItemRepository {
 
     private final Database database;

@@ -6,7 +6,7 @@ vi.mock("../hooks/useContent", () => ({
 }));
 
 import { loadContent } from "../hooks/useContent";
-import { resetStore, setState } from "./store";
+import { resetStore, setState, getState } from "./store";
 import { switchDomain } from "./navigation";
 
 beforeEach(() => {
@@ -34,5 +34,28 @@ describe("domain switching", () => {
     switchDomain("music");
 
     expect(loadContent).toHaveBeenCalledWith("music", "trending", "");
+  });
+
+  it("leaves My Lists when the button for the covered form is clicked", () => {
+    setState((state) => ({
+      ...state,
+      view: "lists",
+      activeDomain: "movie",
+      sessions: {
+        ...state.sessions,
+        movie: {
+          ...state.sessions.movie,
+          browse: {
+            ...state.sessions.movie.browse,
+            status: "ready",
+            kind: "trending",
+          },
+        },
+      },
+    }));
+
+    switchDomain("movie");
+
+    expect(getState().view).toBe("browse");
   });
 });

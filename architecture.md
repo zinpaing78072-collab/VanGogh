@@ -200,7 +200,8 @@ const items = await invoke("requestMusic", { kind, query });
 
 ## Related files
 
-- `AGENTS.md` — IPC contract, build/run rules, Krema 0.3.2, macOS launch flags
+- `AGENTS.md` — agent rules: commands, IPC constraints, frontend invariants, git workflow
+- `docs/features.md` — feature inventory: what each slice is wired to and how
 - `src/main/java/vangogh/controller/MovieController.java` — reference controller implementation
 - `src/main/java/vangogh/controller/BookController.java` — newest controller (copy-paste its drain skeleton for Music)
 - `src/main/java/vangogh/movie/TmdbMovieService.java` — service + poster cache pattern

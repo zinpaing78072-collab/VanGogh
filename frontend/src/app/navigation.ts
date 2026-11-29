@@ -20,14 +20,15 @@ export function switchDomain(key: DomainKey): void {
   if (
     key === state.activeDomain &&
     state.view !== "settings" &&
-    state.view !== "profile"
+    state.view !== "profile" &&
+    state.view !== "lists"
   ) {
     return;
   }
 
-  // Settings/Profile scroll their own page; the covered form keeps the scroll
-  // it had, so leaving the overlay must not overwrite it with 0.
-  if (state.view !== "settings" && state.view !== "profile") {
+  // Settings/Profile/My Lists scroll their own page; the covered form keeps
+  // the scroll it had, so leaving the overlay must not overwrite it with 0.
+  if (state.view !== "settings" && state.view !== "profile" && state.view !== "lists") {
     saveScroll(state.activeDomain, window.scrollY);
   }
 

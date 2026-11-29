@@ -1,5 +1,7 @@
 import type { Song } from "../../bridge/types";
+import { songCardDraft } from "../../lib/library";
 import { CardArtwork, CardShell } from "./CardShell";
+import { CardSaveActions } from "./CardSaveActions";
 import { CoverPlaceholder } from "./Placeholder";
 
 interface MusicCardProps {
@@ -25,6 +27,12 @@ export function MusicCard({ item, index, artwork, onOpen }: MusicCardProps) {
       identity={{ "data-music-id": String(item.id) }}
       onOpen={onOpen}
     >
+      <CardSaveActions
+        form="music"
+        id={String(item.id)}
+        title={item.title || "Untitled"}
+        build={() => songCardDraft(item)}
+      />
       <CardArtwork
         className="card-cover"
         alt={`${item.title || "Untitled"} cover`}

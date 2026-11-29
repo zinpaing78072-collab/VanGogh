@@ -1,5 +1,7 @@
 import type { Book } from "../../bridge/types";
+import { bookCardDraft } from "../../lib/library";
 import { CardArtwork, CardShell } from "./CardShell";
+import { CardSaveActions } from "./CardSaveActions";
 import { BookPlaceholder } from "./Placeholder";
 
 interface BookCardProps {
@@ -24,6 +26,12 @@ export function BookCard({ item, index, artwork, onOpen }: BookCardProps) {
       identity={{ "data-book-id": String(item.workKey) }}
       onOpen={onOpen}
     >
+      <CardSaveActions
+        form="book"
+        id={item.workKey}
+        title={item.title || "Untitled"}
+        build={() => bookCardDraft(item)}
+      />
       <CardArtwork
         className="card-poster"
         alt={`${item.title} cover`}

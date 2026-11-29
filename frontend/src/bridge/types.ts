@@ -265,7 +265,6 @@ export interface BookAuthor {
 
 // -------------------------------------------------------------------- library
 
-/** The four content forms a saved item can belong to. */
 export type LibraryForm = "movie" | "music" | "book" | "game";
 
 /** The queue's tracking axis; "want" is where a fresh save lands. */
