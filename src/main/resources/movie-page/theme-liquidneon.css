@@ -331,7 +331,12 @@
     opacity: 0.45;
     pointer-events: none;
     z-index: 3;
-    transition: opacity 0.2s ease, border-color 0.2s ease;
+    /* Only the colour eases. An opacity tween on a pseudo-element makes WebKit
+       promote and raster a fresh layer on the hover's first frame: measured in
+       the system webview at 90–105 ms worst frames, against 19 ms for Starry
+       Night's card. The brackets still light up — the opacity change lands in
+       one paint on a 16px corner, which reads as instant, not as a jump. */
+    transition: border-color 0.2s ease;
 }
 
 .movie-card::before {
@@ -370,9 +375,9 @@
 
 .card-poster img {
     /* One static grade for both states. A graded `filter` that changes on hover
-       re-rasterizes the whole poster on every frame; the ignite below is an
-       opacity fade the compositor carries, which is the same trick that keeps
-       Starry Night's lift smooth. */
+       re-rasterizes the whole poster on every frame; the ignite below is a tint
+       that eases by colour instead, the same trick that keeps Starry Night's
+       lift smooth. */
     filter: saturate(1.05) contrast(1.08) brightness(0.98);
     transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
 }
@@ -388,16 +393,18 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(180deg,
-        rgba(0, 240, 255, 0.14) 0%,
-        rgba(255, 46, 151, 0.10) 100%);
-    opacity: 0;
-    transition: opacity 0.3s ease;
+    /* A solid tint, not a gradient, and it eases by colour: `background-color`
+       is a cheap paint the same way the card's own tint is, while a gradient
+       can only fade through `opacity` — and an opacity tween on a pseudo-layer
+       is the one thing WebKit could not carry smoothly here (see the brackets
+       above). */
+    background-color: rgba(0, 240, 255, 0);
+    transition: background-color 0.3s ease;
 }
 
 .movie-card:hover .card-poster::after,
 .movie-card:hover .card-cover::after {
-    opacity: 1;
+    background-color: rgba(0, 240, 255, 0.12);
 }
 
 .poster-placeholder {

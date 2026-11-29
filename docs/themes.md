@@ -128,10 +128,18 @@ when editing, or a stray gold glow reappears in the neon skin.
   what still read as a stutter after the snapping was fixed. Starry Night's card
   hover eases `transform`, `border-color` and `color` and nothing else, so a
   theme that wants a graded or glowing hover gets it *statically*: put the grade
-  in the resting rule, and if the hover must still lift, fade a tint layer's
-  `opacity` (Liquid Neon's `.card-poster::after` ignite) instead of tweening the
+  in the resting rule, and if the hover must still lift, ease a tint layer's
+  colour (Liquid Neon's `.card-poster::after` ignite) instead of tweening the
   filter. `preview/check.js` moves a real pointer over a card in each skin and
   fails if `filter` or `box-shadow` is running.
+- **An `opacity` tween on a pseudo-element is not free either.** It reads like
+  the cheapest thing possible, but in the system webview it costs more than the
+  transform it accompanies: on the hover's first frame WebKit promotes and
+  rasters a new layer for the pseudo-element, which measured 90–105 ms worst
+  frames for Liquid Neon's brackets against 19 ms for Starry Night's card. Ease
+  a *colour* on the pseudo-element (`border-color`, `background-color`) or let
+  the change land in one paint; a 16px corner snapping reads as instant, not as
+  a jump.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
   and the controls transition their colours, so anything that reads computed
   styles right after a swap sees the *old* skin. `preview/check.js` waits for the
