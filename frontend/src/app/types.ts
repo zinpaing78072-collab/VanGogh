@@ -3,6 +3,9 @@ import type {
   BookDetail,
   Game,
   GameDetail,
+  LibraryForm,
+  LibraryItem,
+  LibraryStatus,
   Movie,
   MovieDetail,
   Song,
@@ -10,12 +13,12 @@ import type {
   QueryKind,
 } from "../bridge/types";
 
-export type { QueryKind };
+export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
 
 /** The global page view. "settings" and "profile" sit outside the sessions. */
-export type ViewKind = "browse" | "detail" | "settings" | "profile";
+export type ViewKind = "browse" | "detail" | "settings" | "profile" | "lists";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -71,14 +74,37 @@ export interface ProfileState {
   editing: boolean;
 }
 
+/** The queue's two filter axes; "all" is the unfiltered end of each. */
+export type LibraryStatusFilter = "all" | LibraryStatus;
+export type LibraryFormFilter = "all" | LibraryForm;
+
+/**
+ * My Lists: one library across the four forms. The items and their artwork are
+ * IPC-backed; the three filters are page state, kept here so the sidebar's
+ * Favorites entry can open the same view pre-filtered.
+ */
+export interface LibraryState {
+  status: Status;
+  items: LibraryItem[];
+  error: string | null;
+  /** `form:id` → data URI, filled by the libraryArt drain. */
+  art: Record<string, string>;
+  statusFilter: LibraryStatusFilter;
+  formFilter: LibraryFormFilter;
+  favoritesOnly: boolean;
+}
+
 export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
   ai: boolean;
   sessions: Sessions;
   /** Which view Settings was opened over, so Cancel/Escape can return. */
-  settingsReturn: "browse" | "detail";
+  settingsReturn: ViewKind;
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
+  /** Where a detail was opened from, so Back returns there. */
+  detailReturn: "browse" | "lists";
   profile: ProfileState;
+  library: LibraryState;
 }

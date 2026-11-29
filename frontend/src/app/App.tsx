@@ -1,10 +1,18 @@
 import { useEffect } from "react";
-import { backToBrowse, closeSettings, escapeProfile, openSettings } from "./actions";
+import {
+  backToBrowse,
+  closeLibrary,
+  closeSettings,
+  escapeProfile,
+  openLibrary,
+  openSettings,
+} from "./actions";
 import { switchDomain } from "./navigation";
 import { useStore } from "./store";
 import { useArtwork } from "../hooks/useArtwork";
 import { useContent } from "../hooks/useContent";
 import { useDetail } from "../hooks/useDetail";
+import { useLibrary } from "../hooks/useLibrary";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
 import { Sidebar } from "../components/shell/Sidebar";
@@ -12,6 +20,7 @@ import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
 import { SettingsView } from "../components/settings/SettingsView";
 import { ProfileView } from "../components/profile/ProfileView";
+import { MyListsView } from "../components/library/MyListsView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -22,15 +31,20 @@ import { cn } from "../lib/cn";
 export function App() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
+  const favoritesOnly = useStore((state) => state.library.favoritesOnly);
   const { collapsed, toggle } = useNarrowSidebar();
 
   useArtwork();
   useContent(domain);
   useDetail(domain);
+  // One library read per page load: a detail page's save buttons need to know
+  // whether their record is already saved.
+  useLibrary();
 
   useEscape(closeSettings, view === "settings");
   // Profile's Escape is two-stage: close the editor, then the page.
   useEscape(escapeProfile, view === "profile");
+  useEscape(closeLibrary, view === "lists");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -56,14 +70,18 @@ export function App() {
           onToggle={toggle}
           activeDomain={domain}
           view={view}
+          favoritesOnly={favoritesOnly}
           onSelect={switchDomain}
           onSettings={openSettings}
+          onLibrary={openLibrary}
         />
 
         <div className="main-column">
           <Header domain={domain} />
 
           <BrowseView hidden={view !== "browse"} />
+
+          <MyListsView hidden={view !== "lists"} />
 
           <SettingsView hidden={view !== "settings"} />
 

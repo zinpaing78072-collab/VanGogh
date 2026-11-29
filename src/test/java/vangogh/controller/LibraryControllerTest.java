@@ -1,0 +1,232 @@
+package vangogh.controller;
+
+import build.krema.core.event.EventEmitter;
+import build.krema.core.event.KremaEvent;
+import io.vavr.control.Option;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import vangogh.library.LibraryArtFetcher;
+import vangogh.library.LibraryItem;
+import vangogh.library.LibraryReply;
+import vangogh.library.LibraryStore;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * My Lists IPC. Every command is synchronous; only artwork is asynchronous, so
+ * these tests drive the drain the way the page does — poll until it answers −1.
+ */
+class LibraryControllerTest {
+
+    @TempDir
+    Path temp;
+
+    private final List<ExecutorService> pools = new ArrayList<>();
+
+    private ExecutorService pool() {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        pools.add(pool);
+        return pool;
+    }
+
+    @AfterEach
+    void stopPools() {
+        pools.forEach(ExecutorService::shutdownNow);
+    }
+
+    private LibraryStore store() {
+        return new LibraryStore(temp.resolve("library.db"), false);
+    }
+
+    private static LibraryItem item(String id, String title) {
+        return itemAt(id, title, "2026-11-22T20:00:00Z");
+    }
+
+    private static LibraryItem itemAt(String id, String title, String savedAt) {
+        return new LibraryItem(id, "movie", title, "Christopher Nolan", 2010,
+                "Science Fiction · 2h 28m", "8.4",
+                "https://image.tmdb.org/t/p/w500/" + id + ".jpg", "A dream heist.",
+                true, false, LibraryItem.WANT, 0, "", savedAt);
+    }
+
+    /**
+     * Drive the artwork drain the way the page does: poll until it answers −1.
+     * The prefetch runs on the IO pool, so a single poll can legitimately report
+     * outstanding work.
+     */
+    private static void drain(LibraryController controller) {
+        for (int attempt = 0; attempt < 500; attempt++) {
+            if (controller.pollLibraryArt() == -1) {
+                return;
+            }
+            try {
+                Thread.sleep(5);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                fail("Interrupted while draining artwork");
+            }
+        }
+        fail("The artwork drain never completed");
+    }
+
+    /** Every artwork URL becomes a fake data URI, so no network is touched. */
+    private static final LibraryArtFetcher STUB_ART =
+            (form, artUrl) -> Option.of("data:image/jpeg;base64," + form);
+
+    /** A failing URL yields None, which the drain must count as skipped. */
+    private static final LibraryArtFetcher FLAKY_ART =
+            (form, artUrl) -> artUrl.contains("bad") ? Option.none() : Option.of("data:image/jpeg;base64,x");
+
+    /** EventEmitter that captures emitted events instead of talking to a webview. */
+    static class TestEventEmitter extends EventEmitter {
+        final List<KremaEvent> emitted = new ArrayList<>();
+
+        TestEventEmitter() {
+            super(null);
+        }
+
+        @Override
+        public void emit(String name, Object payload) {
+            emitted.add(new KremaEvent(name, payload));
+        }
+    }
+
+    @Test
+    void loadOnAnEmptyStoreAnswersOkWithNoItems() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+
+        LibraryReply reply = controller.loadLibrary();
+
+        assertEquals("ok", reply.status());
+        assertNull(reply.error());
+        assertEquals(List.of(), reply.items());
+        assertEquals(-1, controller.refreshLibraryArt());
+        assertEquals(-1, controller.pollLibraryArt());
+    }
+
+    @Test
+    void loadingTheLibraryDoesNotStartArtworkOnItsOwn() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+        controller.saveLibraryItem(item("1", "Inception"));
+
+        controller.loadLibrary();
+
+        // Launch must not download artwork the user never asked to see.
+        assertEquals(-1, controller.pollLibraryArt());
+    }
+
+    @Test
+    void saveThenLoadReturnsTheWholeLibraryNewestFirst() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+
+        controller.saveLibraryItem(itemAt("1", "Inception", "2026-11-01T20:00:00Z"));
+        LibraryReply reply = controller.saveLibraryItem(itemAt("2", "Interstellar", "2026-11-22T20:00:00Z"));
+
+        assertEquals("ok", reply.status());
+        assertEquals(List.of("Interstellar", "Inception"),
+                reply.items().stream().map(LibraryItem::title).toList());
+        assertEquals(2, controller.loadLibrary().items().size());
+    }
+
+    @Test
+    void saveWithoutAnIdIsRefused() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+
+        LibraryReply reply = controller.saveLibraryItem(item("  ", "Nameless"));
+
+        assertEquals("error", reply.status());
+        assertTrue(reply.error().contains("id"));
+        assertEquals(List.of(), reply.items());
+    }
+
+    @Test
+    void removeDropsTheItemAndReturnsTheRest() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+        controller.saveLibraryItem(item("1", "Inception"));
+        controller.saveLibraryItem(item("2", "Interstellar"));
+
+        LibraryReply reply = controller.removeLibraryItem("movie:1");
+
+        assertEquals("ok", reply.status());
+        assertEquals(List.of("Interstellar"),
+                reply.items().stream().map(LibraryItem::title).toList());
+    }
+
+    @Test
+    void removeWithoutAKeyIsRefused() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+
+        assertEquals("error", controller.removeLibraryItem(" ").status());
+        assertEquals("error", controller.removeLibraryItem(null).status());
+    }
+
+    @Test
+    void artworkStreamsThroughTheDrainAsKeyedEvents() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+        var emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        controller.saveLibraryItem(item("1", "Inception"));
+        controller.saveLibraryItem(item("2", "Interstellar"));
+
+        assertEquals(2, controller.refreshLibraryArt());
+        drain(controller);
+
+        assertEquals(2, emitter.emitted.size());
+        assertTrue(emitter.emitted.stream().allMatch(e -> e.name().equals("libraryArt")));
+        List<String> keys = emitter.emitted.stream()
+                .map(e -> (Map<?, ?>) e.payload())
+                .map(payload -> String.valueOf(payload.get("id")))
+                .sorted()
+                .toList();
+        assertEquals(List.of("movie:1", "movie:2"), keys);
+        assertTrue(emitter.emitted.stream()
+                .map(e -> (Map<?, ?>) e.payload())
+                .allMatch(payload -> String.valueOf(payload.get("dataUri"))
+                        .startsWith("data:image/jpeg")));
+    }
+
+    @Test
+    void aFailedArtworkFetchCountsAsSkippedAndStillCompletes() {
+        var controller = new LibraryController(store(), FLAKY_ART, pool());
+        controller.setEventEmitter(new TestEventEmitter());
+        controller.saveLibraryItem(new LibraryItem("bad", "movie", "Bad Art", "", 2010,
+                "", "", "https://example.test/bad.jpg", "", true, false,
+                LibraryItem.WANT, 0, "", "2026-11-22T20:00:00Z"));
+        controller.saveLibraryItem(item("1", "Inception"));
+
+        assertEquals(2, controller.refreshLibraryArt());
+        drain(controller);
+    }
+
+    @Test
+    void anItemWithoutArtworkNeverEntersTheStream() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+        var emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        controller.saveLibraryItem(new LibraryItem("1", "movie", "No Art", "", 2010,
+                "", "", "", "", true, false, LibraryItem.WANT, 0, "", ""));
+
+        assertEquals(-1, controller.refreshLibraryArt());
+        assertEquals(-1, controller.pollLibraryArt());
+        assertEquals(List.of(), emitter.emitted);
+    }
+
+    @Test
+    void aLoadWithNoEmitterStillCompletesTheDrain() {
+        var controller = new LibraryController(store(), STUB_ART, pool());
+        controller.saveLibraryItem(item("1", "Inception"));
+        controller.refreshLibraryArt();
+
+        drain(controller);
+    }
+}

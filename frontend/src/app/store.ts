@@ -29,10 +29,20 @@ export function initialState(): AppState {
     ai: false,
     settingsReturn: "browse",
     profileReturn: "browse",
+    detailReturn: "browse",
     profile: {
       name: "John",
       memberSince: "March, 2024",
       editing: false,
+    },
+    library: {
+      status: "idle",
+      items: [],
+      error: null,
+      art: {},
+      statusFilter: "all",
+      formFilter: "all",
+      favoritesOnly: false,
     },
     sessions: {
       movie: emptySession("Trending Movies"),

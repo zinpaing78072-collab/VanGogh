@@ -5,6 +5,8 @@ import type {
   DataReply,
   DetailReply,
   Game,
+  LibraryDraft,
+  LibraryReply,
   Movie,
   QueryKind,
   Song,
@@ -108,4 +110,28 @@ export function pollDetailArt(domain: keyof typeof DOMAINS): Promise<number> {
     case "music":
       return Promise.resolve(-1);
   }
+}
+
+// ------------------------------------------------------------------ my lists
+
+/** The saved library; artwork streams separately through pollLibraryArt. */
+export function loadLibrary(): Promise<LibraryReply> {
+  return invoke("loadLibrary", {});
+}
+
+/** Starts the artwork stream for the current library; −1 when empty. */
+export function refreshLibraryArt(): Promise<number> {
+  return invoke("refreshLibraryArt", {});
+}
+
+export function pollLibraryArt(): Promise<number> {
+  return invoke("pollLibraryArt", {});
+}
+
+export function saveLibraryItem(item: LibraryDraft): Promise<LibraryReply> {
+  return invoke("saveLibraryItem", item);
+}
+
+export function deleteLibraryItem(key: string): Promise<LibraryReply> {
+  return invoke("removeLibraryItem", { key });
 }

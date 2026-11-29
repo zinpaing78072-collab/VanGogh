@@ -4,6 +4,8 @@ import { backToBrowse, openDetail } from "../../../app/actions";
 import type { Credit, SongDetail, Song, RelatedSong } from "../../../bridge/types";
 import { formatCount, formatStat, formatTime, isHexColor, secureLink } from "../../../lib/format";
 import { cn } from "../../../lib/cn";
+import { useSavedItem } from "../../../hooks/useLibrary";
+import { songDraft } from "../../../lib/library";
 import { hidePlayer, resetPlayer, seekPlayer, togglePlayer } from "./player";
 
 /**
@@ -493,7 +495,7 @@ function HeroArtwork({ uri, alt }: { uri: string; alt: string }) {
 }
 
 function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string }) {
-  const [favorite, setFavorite] = useState(false);
+  const saved = useSavedItem("music", String(detail.id), () => songDraft(detail));
   const [playlist, setPlaylist] = useState(false);
   const geniusHref = secureLink(detail.geniusUrl);
 
@@ -545,11 +547,12 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
             </button>
             <button
               type="button"
-              className={cn("song-action", favorite && "active")}
+              className={cn("song-action", saved.favorite && "active")}
               data-action="favorite"
-              onClick={() => setFavorite((current) => !current)}
+              aria-pressed={saved.favorite}
+              onClick={saved.toggleFavorite}
             >
-              <span aria-hidden="true">{favorite ? "♥" : "♡"}</span> Favorite
+              <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
             </button>
             <button
               type="button"

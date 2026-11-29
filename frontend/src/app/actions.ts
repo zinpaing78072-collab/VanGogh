@@ -6,6 +6,9 @@ import type {
   BrowseState,
   DetailState,
   DomainKey,
+  LibraryFormFilter,
+  LibraryItem,
+  LibraryStatusFilter,
   QueryKind,
   Sessions,
 } from "./types";
@@ -76,6 +79,8 @@ export function activateDomain(key: DomainKey): void {
       ...state,
       activeDomain: key,
       view: reopenDetail ? "detail" : "browse",
+      // A form switch starts a fresh browse/detail chain: Back is the grid.
+      detailReturn: "browse",
     };
   });
 }
@@ -174,6 +179,7 @@ export function openDetail(key: DomainKey, item: unknown): void {
       ...next,
       activeDomain: key,
       view: "detail",
+      detailReturn: state.view === "lists" ? "lists" : "browse",
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -225,7 +231,8 @@ export function setDetailArt(key: DomainKey, slot: string, dataUri: string): voi
 export function backToBrowse(key: DomainKey): void {
   setState((state) => ({
     ...state,
-    view: "browse",
+    // A detail opened from My Lists returns to the queue, not the grid.
+    view: state.detailReturn === "lists" ? "lists" : "browse",
     sessions: {
       ...state.sessions,
       [key]: { ...state.sessions[key], view: "browse" },
@@ -236,15 +243,85 @@ export function backToBrowse(key: DomainKey): void {
 export function openSettings(): void {
   setState((state) => ({
     ...state,
-    settingsReturn: state.view === "detail" ? "detail" : "browse",
+    settingsReturn: state.view,
     view: "settings",
   }));
 }
 
 export function closeSettings(): void {
   setState((state) =>
-    state.view !== "settings" ? state : { ...state, view: state.settingsReturn }
+    state.view !== "settings"
+      ? state
+      : { ...state, view: state.settingsReturn === "settings" ? "browse" : state.settingsReturn }
   );
+}
+
+// ------------------------------------------------------------------ my lists
+
+/**
+ * Open My Lists. The sidebar's two entries are the same view with different
+ * filters: My Lists shows everything, Favorites pre-selects the star toggle.
+ */
+export function openLibrary(favoritesOnly = false): void {
+  setState((state) => ({
+    ...state,
+    view: "lists",
+    library: {
+      ...state.library,
+      statusFilter: "all",
+      formFilter: "all",
+      favoritesOnly,
+    },
+  }));
+}
+
+/** Escape leaves My Lists for the browse grid. */
+export function closeLibrary(): void {
+  setState((state) => (state.view !== "lists" ? state : { ...state, view: "browse" }));
+}
+
+export function startLibraryLoad(): void {
+  setState((state) => ({ ...state, library: { ...state.library, status: "loading", error: null } }));
+}
+
+export function finishLibrary(items: LibraryItem[]): void {
+  setState((state) => ({
+    ...state,
+    library: { ...state.library, status: "ready", items, error: null },
+  }));
+}
+
+export function failLibrary(error: string): void {
+  setState((state) => ({
+    ...state,
+    library: { ...state.library, status: "error", items: [], error },
+  }));
+}
+
+export function setLibraryArt(key: string, dataUri: string): void {
+  if (!dataUri) return;
+  setState((state) => {
+    if (state.library.art[key] === dataUri) return state;
+    return {
+      ...state,
+      library: { ...state.library, art: { ...state.library.art, [key]: dataUri } },
+    };
+  });
+}
+
+export function setLibraryStatusFilter(status: LibraryStatusFilter): void {
+  setState((state) => ({ ...state, library: { ...state.library, statusFilter: status } }));
+}
+
+export function setLibraryFormFilter(form: LibraryFormFilter): void {
+  setState((state) => ({ ...state, library: { ...state.library, formFilter: form } }));
+}
+
+export function toggleLibraryFavoritesOnly(): void {
+  setState((state) => ({
+    ...state,
+    library: { ...state.library, favoritesOnly: !state.library.favoritesOnly },
+  }));
 }
 
 /** Profile is an overlay page like Settings: remember what it covered. */

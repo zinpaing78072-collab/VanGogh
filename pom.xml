@@ -29,6 +29,22 @@
             <artifactId>vavr</artifactId>
             <version>1.0.1</version>
         </dependency>
+        <!-- My Lists storage: a single SQLite file under ~/.van-gogh/.
+             Decided over flat files so My Lists / My Searches / accounts can
+             grow on real tables. -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>3.45.3.0</version>
+        </dependency>
+        <!-- sqlite-jdbc brings slf4j-api 1.7 with no binding, which prints
+             "Failed to load class StaticLoggerBinder" at startup. The NOP
+             binding keeps the app's terminal output clean. -->
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-nop</artifactId>
+            <version>1.7.36</version>
+        </dependency>
         <!-- LLM transport: official OpenAI Java SDK. The base URL is overridden
              per request config, so any OpenAI-compatible endpoint (OpenRouter,
              local servers) works without a second client implementation. -->

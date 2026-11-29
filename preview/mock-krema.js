@@ -24,9 +24,15 @@
  *   invoke("saveLlmSettings", { … })          → the stored values, never the key
  *   invoke("loadTheme", {})                   → { status, theme, themes }
  *   invoke("saveTheme", { theme })            → the stored id + the theme list
+ *   invoke("loadLibrary", {})                 → { status, error, items }
+ *   invoke("refreshLibraryArt", {})           → images to stream, −1 when none
+ *   invoke("pollLibraryArt", {})              → remaining images, −1 when done
+ *   invoke("saveLibraryItem", { …item })      → the whole library
+ *   invoke("removeLibraryItem", { key })      → the whole library
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("gameDetailArt", handler)              → { payload: { slot, dataUri }, timestamp }
+ *   on("libraryArt", handler)                 → { payload: { id, dataUri }, timestamp }
  *
  * Because pacing stays pending→done like the real drains, the skeleton cards
  * and the staggered artwork stream are both exercised, which is the whole
@@ -1069,6 +1075,117 @@
         };
     }
 
+    // ---------------------------------------------------------------- my lists
+
+    var library = {
+        items: (fixtures.library || []).map(cloneLibraryItem),
+        loads: 0,
+        saves: 0,
+        removes: 0,
+        artQueue: null,
+        artEmitted: 0,
+        artDone: true
+    };
+
+    function cloneLibraryItem(item) {
+        var copy = {};
+        Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
+        return copy;
+    }
+
+    function libraryKeyOf(item) {
+        return item.form + ":" + item.id;
+    }
+
+    function libraryArtFor(item) {
+        var square = item.form === "music";
+        return svgCover(item.title, 300, square ? 300 : 450, hueOf(libraryKeyOf(item)));
+    }
+
+    function libraryReply() {
+        return { status: "ok", error: null, items: library.items.map(cloneLibraryItem) };
+    }
+
+    function loadLibraryMock() {
+        library.loads += 1;
+        return libraryReply();
+    }
+
+    function refreshLibraryArtMock() {
+        library.artQueue = library.items
+            .filter(function (item) { return !!item.artUrl; })
+            .map(function (item) {
+                return { id: libraryKeyOf(item), dataUri: libraryArtFor(item) };
+            });
+        library.artEmitted = 0;
+        library.artDone = library.artQueue.length === 0;
+        return library.artQueue.length === 0 ? -1 : library.artQueue.length;
+    }
+
+    function pollLibraryArtMock() {
+        if (!library.artQueue) {
+            return -1;
+        }
+        for (var i = 0; i < 2 && library.artQueue.length > 0; i++) {
+            emit("libraryArt", library.artQueue.shift());
+            library.artEmitted += 1;
+        }
+        if (library.artQueue.length === 0) {
+            library.artDone = true;
+            return -1;
+        }
+        return library.artQueue.length;
+    }
+
+    function saveLibraryMock(args) {
+        args = args || {};
+        if (!args.id) {
+            return { status: "error", error: "Cannot save an item without an id.", items: library.items.map(cloneLibraryItem) };
+        }
+        var saved = {
+            id: String(args.id),
+            form: args.form || "movie",
+            title: args.title || "Untitled",
+            creator: args.creator || "",
+            year: Number(args.year) || 0,
+            meta: args.meta || "",
+            rating: args.rating || "",
+            artUrl: args.artUrl || "",
+            overview: args.overview || "",
+            watchlist: !!args.watchlist,
+            favorite: !!args.favorite,
+            status: args.status || "want",
+            progress: Number(args.progress) || 0,
+            note: args.note || "",
+            savedAt: args.savedAt || new Date().toISOString()
+        };
+        var key = libraryKeyOf(saved);
+        var index = -1;
+        library.items.forEach(function (item, i) {
+            if (libraryKeyOf(item) === key) {
+                index = i;
+            }
+        });
+        if (index >= 0) {
+            library.items[index] = saved;
+        } else {
+            library.items.unshift(saved);
+        }
+        library.saves += 1;
+        console.log("[preview] library saved: " + key);
+        return libraryReply();
+    }
+
+    function removeLibraryMock(args) {
+        var key = args && args.key;
+        library.items = library.items.filter(function (item) {
+            return libraryKeyOf(item) !== key;
+        });
+        library.removes += 1;
+        console.log("[preview] library removed: " + key);
+        return libraryReply();
+    }
+
     function loadLlm() {
         llm.loads += 1;
         return llmReply();
@@ -1203,6 +1320,21 @@
             if (command === "saveTheme") {
                 return Promise.resolve(saveTheme(args));
             }
+            if (command === "loadLibrary") {
+                return Promise.resolve(loadLibraryMock());
+            }
+            if (command === "refreshLibraryArt") {
+                return Promise.resolve(refreshLibraryArtMock());
+            }
+            if (command === "pollLibraryArt") {
+                return Promise.resolve(pollLibraryArtMock());
+            }
+            if (command === "saveLibraryItem") {
+                return Promise.resolve(saveLibraryMock(args));
+            }
+            if (command === "removeLibraryItem") {
+                return Promise.resolve(removeLibraryMock(args));
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -1253,6 +1385,12 @@
                 gameDetailPolls: gameDetail.polls,
                 gameDetailArtEmitted: gameDetail.artEmitted,
                 gameDetailArtDone: gameDetail.artDone,
+                libraryLoads: library.loads,
+                librarySaves: library.saves,
+                libraryRemoves: library.removes,
+                libraryItems: library.items.length,
+                libraryArtEmitted: library.artEmitted,
+                libraryArtDone: library.artDone,
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,

@@ -263,6 +263,56 @@ export interface BookAuthor {
   openLibraryUrl: string;
 }
 
+// -------------------------------------------------------------------- library
+
+/** The four content forms a saved item can belong to. */
+export type LibraryForm = "movie" | "music" | "book" | "game";
+
+/** The queue's tracking axis; "want" is where a fresh save lands. */
+export type LibraryStatus = "want" | "progress" | "done";
+
+/**
+ * vangogh/library/LibraryItem.java — one row of My Lists. `id` is the source's
+ * own key (TMDB id, Genius song id, Open Library work key, TheGamesDB id), so
+ * `form:id` is unique across the whole library.
+ */
+export interface LibraryItem {
+  id: string;
+  form: LibraryForm;
+  title: string;
+  creator: string;
+  year: number;
+  meta: string;
+  rating: string;
+  /** The source's own artwork URL; the data URI arrives on the art stream. */
+  artUrl: string;
+  overview: string;
+  watchlist: boolean;
+  favorite: boolean;
+  status: LibraryStatus;
+  progress: number;
+  note: string;
+  /** ISO instant; the queue sorts newest first. */
+  savedAt: string;
+}
+
+/** The page builds one of these when a detail page saves a record. */
+export type LibraryDraft = Omit<LibraryItem, "watchlist" | "favorite" | "status" | "progress" | "note" | "savedAt"> & {
+  watchlist?: boolean;
+  favorite?: boolean;
+  status?: LibraryStatus;
+  progress?: number;
+  note?: string;
+  savedAt?: string;
+};
+
+/** vangogh/library/LibraryReply.java */
+export interface LibraryReply {
+  status: string;
+  error: string | null;
+  items: LibraryItem[];
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -378,6 +428,13 @@ export interface CommandMap {
   };
   loadTheme: { args: Record<string, never>; reply: ThemeReply };
   saveTheme: { args: { theme: string }; reply: ThemeReply };
+
+  // my lists
+  loadLibrary: { args: Record<string, never>; reply: LibraryReply };
+  refreshLibraryArt: { args: Record<string, never>; reply: number };
+  pollLibraryArt: { args: Record<string, never>; reply: number };
+  saveLibraryItem: { args: LibraryDraft & Partial<LibraryItem>; reply: LibraryReply };
+  removeLibraryItem: { args: { key: string }; reply: LibraryReply };
 }
 
 export type CommandName = keyof CommandMap;
@@ -392,6 +449,8 @@ export interface EventMap {
   movieDetailArt: DetailArtPayload;
   bookDetailArt: DetailArtPayload;
   gameDetailArt: DetailArtPayload;
+  /** My Lists artwork; `id` is `form:sourceId`, the store's primary key. */
+  libraryArt: ArtworkPayload;
 }
 
 export type EventName = keyof EventMap;

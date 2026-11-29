@@ -3,6 +3,7 @@ package vangogh.app;
 import vangogh.controller.BookController;
 import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
+import vangogh.controller.LibraryController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
 import vangogh.controller.SettingsController;
@@ -47,6 +48,7 @@ public class VanGoghApp {
         BookController bookController = new BookController();
         SettingsController settingsController = new SettingsController();
         ThemeController themeController = new ThemeController();
+        LibraryController libraryController = new LibraryController();
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -59,9 +61,10 @@ public class VanGoghApp {
                     musicController.setEventEmitter(events);
                     geniusController.setEventEmitter(events);
                     bookController.setEventEmitter(events);
+                    libraryController.setEventEmitter(events);
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
-                        settingsController, themeController)
+                        settingsController, themeController, libraryController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal

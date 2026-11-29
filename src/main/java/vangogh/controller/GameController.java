@@ -348,11 +348,7 @@ public class GameController {
     private static String resolveApiKey() {
         // ⚠️  Hard-coding an API key in source is a security risk — for production,
         //     load it from an env var or config file and never commit the real key.
-        String apiKey = System.getenv("TGDB_API_KEY");
-        if (apiKey == null || apiKey.isEmpty()) {
-            apiKey = "bfd1d68433f6086d6cf88eab01be2aa610b50fc932d8cd19fd4965e3e29d5af9";
-        }
-        return apiKey;
+        return vangogh.net.ApiKeys.tgdb();
     }
 
 }

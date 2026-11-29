@@ -4,8 +4,10 @@ import { backToBrowse, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Movie, MovieDetail, SimilarMovie } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
+import { useSavedItem } from "../../../hooks/useLibrary";
 import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
+import { movieDraft } from "../../../lib/library";
 import { youtubeEmbedUrl, youtubeVideoId } from "../../../lib/youtube";
 
 /**
@@ -261,8 +263,9 @@ function ErrorMarkup({ movie, error }: { movie: Partial<Movie>; error: string })
 }
 
 function Identity({ detail }: { detail: MovieDetail }) {
-  const [watchlist, setWatchlist] = useState(false);
-  const [favorite, setFavorite] = useState(false);
+  // Saved state is the library store, not local state: the same record can be
+  // open in another form, and the queue paints the star this button sets.
+  const saved = useSavedItem("movie", String(detail.id), () => movieDraft(detail));
   const [trailerOpen, setTrailerOpen] = useState(false);
   const runtime = formatRuntime(detail.runtimeMinutes);
   const chips = [detail.year, detail.certification, runtime].filter(Boolean);
@@ -328,21 +331,21 @@ function Identity({ detail }: { detail: MovieDetail }) {
         ) : null}
         <button
           type="button"
-          className={cn("movie-action", watchlist && "active")}
+          className={cn("movie-action", saved.watchlist && "active")}
           data-action="watchlist"
-          aria-pressed={watchlist}
-          onClick={() => setWatchlist((current) => !current)}
+          aria-pressed={saved.watchlist}
+          onClick={saved.toggleWatchlist}
         >
-          {watchlist ? "✓ In watchlist" : "+ Watchlist"}
+          {saved.watchlist ? "✓ In watchlist" : "+ Watchlist"}
         </button>
         <button
           type="button"
-          className={cn("movie-action", favorite && "active")}
+          className={cn("movie-action", saved.favorite && "active")}
           data-action="favorite"
-          aria-pressed={favorite}
-          onClick={() => setFavorite((current) => !current)}
+          aria-pressed={saved.favorite}
+          onClick={saved.toggleFavorite}
         >
-          <span aria-hidden="true">{favorite ? "♥" : "♡"}</span> Favorite
+          <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
         </button>
         {tmdb ? (
           <a
