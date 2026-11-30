@@ -445,6 +445,31 @@ body {
     text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
 }
 
+/* A rail card is a <button> whose children stack. WebKit's UA sheet gives
+   <button> `align-items: flex-start`, which shrinks every child to its
+   intrinsic width; a poster that holds only absolutely positioned art then
+   collapses to 2×3px and the rail renders posterless. Keep the whole layout
+   contract here and let `.rail-card-art` own its width, so a rail added later
+   cannot re-derive the trap from a copied block. */
+.rail-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.rail-card > .rail-card-art {
+    width: 100%;
+}
+
 /* Card grid */
 .card-grid {
     display: grid;

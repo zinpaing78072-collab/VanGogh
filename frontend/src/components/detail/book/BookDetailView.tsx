@@ -439,7 +439,7 @@ function SimilarTile({ detail, art }: { detail: BookDetail; art: Record<string, 
             <button
               key={book.workKey}
               type="button"
-              className="book-sim-card"
+              className="book-sim-card rail-card"
               data-action="similar"
               data-work-key={String(book.workKey)}
               data-title={book.title || ""}
@@ -452,7 +452,7 @@ function SimilarTile({ detail, art }: { detail: BookDetail; art: Record<string, 
                 })
               }
             >
-              <span className="book-sim-poster" data-slot={`similar:${String(book.workKey)}`}>
+              <span className="book-sim-poster rail-card-art" data-slot={`similar:${String(book.workKey)}`}>
                 <SlotArt
                   uri={art[`similar:${String(book.workKey)}`] || ""}
                   alt={`${book.title || ""} cover`}

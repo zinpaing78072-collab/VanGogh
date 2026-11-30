@@ -488,7 +488,7 @@ function SimilarCard({
   return (
     <button
       type="button"
-      className="movie-sim-card"
+      className="movie-sim-card rail-card"
       data-action="similar"
       data-id={String(movie.id)}
       data-title={movie.title || ""}
@@ -501,7 +501,7 @@ function SimilarCard({
         })
       }
     >
-      <span className="movie-sim-poster" data-slot={`similar:${String(movie.id)}`}>
+      <span className="movie-sim-poster rail-card-art" data-slot={`similar:${String(movie.id)}`}>
         <SlotArt
           uri={uri}
           alt={`${movie.title || ""} poster`}
