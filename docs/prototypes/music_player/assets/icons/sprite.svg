@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="currentColor"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></symbol>
+  <symbol id="stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" fill="currentColor"/></symbol>
+  <symbol id="next" viewBox="0 0 24 24"><path d="M5 4l11 8-11 8zM18 4h2v16h-2z" fill="currentColor"/></symbol>
+  <symbol id="prev" viewBox="0 0 24 24"><path d="M19 4L8 12l11 8zM4 4h2v16H4z" fill="currentColor"/></symbol>
+  <symbol id="shuffle" viewBox="0 0 24 24"><path d="M3 6h4c5 0 5 12 10 12h4M17 14l4 4-4 4M3 18h4c2 0 3-2 4-4M14 8c1-1 2-2 3-2h4M17 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="repeat" viewBox="0 0 24 24"><path d="M4 9V7a3 3 0 013-3h11l-3-3m3 3l-3 3M20 15v2a3 3 0 01-3 3H6l3 3m-3-3l3-3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="volume" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 8a6 6 0 010 8M19 5a10 10 0 010 14" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+</svg>

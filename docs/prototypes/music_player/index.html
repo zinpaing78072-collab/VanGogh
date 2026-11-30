@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en" data-design="starry">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VanGogh · Music Player Prototype</title>
+  <link rel="stylesheet" href="./src/styles/main.css">
+  <link rel="stylesheet" href="./src/styles/player.css">
+  <link rel="stylesheet" href="./src/styles/visualizer.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+  <div class="veil" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <div class="brand"><span class="brand-mark">◈</span> VAN GOGH</div>
+        <button class="icon-btn rail-toggle" id="sidebar-toggle" aria-label="Collapse sidebar" aria-expanded="true" aria-controls="sidebar-nav" title="Collapse sidebar">‹</button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-label">Library</div>
+        <button class="nav-item is-active" data-view="now" title="Now playing"><span class="nav-icon">▣</span><span class="nav-text">Now playing</span></button>
+        <button class="nav-item" data-view="library" title="All tracks"><span class="nav-icon">☰</span><span class="nav-text">All tracks</span><span class="nav-count" id="track-count">0</span></button>
+        <button class="nav-item" data-view="paths" title="Saved paths"><span class="nav-icon">⌁</span><span class="nav-text">Saved paths</span><span class="nav-count" id="path-count">0</span></button>
+
+        <div class="nav-label">Add music</div>
+        <button class="nav-item" id="add-files" title="Import local files"><span class="nav-icon">＋</span><span class="nav-text">Import local files</span></button>
+        <button class="nav-item" id="add-paths" title="Save file paths"><span class="nav-icon">⌗</span><span class="nav-text">Save file paths…</span></button>
+        <button class="nav-item" id="open-paths" title="Open saved paths"><span class="nav-icon">↗</span><span class="nav-text">Open saved paths</span></button>
+        <p class="nav-hint">Drop a folder — or its path — to scan every subfolder for songs.</p>
+
+        <div class="nav-label">Queue</div>
+        <div class="playlist-mini" id="playlist-mini"></div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="vendor-line" id="vendor-line">Loading enhancers…</div>
+        <button class="nav-item" id="open-settings" title="Settings"><span class="nav-icon">⚙</span><span class="nav-text">Settings</span></button>
+      </div>
+    </aside>
+
+    <main class="main-column">
+      <header class="app-header">
+        <div class="header-left">
+          <div class="crumb">PROTOTYPE / MUSIC PLAYER</div>
+          <h1 class="section-title" id="view-title">Now playing</h1>
+        </div>
+        <div class="header-right">
+          <div class="design-switch" role="group" aria-label="VanGogh design">
+            <button class="design-btn is-active" data-design="starry">Starry Night</button>
+            <button class="design-btn" data-design="liquidneon">Liquid Neon</button>
+            <button class="design-btn" data-design="darkplatinum">Dark Platinum</button>
+          </div>
+          <button class="icon-btn" id="fullscreen-btn" aria-label="Fullscreen visualizer" title="Fullscreen visualizer (F)">⛶</button>
+        </div>
+      </header>
+
+      <section class="view view-now" id="view-now">
+        <div class="now-grid">
+          <article class="now-card panel">
+            <div class="cover-frame">
+              <img id="now-art" alt="Album cover">
+              <span class="cover-corner"></span>
+            </div>
+            <div class="now-meta">
+              <div class="eyebrow" id="now-source">DEMO SIGNAL</div>
+              <h2 id="now-title">—</h2>
+              <div class="now-artist" id="now-artist">—</div>
+              <dl class="meta-grid">
+                <div><dt>Album</dt><dd id="now-album">—</dd></div>
+                <div><dt>Genre</dt><dd id="now-genre">—</dd></div>
+                <div><dt>Year</dt><dd id="now-year">—</dd></div>
+                <div><dt>Format</dt><dd id="now-format">—</dd></div>
+              </dl>
+            </div>
+          </article>
+
+          <section class="stage panel" id="stage">
+            <div class="stage-head">
+              <div class="mode-tabs" id="mode-tabs" role="group" aria-label="Visualizer mode"></div>
+              <div class="stage-tools">
+                <label class="mini-select">Preset <select id="preset-select"></select></label>
+                <label class="switch"><input type="checkbox" id="hud-toggle" checked> HUD</label>
+              </div>
+            </div>
+            <div class="viz-wrap" id="viz-wrap" data-mode="spectrum">
+              <canvas id="viz-canvas" aria-label="Audio visualizer"></canvas>
+              <div class="wavesurfer-host" id="wavesurfer-host"></div>
+              <div class="three-host" id="three-host"></div>
+              <div class="viz-hud" id="viz-hud">
+                <span class="hud-label">VISUALIZER</span>
+                <span class="hud-value" id="hud-mode">SPECTRUM</span>
+                <span class="hud-meter"><i id="hud-bar"></i></span>
+                <span class="hud-readout" id="hud-readout">B 0 · M 0 · T 0</span>
+              </div>
+            </div>
+            <div class="viz-foot">
+              <span id="viz-status">Web Audio ready</span>
+              <span class="kbd-hint">F fullscreen · V cycle visualizer · Space play/pause</span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <section class="view view-library" id="view-library" hidden>
+        <div class="library-head">
+          <label class="search"><span aria-hidden="true">⌕</span><input id="library-search" type="search" placeholder="Search title, artist, album, genre, path…"></label>
+          <div class="library-tools">
+            <label class="mini-select">Sort
+              <select id="sort-by" aria-label="Sort tracks by">
+                <option value="date-added">Date added</option>
+                <option value="name">Name</option>
+                <option value="artist">Artist</option>
+                <option value="album">Album</option>
+                <option value="genre">Genre</option>
+                <option value="year">Year</option>
+                <option value="path">File path</option>
+                <option value="size">File size</option>
+              </select>
+            </label>
+            <button class="icon-btn sort-dir" id="sort-dir" aria-label="Sort descending" title="Sort descending">↓</button>
+            <button class="btn" id="restore-demos">Restore demo tracks</button>
+            <button class="btn danger" id="clear-library">Clear library</button>
+          </div>
+        </div>
+        <div class="track-table" id="track-table"></div>
+      </section>
+
+      <section class="view view-paths" id="view-paths" hidden>
+        <header class="paths-head">
+          <h2>Saved file paths</h2>
+          <p>Paths are stored verbatim in browser storage and in the JSON export. Browsers cannot read arbitrary disk paths; re-select a file or use a host with local-file permission to play it.</p>
+        </header>
+        <div class="paths-list" id="paths-list"></div>
+      </section>
+
+      <footer class="player-dock" id="player-dock">
+        <div class="dock-track">
+          <img id="dock-art" alt="Album cover">
+          <div class="dock-track-text">
+            <div class="dock-title" id="dock-title">—</div>
+            <div class="dock-artist" id="dock-artist">—</div>
+          </div>
+        </div>
+
+        <div class="dock-center">
+          <div class="transport">
+            <button class="icon-btn" id="prev-btn" aria-label="Previous track" title="Previous (,)">|◀</button>
+            <button class="icon-btn play-btn" id="play-btn" aria-label="Play" title="Play/pause (Space)">▶</button>
+            <button class="icon-btn" id="stop-btn" aria-label="Stop" title="Stop (.)">■</button>
+            <button class="icon-btn" id="next-btn" aria-label="Next track" title="Next (.)">▶|</button>
+            <span class="transport-sep"></span>
+            <button class="icon-btn" id="shuffle-btn" aria-label="Shuffle" aria-pressed="false" title="Shuffle (S)">⤨</button>
+            <button class="icon-btn" id="repeat-btn" aria-label="Repeat" title="Repeat (R)">↻</button>
+          </div>
+          <div class="seek-row">
+            <span id="time-current">0:00</span>
+            <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+            <span id="time-total">0:00</span>
+          </div>
+        </div>
+
+        <div class="dock-right">
+          <label class="vol-control">Vol <input type="range" id="volume" min="0" max="100" value="80" aria-label="Volume"></label>
+          <label class="rate-control">Speed
+            <select id="rate" aria-label="Playback speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <button class="btn ghost" id="eq-btn" aria-expanded="false">EQ</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="drawer" id="settings-drawer" hidden>
+    <header class="drawer-head">
+      <div><div class="eyebrow">PROTOTYPE SETTINGS</div><h2>Player controls</h2></div>
+      <button class="icon-btn" id="close-settings" aria-label="Close settings">×</button>
+    </header>
+
+    <section class="drawer-section">
+      <div class="section-line"><h3>Equalizer</h3><label class="switch"><input type="checkbox" id="eq-enabled"> Enabled</label></div>
+      <label class="field">Preset
+        <select id="eq-preset">
+          <option>Flat</option><option>Bass</option><option>Vocal</option><option>Treble</option><option>LateNight</option><option>Custom</option>
+        </select>
+      </label>
+      <div class="eq-sliders" id="eq-sliders"></div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Library JSON</h3>
+      <p class="drawer-note">Export the saved path list and metadata, or import one created earlier. Files themselves are never copied into the JSON.</p>
+      <div class="button-row">
+        <button class="btn" id="export-json">Export JSON</button>
+        <button class="btn" id="import-json">Import JSON</button>
+      </div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Optional enhancers</h3>
+      <ul class="vendor-list" id="vendor-list"></ul>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Keyboard shortcuts</h3>
+      <div class="shortcuts">
+        <span><kbd>Space</kbd> Play / pause</span><span><kbd>,</kbd> Previous</span>
+        <span><kbd>.</kbd> Next</span><span><kbd>0</kbd> Stop</span>
+        <span><kbd>S</kbd> Shuffle</span><span><kbd>R</kbd> Repeat</span>
+        <span><kbd>V</kbd> Cycle visualizer</span><span><kbd>F</kbd> Fullscreen</span>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Volume</span><span><kbd>←</kbd> <kbd>→</kbd> Seek</span>
+        <span><kbd>/</kbd> Search</span><span><kbd>Esc</kbd> Close overlay</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="paths-modal" hidden>
+    <div class="modal panel" role="dialog" aria-modal="true" aria-labelledby="paths-modal-title">
+      <header class="modal-head">
+        <div><div class="eyebrow">LIBRARY / PATHS</div><h2 id="paths-modal-title">Save song file paths</h2></div>
+        <button class="icon-btn" id="close-paths" aria-label="Close">×</button>
+      </header>
+      <p>One path per line, or paste a JSON array. Example:</p>
+      <textarea id="paths-input" spellcheck="false" rows="8">C:\Users\ASUS\AppData\Local\Packages\12030rocksdanister.LivelyWallpaper_97hta09mmv6hy\LocalCache\Local\Lively Wallpaper\Library\wallpapers\spfaevge.qza</textarea>
+      <footer class="modal-foot">
+        <span id="paths-hint">Only audio extensions are auto-linked.</span>
+        <button class="btn ghost" id="cancel-paths">Cancel</button>
+        <button class="btn primary" id="save-paths">Save paths</button>
+      </footer>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="drop-overlay" id="drop-overlay" hidden><div>Drop audio files, a folder, or a folder path to scan all subfolders</div></div>
+
+  <!-- Non-blocking scan progress: visible, never interrupts, no alert/modal. -->
+  <div class="scan-progress" id="scan-progress" hidden role="status" aria-live="polite" aria-atomic="true">
+    <div class="scan-progress-head">
+      <span class="scan-progress-label" id="scan-progress-label">Scanning…</span>
+      <span class="scan-progress-count" id="scan-progress-count"></span>
+    </div>
+    <div class="scan-progress-track" id="scan-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="scan-progress-bar" id="scan-progress-bar"></div>
+    </div>
+    <div class="scan-progress-current" id="scan-progress-current"></div>
+  </div>
+
+  <input type="file" id="file-input" accept="audio/*,.mp3,.wav,.ogg,.oga,.m4a,.aac,.flac,.opus,.webm,.aiff,.aif,.wma,.mid" multiple hidden>
+  <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
+  <input type="file" id="json-input" accept="application/json,.json" hidden>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
