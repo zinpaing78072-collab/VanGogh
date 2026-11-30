@@ -23,7 +23,7 @@ front.
   games.
 - **My Lists, backed by SQLite.** Save anything into one queue, favorite it,
   advance it from want to in progress to done, and filter by form or status.
-  Rows are kept in `~/.van-gogh/library.db`.
+  Rows are kept in `~/.van-gogh/vangogh.db`.
 - **Three skins.** Starry Night (default), Liquid Neon and Dark Platinum, swapped
   live from Settings.
 
@@ -76,7 +76,7 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 | Doc | Covers |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Agent rules: commands, IPC constraints, frontend invariants, git workflow |
-| [docs/features.md](docs/features.md) | What ships, how each slice is wired, and the settled roadmap |
+| [docs/features.md](docs/features.md) | What ships and the settled roadmap |
 | [architecture.md](architecture.md) | How a content domain is wired, end to end, and how to add one |
 | [docs/llm-engine.md](docs/llm-engine.md) | AI configuration, prompts, resolution, errors |
 | [docs/themes.md](docs/themes.md) | Theme layers, the role-token contract, and how to add a skin |
