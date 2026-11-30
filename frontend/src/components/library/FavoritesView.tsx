@@ -175,19 +175,6 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
       className={cn("container", "lib-container", "fav-container", hidden && "hidden")}
       id="favoritesView"
     >
-      <p className="fav-eyebrow">Library // Favorites // Collections</p>
-      <div className="fav-head">
-        <div>
-          <h1 className="fav-title">
-            Constellation <span className="fav-count" id="favoritesCount">{favorites.length}</span>
-          </h1>
-          <p className="fav-lede">
-            Your favorites arranged into <strong>collections</strong>. Each collection opens its
-            own page, where you file and unfile the cards.
-          </p>
-        </div>
-      </div>
-
       {library.status === "error" ? (
         <div className="lib-empty" id="favoritesEmpty">
           <strong>Could not load Favorites</strong>

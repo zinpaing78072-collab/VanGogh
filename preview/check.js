@@ -1764,7 +1764,6 @@ const TESTS = [
             const lanes = async () => JSON.parse(await page.evaluate(`JSON.stringify({
                 open: !document.getElementById("favoritesView").classList.contains("hidden"),
                 lists: !document.getElementById("listsView").classList.contains("hidden"),
-                count: (document.getElementById("favoritesCount") || {}).textContent || "",
                 names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
                     .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
                 lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
@@ -1795,7 +1794,7 @@ const TESTS = [
                 index: [...document.querySelectorAll("#favoritesIndex [data-jump]")]
                     .map(button => button.dataset.jump),
                 indexNew: !!document.querySelector("#favoritesIndex #newCollection"),
-                headerNew: !!document.querySelector("#favoritesView .fav-head .fav-new"),
+                header: !!document.querySelector("#favoritesView .fav-head"),
                 firstSwatch: (() => {
                     const node = document.querySelector(
                         "#favoritesLanes [data-lane] .fav-lane-title .fav-swatch");
@@ -1938,8 +1937,6 @@ const TESTS = [
                 check("the sidebar Favorites entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
-                check("the title counts the distinct favorites",
-                    open.count === "5", open.count),
                 check("every collection renders in creation order, Unfiled last",
                     open.lanes === 5
                         && open.names[0].indexOf("Neon Noir") === 0
@@ -1954,9 +1951,10 @@ const TESTS = [
                     open.index.length === 6 && open.index[0] === "all"
                         && open.index[5] === "unfiled",
                     open.index.join(",")),
-                check("New collection lives in the index, not beside the title",
-                    open.indexNew && !open.headerNew,
-                    open.indexNew + " / " + open.headerNew),
+                check("the lanes screen opens on the index, with no page header",
+                    !open.header && open.index.length > 0, open.header),
+                check("New collection lives in the index",
+                    open.indexNew, open.indexNew),
                 check("the index jump marks the chosen lane", jumped.active === true,
                     jumped.active),
                 check("posters keep 2:3 and covers stay square",

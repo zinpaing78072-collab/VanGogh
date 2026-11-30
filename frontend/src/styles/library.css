@@ -438,7 +438,7 @@
  * Favorites is its own destination: the shelves over the starred rows. The
  * lanes are read-only here (an item may hang in several collections, so the
  * filing controls live on one collection's page), which keeps this screen to a
- * header, a sticky index and horizontal rails.
+ * sticky index and horizontal rails.
  */
 
 .fav-container {
@@ -473,22 +473,6 @@
     font-size: 34px;
     font-weight: 600;
     line-height: 1.15;
-}
-
-.fav-count {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 30px;
-    height: 24px;
-    padding: 0 8px;
-    border: 1px solid var(--accent-a55);
-    border-radius: 2px;
-    color: var(--accent-hover);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 11px;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: 0.06em;
 }
 
 .fav-lede {
