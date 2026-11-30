@@ -297,23 +297,43 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
+  /** The collections this favorite is filed into; empty means Unfiled. */
+  collectionIds: number[];
 }
 
 /** The page builds one of these when a detail page saves a record. */
-export type LibraryDraft = Omit<LibraryItem, "watchlist" | "favorite" | "status" | "progress" | "note" | "savedAt"> & {
+export type LibraryDraft = Omit<
+  LibraryItem,
+  "watchlist" | "favorite" | "status" | "progress" | "note" | "savedAt" | "collectionIds"
+> & {
   watchlist?: boolean;
   favorite?: boolean;
   status?: LibraryStatus;
   progress?: number;
   note?: string;
   savedAt?: string;
+  collectionIds?: number[];
 };
+
+/** A theme role name, never a colour value: the active skin paints it. */
+export type CollectionAccent = "pink" | "violet" | "cyan" | "lime";
+
+/** vangogh/storage/model/Collection.java */
+export interface Collection {
+  id: number;
+  name: string;
+  accent: CollectionAccent;
+  blurb: string;
+  /** `saved` row ids; the page matches them through `LibraryItem.collectionIds`. */
+  memberIds: number[];
+}
 
 /** vangogh/library/LibraryReply.java */
 export interface LibraryReply {
   status: string;
   error: string | null;
   items: LibraryItem[];
+  collections: Collection[];
 }
 
 // -------------------------------------------------------------------- replies
@@ -438,6 +458,15 @@ export interface CommandMap {
   pollLibraryArt: { args: Record<string, never>; reply: number };
   saveLibraryItem: { args: LibraryDraft & Partial<LibraryItem>; reply: LibraryReply };
   removeLibraryItem: { args: { key: string }; reply: LibraryReply };
+  saveCollection: {
+    args: { id: string; name: string; accent: CollectionAccent; blurb: string };
+    reply: LibraryReply;
+  };
+  deleteCollection: { args: { id: number }; reply: LibraryReply };
+  setCollectionMember: {
+    args: { collectionId: number; key: string; member: boolean };
+    reply: LibraryReply;
+  };
 }
 
 export type CommandName = keyof CommandMap;

@@ -1,7 +1,12 @@
 import { activateDomain, saveScroll } from "./actions";
 import { getState } from "./store";
-import type { DomainKey } from "./types";
+import type { DomainKey, ViewKind } from "./types";
 import { loadContent, resumePosters } from "../hooks/useContent";
+
+/** The two views backed by a form's session scroll: the grid and its detail. */
+function isContentPage(view: ViewKind): boolean {
+  return view === "browse" || view === "detail";
+}
 
 /**
  * The sidebar's form switch, in one place.
@@ -17,18 +22,14 @@ import { loadContent, resumePosters } from "../hooks/useContent";
  */
 export function switchDomain(key: DomainKey): void {
   const state = getState();
-  if (
-    key === state.activeDomain &&
-    state.view !== "settings" &&
-    state.view !== "profile" &&
-    state.view !== "lists"
-  ) {
+  const leavesTheGrid = !isContentPage(state.view);
+  if (key === state.activeDomain && !leavesTheGrid) {
     return;
   }
 
-  // Settings/Profile/My Lists scroll their own page; the covered form keeps
-  // the scroll it had, so leaving the overlay must not overwrite it with 0.
-  if (state.view !== "settings" && state.view !== "profile" && state.view !== "lists") {
+  // A content page saves its form's scroll; leaving an overlay must not
+  // overwrite the covered form's scroll with the overlay's 0.
+  if (isContentPage(state.view)) {
     saveScroll(state.activeDomain, window.scrollY);
   }
 

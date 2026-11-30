@@ -1,9 +1,11 @@
 import { DOMAINS } from "../bridge/domains";
+import { itemKey } from "../lib/library";
 import { getState, setState } from "./store";
 import type {
   AnySession,
   AppState,
   BrowseState,
+  Collection,
   DetailState,
   DomainKey,
   LibraryFormFilter,
@@ -64,14 +66,10 @@ export function browseTitle(key: DomainKey, kind: QueryKind): string {
 /** Switch the visible form. The session's own view decides browse vs detail. */
 export function activateDomain(key: DomainKey): void {
   setState((state) => {
-    // From Settings/Profile/My Lists the same form's button must still leave
-    // the overlay, so only Browse and Detail are "already there" no-ops.
-    if (
-      state.activeDomain === key &&
-      state.view !== "settings" &&
-      state.view !== "profile" &&
-      state.view !== "lists"
-    ) {
+    // From Settings/Profile/My Lists/Favorites the same form's button must
+    // still leave the overlay, so only Browse and Detail are "already there"
+    // no-ops.
+    if (state.activeDomain === key && (state.view === "browse" || state.view === "detail")) {
       return state;
     }
     const target = state.sessions[key];
@@ -167,6 +165,8 @@ export function setBrowseArtwork(key: DomainKey, id: string, dataUri: string): v
 
 /** Open one item's detail: loading shell now, the hook fires the request. */
 export function openDetail(key: DomainKey, item: unknown): void {
+  const from = getState().view;
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
   setState((state) => {
     const next = patchDetail(state, key, (current) => ({
       status: "loading",
@@ -176,11 +176,17 @@ export function openDetail(key: DomainKey, item: unknown): void {
       art: {},
       error: null,
     }));
+    const detailReturn =
+      from === "lists" || from === "favorites" || from === "collection"
+        ? from
+        : "browse";
     return {
       ...next,
       activeDomain: key,
       view: "detail",
-      detailReturn: state.view === "lists" ? "lists" : "browse",
+      detailReturn,
+      favoritesScroll: from === "favorites" ? scroll : next.favoritesScroll,
+      collectionScroll: from === "collection" ? scroll : next.collectionScroll,
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -230,15 +236,19 @@ export function setDetailArt(key: DomainKey, slot: string, dataUri: string): voi
 }
 
 export function backToBrowse(key: DomainKey): void {
-  setState((state) => ({
-    ...state,
-    // A detail opened from My Lists returns to the queue, not the grid.
-    view: state.detailReturn === "lists" ? "lists" : "browse",
+  const state = getState();
+  const target = state.detailReturn;
+  setState((current) => ({
+    ...current,
+    // A detail opened from a list returns to that list, not the grid.
+    view: target,
     sessions: {
-      ...state.sessions,
-      [key]: { ...state.sessions[key], view: "browse" },
+      ...current.sessions,
+      [key]: { ...current.sessions[key], view: "browse" },
     },
   }));
+  if (target === "favorites") restorePageScroll(state.favoritesScroll);
+  else if (target === "collection") restorePageScroll(state.collectionScroll);
 }
 
 export function openSettings(): void {
@@ -285,10 +295,16 @@ export function startLibraryLoad(): void {
   setState((state) => ({ ...state, library: { ...state.library, status: "loading", error: null } }));
 }
 
-export function finishLibrary(items: LibraryItem[]): void {
+export function finishLibrary(items: LibraryItem[], collections?: Collection[]): void {
   setState((state) => ({
     ...state,
-    library: { ...state.library, status: "ready", items, error: null },
+    library: {
+      ...state.library,
+      status: "ready",
+      items,
+      collections: collections ?? state.library.collections,
+      error: null,
+    },
   }));
 }
 
@@ -360,8 +376,101 @@ export function toggleLibraryFavoritesOnly(): void {
   }));
 }
 
-/** Profile is an overlay page like Settings: remember what it covered. */
-export function openProfile(): void {
+// ------------------------------------------------- favorites and collections
+
+let pageScrollToken = 0;
+
+/** Only the newest page transition may move the window. */
+function restorePageScroll(y: number): void {
+  if (typeof window === "undefined") return;
+  const token = ++pageScrollToken;
+  const target = Number(y) || 0;
+  requestAnimationFrame(() => {
+    if (token === pageScrollToken) window.scrollTo(0, target);
+  });
+}
+
+/** The Favorites screen: the shelves over the starred rows. */
+export function openFavorites(): void {
+  setState((state) => (state.view === "favorites" ? state : { ...state, view: "favorites" }));
+  restorePageScroll(getState().favoritesScroll);
+}
+
+export function closeFavorites(): void {
+  setState((state) => (state.view !== "favorites" ? state : { ...state, view: "browse" }));
+}
+
+/**
+ * Open one shelf's page. A null id opens a draft: the page has fields but no
+ * stored row until the first Save.
+ */
+export function openCollection(id: number | null): void {
+  setState((state) => ({
+    ...state,
+    view: "collection",
+    collectionId: id,
+    collectionReturn: "favorites",
+    favoritesScroll:
+      state.view === "favorites" && typeof window !== "undefined"
+        ? window.scrollY
+        : state.favoritesScroll,
+    collectionScroll: 0,
+  }));
+  restorePageScroll(0);
+}
+
+/** Back to Favorites at the scroll the page was left at. */
+export function closeCollection(): void {
+  const state = getState();
+  if (state.view !== "collection") return;
+  setState((current) => ({ ...current, view: current.collectionReturn, collectionId: null }));
+  restorePageScroll(state.favoritesScroll);
+}
+
+/** After a draft's first Save: stay on the page, now editing the stored row. */
+export function focusCollection(id: number): void {
+  setState((state) =>
+    state.collectionId === id ? state : { ...state, collectionId: id, view: "collection" }
+  );
+}
+
+/** A collection reply: the shelves are replaced wholesale. */
+export function setCollections(collections: Collection[]): void {
+  setState((state) => {
+    if (state.library.collections === collections) return state;
+    return { ...state, library: { ...state.library, collections } };
+  });
+}
+
+/**
+ * Optimistic membership, the collection page's tick. The reply replaces the
+ * whole list when it lands; `writeSeq` in `useLibrary` keeps only the newest
+ * write allowed to apply its reply.
+ */
+export function setCollectionMembership(
+  key: string,
+  collectionId: number,
+  member: boolean
+): void {
+  setState((state) => {
+    let changed = false;
+    const items = state.library.items.map((item) => {
+      if (itemKey(item) !== key) return item;
+      const has = item.collectionIds.includes(collectionId);
+      if (has === member) return item;
+      changed = true;
+      return {
+        ...item,
+        collectionIds: member
+          ? [...item.collectionIds, collectionId]
+          : item.collectionIds.filter((id) => id !== collectionId),
+      };
+    });
+    return changed ? { ...state, library: { ...state.library, items } } : state;
+  });
+}
+
+/** Profile is an overlay page like Settings: remember what it covered. */export function openProfile(): void {
   setState((state) => {
     if (state.view === "profile") return state;
     return {

@@ -2,6 +2,7 @@ import { invoke } from "./bridge";
 import { DOMAINS } from "./domains";
 import type {
   Book,
+  CollectionAccent,
   DataReply,
   DetailReply,
   Game,
@@ -134,4 +135,30 @@ export function saveLibraryItem(item: LibraryDraft): Promise<LibraryReply> {
 
 export function deleteLibraryItem(key: string): Promise<LibraryReply> {
   return invoke("removeLibraryItem", { key });
+}
+
+// -------------------------------------------------------------- collections
+
+/** Create (blank id) or update one collection; the reply is the whole page. */
+export function saveCollection(draft: {
+  id: string;
+  name: string;
+  accent: CollectionAccent;
+  blurb: string;
+}): Promise<LibraryReply> {
+  return invoke("saveCollection", draft);
+}
+
+/** Delete a shelf; its members stay saved and become unfiled. */
+export function deleteCollection(id: number): Promise<LibraryReply> {
+  return invoke("deleteCollection", { id });
+}
+
+/** File one favorite into a collection, or take it out again. */
+export function setCollectionMember(args: {
+  collectionId: number;
+  key: string;
+  member: boolean;
+}): Promise<LibraryReply> {
+  return invoke("setCollectionMember", args);
 }

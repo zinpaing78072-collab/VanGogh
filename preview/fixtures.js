@@ -254,7 +254,8 @@
             artUrl: "posters/inception.jpg",
             overview: "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea.",
             watchlist: true, favorite: true, status: "done", progress: 100,
-            note: "The spinning top still wins arguments.", savedAt: "2026-11-22T20:00:00Z"
+            note: "The spinning top still wins arguments.", savedAt: "2026-11-22T20:00:00Z",
+            collectionIds: [1]
         },
         {
             id: "OL893414W", form: "book", title: "Dune", creator: "Frank Herbert",
@@ -262,7 +263,8 @@
             artUrl: "https://covers.openlibrary.org/b/id/11481354-L.jpg",
             overview: "The desert planet Arrakis is the only source of the spice, and the most dangerous place in the universe.",
             watchlist: true, favorite: true, status: "done", progress: 100,
-            note: "The spice must flow. So must my re-read.", savedAt: "2026-11-24T18:00:00Z"
+            note: "The spice must flow. So must my re-read.", savedAt: "2026-11-24T18:00:00Z",
+            collectionIds: [2]
         },
         {
             id: "8434253", form: "music", title: "Anti-Hero", creator: "Taylor Swift",
@@ -270,7 +272,8 @@
             artUrl: "https://images.genius.com/b0a4a333ab573ec339f47e0761dd804a.1000x1000x1.jpg",
             overview: "The lead single from Midnights, a self-aware pop portrait of insomnia and insecurity.",
             watchlist: true, favorite: true, status: "done", progress: 100,
-            note: "", savedAt: "2026-11-23T20:00:00Z"
+            note: "", savedAt: "2026-11-23T20:00:00Z",
+            collectionIds: [3]
         },
         {
             id: "3310", form: "game", title: "Elden Ring", creator: "FromSoftware",
@@ -278,7 +281,8 @@
             artUrl: "https://cdn.thegamesdb.net/images/original/boxart/front/3310-1.jpg",
             overview: "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring.",
             watchlist: true, favorite: true, status: "progress", progress: 45,
-            note: "Level 74 and still afraid of the lake.", savedAt: "2026-11-20T18:00:00Z"
+            note: "Level 74 and still afraid of the lake.", savedAt: "2026-11-20T18:00:00Z",
+            collectionIds: [4]
         },
         {
             id: "OL21745884W", form: "book", title: "Project Hail Mary", creator: "Andy Weir",
@@ -286,7 +290,8 @@
             artUrl: "https://covers.openlibrary.org/b/id/11200092-L.jpg",
             overview: "A lone astronaut wakes up with no memory and a mission to save the solar system.",
             watchlist: true, favorite: true, status: "progress", progress: 60,
-            note: "Rocky is the best friend in modern sci-fi.", savedAt: "2026-11-17T18:00:00Z"
+            note: "Rocky is the best friend in modern sci-fi.", savedAt: "2026-11-17T18:00:00Z",
+            collectionIds: [2]
         },
         {
             id: "5049949", form: "music", title: "Blinding Lights", creator: "The Weeknd",
@@ -294,7 +299,8 @@
             artUrl: "https://images.genius.com/34c1c35ca27a735e6e5f18611acb1c16.1000x1000x1.png",
             overview: "A neon-lit synth-pop sprint from After Hours.",
             watchlist: true, favorite: false, status: "progress", progress: 35,
-            note: "On repeat on the walk home.", savedAt: "2026-11-21T20:00:00Z"
+            note: "On repeat on the walk home.", savedAt: "2026-11-21T20:00:00Z",
+            collectionIds: []
         },
         {
             id: "680", form: "movie", title: "Pulp Fiction", creator: "Quentin Tarantino",
@@ -302,13 +308,25 @@
             artUrl: "posters/pulp_fiction.jpg",
             overview: "The lives of two mob hitmen, a boxer and a gangster's wife intertwine in four tales of violence and redemption.",
             watchlist: true, favorite: false, status: "want", progress: 0,
-            note: "Somehow never seen it front to back.", savedAt: "2026-11-04T20:00:00Z"
+            note: "Somehow never seen it front to back.", savedAt: "2026-11-04T20:00:00Z",
+            collectionIds: []
         }
+    ];
+
+    /* The Favorites shelves. `memberIds` are mock saved-row ids derived from
+     * each item's collectionIds; only `id`, `name`, `accent` and `blurb` are
+     * page state. */
+    var collections = [
+        { id: 1, name: "Neon Noir", accent: "pink", blurb: "Rain, chrome and bad decisions." },
+        { id: 2, name: "Late-Night Reads", accent: "violet", blurb: "One more chapter, then sleep." },
+        { id: 3, name: "Focus Loop", accent: "cyan", blurb: "Albums that disappear an afternoon." },
+        { id: 4, name: "Long Haul", accent: "lime", blurb: "Games that eat the weekend." }
     ];
 
     window.__previewFixtures = {
         movie: movies,
         library: library,
+        collections: collections,
         game: games,
         music: music,
         book: books,

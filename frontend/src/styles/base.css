@@ -77,6 +77,13 @@
     --muted-a12: rgba(127, 166, 201, 0.12);
     --muted-a70: rgba(127, 166, 201, 0.70);
 
+    /* Four collection accents. The database stores a role name, never a hex
+     * value, so a theme may repaint these four without touching a row. */
+    --collection-pink: #ff6ea9;
+    --collection-violet: #a78bfa;
+    --collection-cyan: #5ad1e6;
+    --collection-lime: #b6e05a;
+
     --blur-glass: blur(16px) saturate(1.35) brightness(1.10);
     --radius: 8px;
 }

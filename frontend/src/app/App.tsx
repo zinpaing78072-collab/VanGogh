@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import {
   backToBrowse,
+  closeCollection,
+  closeFavorites,
   closeLibrary,
   closeSettings,
   escapeProfile,
+  openFavorites,
   openLibrary,
   openSettings,
 } from "./actions";
@@ -21,6 +24,8 @@ import { BrowseView } from "../components/browse/BrowseView";
 import { SettingsView } from "../components/settings/SettingsView";
 import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
+import { FavoritesView } from "../components/library/FavoritesView";
+import { CollectionView } from "../components/library/CollectionView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -31,7 +36,6 @@ import { cn } from "../lib/cn";
 export function App() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
-  const favoritesOnly = useStore((state) => state.library.favoritesOnly);
   const { collapsed, toggle } = useNarrowSidebar();
 
   useArtwork();
@@ -45,6 +49,8 @@ export function App() {
   // Profile's Escape is two-stage: close the editor, then the page.
   useEscape(escapeProfile, view === "profile");
   useEscape(closeLibrary, view === "lists");
+  useEscape(closeFavorites, view === "favorites");
+  useEscape(closeCollection, view === "collection");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -70,10 +76,10 @@ export function App() {
           onToggle={toggle}
           activeDomain={domain}
           view={view}
-          favoritesOnly={favoritesOnly}
           onSelect={switchDomain}
           onSettings={openSettings}
           onLibrary={openLibrary}
+          onFavorites={openFavorites}
         />
 
         <div className="main-column">
@@ -82,6 +88,10 @@ export function App() {
           <BrowseView hidden={view !== "browse"} />
 
           <MyListsView hidden={view !== "lists"} />
+
+          <FavoritesView hidden={view !== "favorites"} />
+
+          <CollectionView hidden={view !== "collection"} />
 
           <SettingsView hidden={view !== "settings"} />
 

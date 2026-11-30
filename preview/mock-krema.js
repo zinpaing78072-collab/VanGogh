@@ -29,6 +29,9 @@
  *   invoke("pollLibraryArt", {})              → remaining images, −1 when done
  *   invoke("saveLibraryItem", { …item })      → the whole library
  *   invoke("removeLibraryItem", { key })      → the whole library
+ *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
+ *   invoke("deleteCollection", { id })        → the whole page
+ *   invoke("setCollectionMember", { … })      → the whole page
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("gameDetailArt", handler)              → { payload: { slot, dataUri }, timestamp }
@@ -1094,9 +1097,13 @@
 
     var library = {
         items: (fixtures.library || []).map(cloneLibraryItem),
+        collections: (fixtures.collections || []).map(cloneCollection),
         loads: 0,
         saves: 0,
         removes: 0,
+        collectionSaves: 0,
+        collectionDeletes: 0,
+        memberWrites: 0,
         artQueue: null,
         artEmitted: 0,
         artDone: true
@@ -1112,13 +1119,48 @@
         return item.form + ":" + item.id;
     }
 
+    function cloneCollection(collection) {
+        var copy = {};
+        Object.keys(collection).forEach(function (key) {
+            copy[key] = Array.isArray(collection[key]) ? collection[key].slice() : collection[key];
+        });
+        return copy;
+    }
+
+    /** Mock saved-row ids are the item's position + 1, so memberIds stay coherent. */
+    function memberIdsOf(collectionId) {
+        var ids = [];
+        library.items.forEach(function (item, index) {
+            if ((item.collectionIds || []).indexOf(collectionId) >= 0) {
+                ids.push(index + 1);
+            }
+        });
+        return ids;
+    }
+
     function libraryArtFor(item) {
         var square = item.form === "music";
         return svgCover(item.title, 300, square ? 300 : 450, hueOf(libraryKeyOf(item)));
     }
 
     function libraryReply() {
-        return { status: "ok", error: null, items: library.items.map(cloneLibraryItem) };
+        return {
+            status: "ok",
+            error: null,
+            items: library.items.map(cloneLibraryItem),
+            collections: library.collections.map(function (collection) {
+                var copy = cloneCollection(collection);
+                copy.memberIds = memberIdsOf(collection.id);
+                return copy;
+            })
+        };
+    }
+
+    function libraryError(message) {
+        var reply = libraryReply();
+        reply.status = "error";
+        reply.error = message;
+        return reply;
     }
 
     function loadLibraryMock() {
@@ -1157,6 +1199,12 @@
         if (!args.id) {
             return { status: "error", error: "Cannot save an item without an id.", items: library.items.map(cloneLibraryItem) };
         }
+        var previous = null;
+        library.items.forEach(function (item) {
+            if (libraryKeyOf(item) === (args.form || "movie") + ":" + String(args.id)) {
+                previous = item;
+            }
+        });
         var saved = {
             id: String(args.id),
             form: args.form || "movie",
@@ -1172,7 +1220,15 @@
             status: args.status || "want",
             progress: Number(args.progress) || 0,
             note: args.note || "",
-            savedAt: args.savedAt || new Date().toISOString()
+            savedAt: args.savedAt || new Date().toISOString(),
+            // Membership is derived from `saved`, never from the card: the real
+            // save path keeps the shelves a favorite already belongs to, and
+            // un-starring drops them all.
+            collectionIds: args.favorite
+                ? (Array.isArray(args.collectionIds)
+                    ? args.collectionIds.slice()
+                    : (previous ? (previous.collectionIds || []).slice() : []))
+                : []
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -1198,6 +1254,87 @@
         });
         library.removes += 1;
         console.log("[preview] library removed: " + key);
+        return libraryReply();
+    }
+
+    // -------------------------------------------------------------- collections
+
+    function saveCollectionMock(args) {
+        args = args || {};
+        var name = String(args.name || "").trim();
+        var accent = args.accent || "violet";
+        if (!name) {
+            return libraryError("name: A collection needs a name.");
+        }
+        if (["pink", "violet", "cyan", "lime"].indexOf(accent) < 0) {
+            return libraryError("accent: Unknown collection colour.");
+        }
+        var id = Number(args.id) || 0;
+        var taken = library.collections.some(function (collection) {
+            return collection.id !== id && collection.name === name;
+        });
+        if (taken) {
+            return libraryError("name: That name is already taken.");
+        }
+        var blurb = String(args.blurb || "").trim();
+        if (id) {
+            var shelf = library.collections.filter(function (collection) {
+                return collection.id === id;
+            })[0];
+            if (!shelf) {
+                return libraryError("collection: That collection is gone.");
+            }
+            shelf.name = name;
+            shelf.accent = accent;
+            shelf.blurb = blurb;
+        } else {
+            id = library.collections.reduce(function (max, collection) {
+                return Math.max(max, collection.id);
+            }, 0) + 1;
+            library.collections.push({ id: id, name: name, accent: accent, blurb: blurb });
+        }
+        library.collectionSaves += 1;
+        console.log("[preview] collection saved: " + name);
+        return libraryReply();
+    }
+
+    function deleteCollectionMock(args) {
+        var id = Number(args && args.id);
+        library.collections = library.collections.filter(function (collection) {
+            return collection.id !== id;
+        });
+        library.items.forEach(function (item) {
+            item.collectionIds = (item.collectionIds || []).filter(function (held) {
+                return held !== id;
+            });
+        });
+        library.collectionDeletes += 1;
+        console.log("[preview] collection deleted: " + id);
+        return libraryReply();
+    }
+
+    function setCollectionMemberMock(args) {
+        args = args || {};
+        var id = Number(args.collectionId);
+        var key = args.key;
+        var member = !!args.member;
+        var item = library.items.filter(function (row) {
+            return libraryKeyOf(row) === key;
+        })[0];
+        if (!item) {
+            return libraryError("key: That item is not in My Lists.");
+        }
+        if (!item.favorite) {
+            return libraryError("key: Only favorites can join a collection.");
+        }
+        var held = item.collectionIds || [];
+        if (member && held.indexOf(id) < 0) {
+            item.collectionIds = held.concat([id]);
+        } else if (!member) {
+            item.collectionIds = held.filter(function (other) { return other !== id; });
+        }
+        library.memberWrites += 1;
+        console.log("[preview] collection member: " + key + " -> " + id + " = " + member);
         return libraryReply();
     }
 
@@ -1350,6 +1487,15 @@
             if (command === "removeLibraryItem") {
                 return Promise.resolve(removeLibraryMock(args));
             }
+            if (command === "saveCollection") {
+                return Promise.resolve(saveCollectionMock(args));
+            }
+            if (command === "deleteCollection") {
+                return Promise.resolve(deleteCollectionMock(args));
+            }
+            if (command === "setCollectionMember") {
+                return Promise.resolve(setCollectionMemberMock(args));
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -1403,6 +1549,9 @@
                 libraryLoads: library.loads,
                 librarySaves: library.saves,
                 libraryRemoves: library.removes,
+                collectionSaves: library.collectionSaves,
+                collectionDeletes: library.collectionDeletes,
+                collectionMemberWrites: library.memberWrites,
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
