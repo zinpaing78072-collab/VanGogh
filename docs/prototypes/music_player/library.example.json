@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "paths": [
+    "C:\\Users\\ASUS\\AppData\\Local\\Packages\\12030rocksdanister.LivelyWallpaper_97hta09mmv6hy\\LocalCache\\Local\\Lively Wallpaper\\Library\\wallpapers\\spfaevge.qza",
+    "D:\\Music\\Albums\\Afterimage\\01-neon-rain.mp3",
+    "D:\\Music\\Ambient\\Slow Orbit.flac"
+  ],
+  "settings": {
+    "design": "liquidneon",
+    "volume": 0.8,
+    "rate": 1,
+    "repeat": "all",
+    "shuffle": false,
+    "visualizer": "spectrum",
+    "hud": true,
+    "sortBy": "date-added",
+    "sortDir": "desc",
+    "sidebarCollapsed": false
+  },
+  "tracks": [
+    {
+      "id": "demo-1",
+      "name": "Neon Rain",
+      "artist": "Kairo Signal",
+      "album": "Afterimage",
+      "genre": "Synthwave",
+      "year": "2024",
+      "path": "",
+      "source": "demo",
+      "demo": true,
+      "demoSeed": 3,
+      "demoDuration": 214
+    }
+  ]
+}
