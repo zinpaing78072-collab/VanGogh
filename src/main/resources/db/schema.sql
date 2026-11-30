@@ -77,6 +77,32 @@ CREATE TABLE search_item (
   UNIQUE (search_id, position)
 );
 
+-- A named shelf over favorites. Membership is many-to-many, so one favorite can
+-- hang in several collections; "Unfiled" means "in none of them". accent is a
+-- theme role name, never a hex code, so a skin repaints it without a rewrite.
+CREATE TABLE collection (
+  id         INTEGER PRIMARY KEY,
+  user_id    INTEGER NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  name       TEXT    NOT NULL,
+  accent     TEXT    NOT NULL DEFAULT 'violet'
+             CHECK (accent IN ('pink','violet','cyan','lime')),
+  blurb      TEXT,
+  position   INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  UNIQUE (user_id, name)
+);
+
+-- Which favorites belong to which collection. UNIQUE makes "add" idempotent;
+-- the cascades mean removing a favorite or a collection cleans itself up.
+CREATE TABLE collection_item (
+  id            INTEGER PRIMARY KEY,
+  collection_id INTEGER NOT NULL REFERENCES collection(id) ON DELETE CASCADE,
+  saved_id      INTEGER NOT NULL REFERENCES saved(id) ON DELETE CASCADE,
+  position      INTEGER NOT NULL DEFAULT 0,
+  added_at      INTEGER NOT NULL,
+  UNIQUE (collection_id, saved_id)
+);
+
 CREATE INDEX item_form        ON item (form);
 CREATE INDEX saved_recent     ON saved (user_id, saved_at DESC);
 CREATE INDEX saved_queue      ON saved (user_id, status, saved_at DESC);
@@ -84,3 +110,6 @@ CREATE INDEX saved_favorites  ON saved (user_id, favorite, saved_at DESC);
 CREATE INDEX search_recent    ON search (user_id, ran_at DESC);
 CREATE INDEX search_saved     ON search (user_id, saved_at DESC) WHERE saved_at IS NOT NULL;
 CREATE INDEX search_item_item ON search_item (item_id);
+CREATE INDEX collection_user       ON collection (user_id, position);
+CREATE INDEX collection_item_saved ON collection_item (saved_id);
+CREATE INDEX collection_item_order ON collection_item (collection_id, position);

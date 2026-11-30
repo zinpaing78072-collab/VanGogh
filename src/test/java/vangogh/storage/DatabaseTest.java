@@ -60,8 +60,7 @@ class DatabaseTest {
     }
 
     @Test
-    void aNewerSchemaVersionIsRefused() throws Exception {
-        database.close();
+    void aNewerSchemaVersionIsRefused() throws Exception {        database.close();
         try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
              Statement statement = raw.createStatement()) {
             statement.execute("PRAGMA user_version = 99");
@@ -71,6 +70,31 @@ class DatabaseTest {
                 () -> Database.open(file));
 
         assertTrue(error.getMessage().contains("schema is version 99"), error.getMessage());
+    }
+
+    @Test
+    void anOlderSchemaIsBackedUpAndRebuiltWithTheCurrentTables() throws Exception {
+        database.close();
+        Path old = temp.resolve("old.db");
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + old);
+             Statement statement = raw.createStatement()) {
+            statement.execute("CREATE TABLE probe (id INTEGER)");
+            statement.execute("PRAGMA user_version = 1");
+        }
+
+        Database rebuilt = Database.open(old);
+        try {
+            assertTrue(java.nio.file.Files.exists(temp.resolve("old.db.v1.bak")),
+                    "the previous file is kept next to the new one");
+            assertEquals(1L, new UserRepository(rebuilt).local().get().id());
+            List<String> tables = rebuilt.read(context -> context
+                    .fetch("select name from sqlite_master where type = 'table'")
+                    .getValues("name", String.class));
+            assertTrue(tables.contains("collection"), tables.toString());
+            assertTrue(tables.contains("collection_item"), tables.toString());
+        } finally {
+            rebuilt.close();
+        }
     }
 
     @Test

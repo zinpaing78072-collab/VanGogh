@@ -82,6 +82,7 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
 | Themes, role tokens, adding a skin | `docs/themes.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |
 | My Lists queue and storage mapping | `docs/my-lists.md` |
+| Favorites shelves and their storage | `docs/collections.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |
 | Storage schema design | `docs/superpowers/specs/2026-11-26-storage-schema-design.md` |
 | Failure stories | `docs/debug-records/` |

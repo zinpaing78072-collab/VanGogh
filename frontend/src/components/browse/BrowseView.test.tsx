@@ -69,6 +69,7 @@ beforeEach(() => {
   vi.mocked(saveLibraryItem).mockImplementation(async (draft) => ({
     status: "ok",
     error: null,
+    collections: [],
     items: [
       {
         id: String(draft.id),
@@ -86,10 +87,11 @@ beforeEach(() => {
         progress: draft.progress ?? 0,
         note: draft.note ?? "",
         savedAt: "2026-11-29T00:00:00Z",
+        collectionIds: draft.collectionIds ?? [],
       },
     ],
   }));
-  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, items: [] });
+  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, collections: [], items: [] });
 });
 
 afterEach(() => {
@@ -228,7 +230,7 @@ describe("BrowseView", () => {
     expect(deleteLibraryItem).toHaveBeenCalledWith("movie:603");
 
     // The older save reply must not resurrect the row.
-    pending.resolve({ status: "ok", error: null, items: [] });
+    pending.resolve({ status: "ok", error: null, collections: [], items: [] });
     await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
   });
 

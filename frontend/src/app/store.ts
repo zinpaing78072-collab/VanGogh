@@ -30,6 +30,10 @@ export function initialState(): AppState {
     settingsReturn: "browse",
     profileReturn: "browse",
     detailReturn: "browse",
+    collectionId: null,
+    collectionReturn: "favorites",
+    favoritesScroll: 0,
+    collectionScroll: 0,
     profile: {
       name: "John",
       memberSince: "March, 2024",
@@ -38,6 +42,7 @@ export function initialState(): AppState {
     library: {
       status: "idle",
       items: [],
+      collections: [],
       error: null,
       art: {},
       statusFilter: "all",

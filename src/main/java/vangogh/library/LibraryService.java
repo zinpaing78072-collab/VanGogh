@@ -7,11 +7,13 @@ import io.vavr.collection.List;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
 import vangogh.error.FetchError;
+import vangogh.storage.CollectionRepository;
 import vangogh.storage.ContentForm;
 import vangogh.storage.Database;
 import vangogh.storage.ItemRepository;
 import vangogh.storage.SavedRepository;
 import vangogh.storage.UserRepository;
+import vangogh.storage.model.Collection;
 import vangogh.storage.model.NewItem;
 import vangogh.storage.model.QueueFilter;
 import vangogh.storage.model.SavedEntry;
@@ -40,12 +42,14 @@ import java.time.format.DateTimeParseException;
 public final class LibraryService implements AutoCloseable {
 
     private static final String SEED_RESOURCE = "/library/seed.json";
+    private static final String COLLECTION_SEED_RESOURCE = "/library/collections.json";
 
     private static final Gson GSON = new Gson();
 
     private final Database database;
     private final ItemRepository items;
     private final SavedRepository saved;
+    private final CollectionRepository collections;
     private final long userId;
 
     /** The app's library: {@code ~/.van-gogh/vangogh.db}, seeded on first run. */
@@ -62,6 +66,7 @@ public final class LibraryService implements AutoCloseable {
         this.database = database;
         this.items = new ItemRepository(database);
         this.saved = new SavedRepository(database);
+        this.collections = new CollectionRepository(database);
         this.userId = new UserRepository(database).local()
                 .getOrElseThrow(error -> new IllegalStateException(FetchError.uiMessage(error)))
                 .id();
@@ -73,7 +78,18 @@ public final class LibraryService implements AutoCloseable {
     /** The whole queue, newest save first. Artwork is a separate stream. */
     public Either<FetchError, java.util.List<LibraryItem>> load() {
         return saved.queue(userId, QueueFilter.all())
-                .map(entries -> entries.map(LibraryService::toItem).toJavaList());
+                .flatMap(entries -> collections.list(userId)
+                        .<java.util.List<LibraryItem>>map(shelves -> entries
+                                .map(entry -> toItem(entry,
+                                        collectionIdsOf(shelves, entry.savedId())))
+                                .toJavaList()));
+    }
+
+    /** The whole page: the queue plus the shelves that file it. */
+    public Either<FetchError, LibrarySnapshot> snapshot() {
+        return load().flatMap(items -> collections.list(userId)
+                .<LibrarySnapshot>map(shelves ->
+                        new LibrarySnapshot(items, shelves.toJavaList())));
     }
 
     /**
@@ -94,7 +110,52 @@ public final class LibraryService implements AutoCloseable {
                 .flatMap(savedId -> saved.setStatus(savedId, item.status())
                         .flatMap(ok -> saved.setProgress(savedId, item.progress()))
                         .flatMap(ok -> saved.setNote(savedId, item.note()))
-                        .flatMap(ok -> saved.setFavorite(savedId, item.favorite(), now)));
+                        .flatMap(ok -> saved.setFavorite(savedId, item.favorite(), now))
+                        // Membership exists only for favorites: clearing the
+                        // star drops the item out of every shelf.
+                        .flatMap(ok -> item.favorite()
+                                ? Either.<FetchError, Boolean>right(ok)
+                                : collections.clearMemberships(savedId)));
+    }
+
+    // ------------------------------------------------------------ collections
+
+    /** Creates (blank draft id) or updates one collection. */
+    public Either<FetchError, Long> saveCollection(CollectionDraft draft, long now) {
+        if (draft == null) {
+            return Either.left(new FetchError.BadInput("collection", "No collection to save."));
+        }
+        java.util.OptionalLong stored = draft.storedId();
+        if (stored.isEmpty()) {
+            return collections.create(userId, draft.name(), draft.accent(), draft.blurb(), now);
+        }
+        return collections.update(userId, stored.getAsLong(), draft.name(), draft.accent(),
+                        draft.blurb())
+                .map(ok -> stored.getAsLong());
+    }
+
+    /** Deletes the shelf; its members stay saved and become unfiled. */
+    public Either<FetchError, Boolean> deleteCollection(long id) {
+        return collections.delete(id);
+    }
+
+    /** Files one saved item into a collection, or takes it out again. */
+    public Either<FetchError, Boolean> setCollectionMember(long collectionId, String key,
+                                                           boolean member, long now) {
+        if (key == null || key.isBlank()) {
+            return Either.left(new FetchError.BadInput("key", "No item to file."));
+        }
+        return saved.queue(userId, QueueFilter.all())
+                .flatMap(entries -> entries
+                        .find(entry -> key.equals(keyOf(entry)))
+                        .map(entry -> entry.favorite()
+                                ? (member
+                                        ? collections.addMember(collectionId, entry.savedId(), now)
+                                        : collections.removeMember(collectionId, entry.savedId()))
+                                : Either.<FetchError, Boolean>left(new FetchError.BadInput("key",
+                                        "Only favorites can join a collection.")))
+                        .getOrElse(Either.left(new FetchError.BadInput("key",
+                                "That item is not in My Lists."))));
     }
 
     /** Drops the queue row; the shared content row stays for other writers. */
@@ -123,7 +184,7 @@ public final class LibraryService implements AutoCloseable {
 
     // ---------------------------------------------------------------- mapping
 
-    private static LibraryItem toItem(SavedEntry entry) {
+    private static LibraryItem toItem(SavedEntry entry, java.util.List<Long> collectionIds) {
         JsonObject card = card(entry.item().metadata());
         return new LibraryItem(
                 sourceId(entry.item().source()),
@@ -141,7 +202,16 @@ public final class LibraryService implements AutoCloseable {
                 entry.status(),
                 entry.progress(),
                 entry.note() == null ? "" : entry.note(),
-                Instant.ofEpochSecond(entry.savedAt()).toString());
+                Instant.ofEpochSecond(entry.savedAt()).toString(),
+                collectionIds);
+    }
+
+    /** Which shelves hold one saved row, in the shelves' own order. */
+    private static java.util.List<Long> collectionIdsOf(List<Collection> shelves,
+                                                        long savedId) {
+        return shelves.map(shelf -> shelf.memberIds().contains(savedId) ? shelf.id() : -1L)
+                .filter(id -> id >= 0)
+                .toJavaList();
     }
 
     private static String keyOf(SavedEntry entry) {
@@ -235,6 +305,62 @@ public final class LibraryService implements AutoCloseable {
                 save(item);
             }
         }
+        seedCollections();
+    }
+
+    /**
+     * Files a few of the sample favorites into the sample shelves, so a first
+     * run opens on a populated Favorites screen instead of four empty lanes.
+     * Only runs on an empty library; a second run never resurrects anything.
+     */
+    private void seedCollections() {
+        if (!collections.list(userId).getOrElse(List.empty()).isEmpty()) {
+            return;
+        }
+        SeedCollection[] shelves = readCollectionSeed();
+        if (shelves == null) {
+            return;
+        }
+        long now = Instant.now().getEpochSecond();
+        java.util.List<SavedEntry> queue = saved.queue(userId, QueueFilter.all())
+                .getOrElse(List.empty())
+                .toJavaList();
+        for (SeedCollection shelf : shelves) {
+            if (shelf == null || shelf.name() == null) {
+                continue;
+            }
+            long id = collections.create(userId, shelf.name(), shelf.accent(), shelf.blurb(), now)
+                    .getOrElse(() -> -1L);
+            if (id < 0) {
+                continue;
+            }
+            for (String key : shelf.items() == null ? java.util.List.<String>of() : shelf.items()) {
+                queue.stream()
+                        .filter(entry -> key.equals(keyOf(entry)))
+                        .findFirst()
+                        .ifPresent(entry -> collections.addMember(id, entry.savedId(), now));
+            }
+        }
+    }
+
+    private static SeedCollection[] readCollectionSeed() {
+        try (InputStream stream = LibraryService.class.getResourceAsStream(COLLECTION_SEED_RESOURCE)) {
+            if (stream == null) {
+                return null;
+            }
+            try (InputStreamReader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                return GSON.fromJson(reader, SeedCollection[].class);
+            }
+        } catch (Exception unreadable) {
+            throw new IllegalStateException(
+                    "Could not read the Favorites sample shelves: " + unreadable.getMessage(),
+                    unreadable);
+        }
+    }
+
+    /** One row of {@code /library/collections.json}. */
+    private record SeedCollection(String name, String accent, String blurb,
+                                  java.util.List<String> items) {
     }
 
     private static LibraryItem[] readSeed() {

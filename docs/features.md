@@ -31,8 +31,11 @@ contract.
   a fresh set. See `docs/llm-engine.md`.
 - **Detail page from every card**, as in-page overlays: trailer (YouTube embed)
   and book sample (Internet Archive reader).
-- **My Lists** — one SQLite-backed queue across all four forms; Favorites is the
-  same queue filtered. See `docs/my-lists.md`.
+- **My Lists** — one SQLite-backed queue across all four forms. See
+  `docs/my-lists.md`.
+- **Favorites** — a destination of its own: the starred rows filed into named
+  collections, with many-to-many membership and an Unfiled lane. Filing happens
+  on a collection's page, never on a lane card. See `docs/collections.md`.
 - **Three skins** — Starry Night (default), Liquid Neon, Dark Platinum, swapped
   live from Settings. See `docs/themes.md`.
 - **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. Profile is a

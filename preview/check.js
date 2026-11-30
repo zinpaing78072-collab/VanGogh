@@ -1656,9 +1656,14 @@ const TESTS = [
             const narrow = await view();
             await page.resize(1280);
 
-            // The Favorites sidebar entry opens the same page pre-filtered.
+            // Favorites is its own destination: the entry leaves My Lists.
             await click('#sidebarNav [data-nav="favorites"]');
-            const viaFavorites = await view();
+            const viaFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
+                favorites: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lists: !document.getElementById("listsView").classList.contains("hidden"),
+                active: document.querySelector('#sidebarNav [data-nav="favorites"]').classList.contains("active"),
+                listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active")
+            })`));
 
             // The form the user came from must leave My Lists on the first
             // click, not be swallowed as an "already here" no-op.
@@ -1728,15 +1733,285 @@ const TESTS = [
                 check("Escape returns to the queue, not the grid",
                     back.open && !back.detailOpen && back.listsActive,
                     back.open + " / " + back.detailOpen),
-                check("the Favorites entry opens the filtered page",
-                    viaFavorites.open && viaFavorites.favoritesActive
-                        && viaFavorites.favoritesPressed === "true"
-                        && viaFavorites.cards.every(card => card.favorite),
-                    viaFavorites.cards.length + " / " + viaFavorites.favoritesPressed),
+                check("the Favorites entry is its own destination",
+                    viaFavorites.favorites && !viaFavorites.lists
+                        && viaFavorites.active && !viaFavorites.listsActive,
+                    viaFavorites.favorites + " / " + viaFavorites.lists
+                        + " / " + viaFavorites.active),
                 check("the covered form's own button leaves My Lists on the first click",
                     !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
                     backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
+            ];
+        }
+    },
+    {
+        name: "favorites: lanes, collection page, filing, detail round-trip",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) =>
+                page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const type = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+            const lanes = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lists: !document.getElementById("listsView").classList.contains("hidden"),
+                names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
+                    .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
+                lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
+                unfiled: (document.querySelector('[data-lane="unfiled"] .fav-lane-empty') || {})
+                    .textContent || "",
+                cards: [...document.querySelectorAll("#favoritesLanes .fav-card")].map(card => ({
+                    id: card.dataset.id,
+                    ratio: (() => {
+                        const r = card.querySelector(".fav-art").getBoundingClientRect();
+                        return r.width ? Math.round((r.height / r.width) * 100) / 100 : 0;
+                    })(),
+                    body: (() => {
+                        const copy = card.querySelector(".fav-copy");
+                        const style = getComputedStyle(copy);
+                        const meta = card.querySelector(".fav-card-meta");
+                        const art = card.querySelector(".fav-art").getBoundingClientRect();
+                        return {
+                            padTop: parseFloat(style.paddingTop),
+                            divider: parseFloat(style.borderTopWidth),
+                            tint: getComputedStyle(card).backgroundColor,
+                            footer: card.querySelector(".fav-card-foot").textContent.trim(),
+                            below: Math.round(card.getBoundingClientRect().height - art.height),
+                            metaFits: meta.scrollWidth <= meta.clientWidth + 1,
+                            meta: meta.textContent.trim()
+                        };
+                    })()
+                })),
+                index: [...document.querySelectorAll("#favoritesIndex [data-jump]")]
+                    .map(button => button.dataset.jump),
+                indexNew: !!document.querySelector("#favoritesIndex #newCollection"),
+                header: !!document.querySelector("#favoritesView .fav-head"),
+                firstSwatch: (() => {
+                    const node = document.querySelector(
+                        "#favoritesLanes [data-lane] .fav-lane-title .fav-swatch");
+                    return node ? node.getAttribute("style") : "";
+                })(),
+                favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
+                    .classList.contains("active"),
+                listsActive: document.querySelector('#sidebarNav [data-nav="lists"]')
+                    .classList.contains("active"),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            const collection = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("collectionView").classList.contains("hidden"),
+                name: (document.getElementById("collectionName") || {}).value || "",
+                blurb: (document.getElementById("collectionBlurb") || {}).value || "",
+                heading: (document.getElementById("collectionTitle") || {}).textContent || "",
+                checked: [...document.querySelectorAll("#collectionMembers input:checked")]
+                    .map(input => input.dataset.member),
+                disabled: [...document.querySelectorAll("#collectionMembers input")]
+                    .every(input => input.disabled),
+                hint: !!document.getElementById("collectionHint"),
+                error: (document.getElementById("collectionError") || {}).textContent || "",
+                confirm: !!document.getElementById("collectionConfirm"),
+                favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
+                    .classList.contains("active"),
+                detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+            })`));
+
+            // --- the lanes screen
+            await click('#sidebarNav [data-nav="favorites"]');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const open = await lanes();
+
+            await click('#favoritesIndex [data-jump="1"]');
+            const jumped = JSON.parse(await page.evaluate(`JSON.stringify({
+                active: document.querySelector('#favoritesIndex [data-jump="1"]')
+                    .classList.contains("active")
+            })`));
+
+            // --- one shelf's page: rename, recolour, refile
+            await click('[data-collection-edit="1"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const editing = await collection();
+            await type("#collectionName", "Chrome Rain");
+            await type("#collectionBlurb", "Neon and wet asphalt.");
+            await click('.coll-accent[data-accent="cyan"]');
+            await click("#collectionSave");
+            await page.waitFor("window.__preview.stats().collectionSaves >= 1");
+            await page.waitFor(
+                'document.getElementById("collectionTitle").textContent === "Chrome Rain"');
+            const renamed = await collection();
+
+            // Unfiling is immediate, one local write, no Save button.
+            await click('#collectionMembers input[data-member="movie:27205"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
+            await page.waitFor(
+                '!document.querySelector(\'#collectionMembers input[data-member="movie:27205"]\').checked');
+            const unfiled = await collection();
+            await click('#collectionMembers input[data-member="movie:27205"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
+
+            // The name is unique per user: the error stays inline on the page.
+            await type("#collectionName", "Late-Night Reads");
+            await click("#collectionSave");
+            await page.waitFor('!!document.getElementById("collectionError")');
+            const duplicate = await collection();
+            await type("#collectionName", "Chrome Rain");
+
+            // A detail opened from the checklist returns to the collection.
+            // The row's Open button sits beside the tick, not inside it.
+            await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#collectionMembers li")]
+                    .find(li => li.querySelector('input[data-member="movie:27205"]'));
+                row.querySelector(".coll-open").click();
+                return true;
+            })()`);
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            const fromCollection = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const backToCollection = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+
+            // The renamed shelf and its colour came back to the lanes.
+            const afterEdit = await lanes();
+
+            // --- a fresh draft: fields save before the checklist unlocks
+            await click("#newCollection");
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const draft = await collection();
+            const draftDelete = await page.evaluate(
+                '!document.getElementById("collectionDelete")');
+            await type("#collectionName", "Test Shelf");
+            await click("#collectionSave");
+            await page.waitFor("window.__preview.stats().collectionSaves >= 2");
+            await page.waitFor(
+                'document.getElementById("collectionTitle").textContent === "Test Shelf"');
+            const created = await collection();
+
+            // --- delete with the inline confirmation
+            await click("#collectionDelete");
+            await page.waitFor('!!document.getElementById("collectionConfirm")');
+            const confirming = await collection();
+            await click("#collectionConfirm .coll-confirm-actions .coll-delete");
+            await page.waitFor("window.__preview.stats().collectionDeletes >= 1");
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const afterDelete = await lanes();
+
+            // --- a card opens its detail; Escape returns to Favorites
+            await click('#favoritesLanes .fav-card[data-id="movie:27205"]');
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            await page.waitFor(
+                '!document.getElementById("movieView").classList.contains("hidden")');
+            const fromCard = await lanes();
+            const cardDetail = JSON.parse(await page.evaluate(`JSON.stringify({
+                movieHidden: document.getElementById("movieView").classList.contains("hidden"),
+                title: (document.querySelector("#movieView .movie-title") || {}).textContent || ""
+            })`));
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const backToFavorites = await lanes();
+
+            const movieCard = open.cards.find(card => card.id === "movie:27205");
+            const musicCard = open.cards.find(card => card.id === "music:8434253");
+
+            return [
+                check("the sidebar Favorites entry opens the lanes screen",
+                    open.open && !open.lists && open.favoritesActive && !open.listsActive,
+                    open.open + " / " + open.lists),
+                check("every collection renders in creation order, Unfiled last",
+                    open.lanes === 5
+                        && open.names[0].indexOf("Neon Noir") === 0
+                        && open.names[1].indexOf("Late-Night Reads") === 0
+                        && open.names[2].indexOf("Focus Loop") === 0
+                        && open.names[3].indexOf("Long Haul") === 0
+                        && open.names[4].indexOf("Unfiled") === 0,
+                    open.names.join(" | ")),
+                check("filed favorites leave Unfiled empty",
+                    open.unfiled.indexOf("Everything is filed") !== -1, open.unfiled),
+                check("the index lists All, four collections and Unfiled",
+                    open.index.length === 6 && open.index[0] === "all"
+                        && open.index[5] === "unfiled",
+                    open.index.join(",")),
+                check("the lanes screen opens on the index, with no page header",
+                    !open.header && open.index.length > 0, open.header),
+                check("New collection lives in the index",
+                    open.indexNew, open.indexNew),
+                check("the index jump marks the chosen lane", jumped.active === true,
+                    jumped.active),
+                check("posters keep 2:3 and covers stay square",
+                    movieCard.ratio > 1.45 && movieCard.ratio < 1.55
+                        && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,
+                    movieCard.ratio + " / " + musicCard.ratio),
+                check("the copy sits in a card body under the poster",
+                    movieCard.body.below > 40 && movieCard.body.padTop >= 8
+                        && movieCard.body.divider >= 1
+                        && movieCard.body.footer.toUpperCase() === "MOVIES"
+                        && movieCard.body.tint !== "rgba(0, 0, 0, 0)"
+                        && movieCard.body.metaFits,
+                    JSON.stringify(movieCard.body)),
+                check("the lanes screen never overflows horizontally",
+                    open.overflow === 0, open.overflow),
+                check("an edit button opens the collection page",
+                    editing.open && !editing.detailOpen && editing.name === "Neon Noir"
+                        && editing.favoritesActive,
+                    editing.open + " / " + editing.name),
+                check("Save renames the shelf and recolours it",
+                    renamed.heading === "Chrome Rain"
+                        && renamed.blurb === "Neon and wet asphalt.",
+                    renamed.heading + " / " + renamed.blurb),
+                check("unfiling a favorite writes immediately",
+                    unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("a taken name reports inline, not as a page error",
+                    duplicate.error.indexOf("already taken") !== -1,
+                    duplicate.error),
+                check("an item opened from the checklist returns to the collection",
+                    fromCollection.detailOpen && !fromCollection.open
+                        && backToCollection.open && !backToCollection.detailOpen,
+                    fromCollection.detailOpen + " / " + backToCollection.open),
+                check("the renamed shelf keeps its lane and its new colour",
+                    afterEdit.names[0].indexOf("Chrome Rain") === 0
+                        && afterEdit.firstSwatch.indexOf("--collection-cyan") !== -1,
+                    afterEdit.names[0] + " / " + afterEdit.firstSwatch),
+                check("a fresh draft has fields but a locked checklist",
+                    draft.open && draft.name === "" && draft.disabled && draft.hint,
+                    draft.name + " / " + draft.disabled + " / " + draft.hint),
+                check("a draft has nothing to delete yet", draftDelete === true, draftDelete),
+                check("the first Save stores the draft on the same page",
+                    created.open && created.heading === "Test Shelf"
+                        && !created.disabled && !created.hint,
+                    created.heading + " / " + created.disabled + " / " + created.hint),
+                check("delete asks inline before removing the shelf",
+                    confirming.confirm === true, confirming.confirm),
+                check("delete returns to the lanes without the shelf",
+                    afterDelete.open && afterDelete.lanes === 5
+                        && afterDelete.names.every(name => name.indexOf("Test Shelf") < 0),
+                    afterDelete.names.join(" | ")),
+                check("a lane card opens its detail",
+                    !fromCard.open && !cardDetail.movieHidden
+                        && cardDetail.title.trim() === "Inception",
+                    fromCard.open + " / " + cardDetail.movieHidden + " / " + cardDetail.title),
+                check("Escape from a detail returns to Favorites",
+                    backToFavorites.open && !backToFavorites.detailOpen,
+                    backToFavorites.open + " / " + backToFavorites.detailOpen)
             ];
         }
     },

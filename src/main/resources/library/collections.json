@@ -1,0 +1,26 @@
+[
+  {
+    "name": "Neon Noir",
+    "accent": "pink",
+    "blurb": "Rain, chrome and bad decisions.",
+    "items": ["movie:27205", "movie:155", "movie:278"]
+  },
+  {
+    "name": "Late-Night Reads",
+    "accent": "violet",
+    "blurb": "One more chapter, then sleep.",
+    "items": ["book:OL893414W", "book:OL21745884W"]
+  },
+  {
+    "name": "Focus Loop",
+    "accent": "cyan",
+    "blurb": "Albums that disappear an afternoon.",
+    "items": ["music:8434253", "music:1063"]
+  },
+  {
+    "name": "Long Haul",
+    "accent": "lime",
+    "blurb": "Games that eat the weekend.",
+    "items": ["game:3310", "game:7720"]
+  }
+]

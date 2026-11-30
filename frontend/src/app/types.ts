@@ -1,6 +1,7 @@
 import type {
   Book,
   BookDetail,
+  Collection,
   Game,
   GameDetail,
   LibraryForm,
@@ -13,12 +14,22 @@ import type {
   QueryKind,
 } from "../bridge/types";
 
-export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus };
+export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus, Collection };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
 
-/** The global page view. "settings" and "profile" sit outside the sessions. */
-export type ViewKind = "browse" | "detail" | "settings" | "profile" | "lists";
+/**
+ * The global page view. "settings" and "profile" sit outside the sessions;
+ * "favorites" is the collection screen and "collection" one shelf's page.
+ */
+export type ViewKind =
+  | "browse"
+  | "detail"
+  | "settings"
+  | "profile"
+  | "lists"
+  | "favorites"
+  | "collection";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -86,6 +97,8 @@ export type LibraryFormFilter = "all" | LibraryForm;
 export interface LibraryState {
   status: Status;
   items: LibraryItem[];
+  /** The Favorites shelves, in creation order. */
+  collections: Collection[];
   error: string | null;
   /** `form:id` → data URI, filled by the libraryArt drain. */
   art: Record<string, string>;
@@ -104,7 +117,14 @@ export interface AppState {
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
   /** Where a detail was opened from, so Back returns there. */
-  detailReturn: "browse" | "lists";
+  detailReturn: "browse" | "lists" | "favorites" | "collection";
+  /** The collection page's shelf; null opens a new draft. */
+  collectionId: number | null;
+  /** Where the collection page was opened from (Favorites). */
+  collectionReturn: "favorites";
+  /** Page scroll to restore when a view is re-entered. */
+  favoritesScroll: number;
+  collectionScroll: number;
   profile: ProfileState;
   library: LibraryState;
 }
