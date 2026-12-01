@@ -220,19 +220,6 @@ class BookControllerTest {
         }
     }
 
-    /** Slow detail fetch, for the non-blocking regression. */
-    static class SlowDetailService extends DetailBooksService {
-        @Override
-        public Either<FetchError, BookDetail> bookDetail(String workKey) {
-            try {
-                Thread.sleep(400);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return super.bookDetail(workKey);
-        }
-    }
-
     /** EventEmitter that captures emitted events instead of talking to a webview. */
     static class TestEventEmitter extends EventEmitter {
         final List<KremaEvent> emitted = new ArrayList<>();
@@ -304,20 +291,27 @@ class BookControllerTest {
     }
 
     @Test
-    void requestBooksDoesNotBlockTheCallingThreadDuringFetch() {
-        BookController controller = new BookController(new SlowService());
+    void requestBooksReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        BookController controller = new BookController(new OpenLibraryBookService() {
+            @Override
+            public Either<FetchError, java.util.List<Book>> fetchTrending() {
+                gate.enter();
+                return Either.right(java.util.List.of(COVERED_BOOK));
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestBooks("trending", "");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
-        // and return at once, never block on network I/O (the UI-thread-freeze
-        // regression pinned for movies and games).
-        assertTrue(elapsedMs < 250,
-                "requestBooks blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        // and return at once. A blocking implementation would have parked the
+        // result before this drain ran, so it would answer "done".
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollBookData(gen).status(),
+                "requestBooks returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test
@@ -511,17 +505,24 @@ class BookControllerTest {
     // ------------------------------------------------------------- detail
 
     @Test
-    void requestBookDetailDoesNotBlockTheCallingThreadDuringFetch() {
-        BookController controller = new BookController(new SlowDetailService());
+    void requestBookDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        BookController controller = new BookController(new DetailBooksService() {
+            @Override
+            public Either<FetchError, BookDetail> bookDetail(String workKey) {
+                gate.enter();
+                return Either.right(DETAIL);
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestBookDetail("OL2172356W");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertTrue(elapsedMs < 250,
-                "requestBookDetail blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollBookDetail(gen).status(),
+                "requestBookDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test

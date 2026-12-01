@@ -288,30 +288,29 @@ class MovieControllerTest {
     }
 
     @Test
-    void requestMoviesDoesNotBlockTheCallingThreadDuringFetch() throws Exception {
+    void requestMoviesReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
         StubClient client = new StubClient() {
             @Override
             public io.vavr.control.Try<ApiResponse> trending() {
-                try {
-                    Thread.sleep(500); // simulate a slow TMDB round-trip
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                gate.enter();
                 return io.vavr.control.Try.success(new ApiResponse(200, VALID_JSON, null));
             }
         };
         MovieController controller = controllerWith(serviceWith(client));
 
-        long start = System.nanoTime();
-        controller.requestMovies("trending", "x");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        int gen = controller.requestMovies("trending", "x");
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
-        // and return at once, never block on network I/O (that freezes the
-        // window — no repaints, no loading state, 1-3s of dead UI at startup).
-        assertTrue(elapsedMs < 250,
-                "requestMovies blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
+        // and return at once. If it waited for the fetch, the result would
+        // already be parked and this drain would answer "done" (that freeze is
+        // 1-3s of dead UI at startup).
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollMovieData(gen).status(),
+                "requestMovies returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test
@@ -478,27 +477,25 @@ class MovieControllerTest {
     // ------------------------------------------------------------ detail view
 
     @Test
-    void requestMovieDetailDoesNotBlockTheCallingThreadDuringFetch() {
+    void requestMovieDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
         StubClient client = new StubClient() {
             @Override
             public io.vavr.control.Try<ApiResponse> movieDetail(int id) {
-                try {
-                    Thread.sleep(500); // simulate a slow TMDB round-trip
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                gate.enter();
                 return io.vavr.control.Try.success(new ApiResponse(200, DETAIL_JSON, null));
             }
         };
         MovieController controller = controllerWith(serviceWith(client));
 
-        long start = System.nanoTime();
-        controller.requestMovieDetail(27205);
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        int gen = controller.requestMovieDetail(27205);
 
-        assertTrue(elapsedMs < 250,
-                "requestMovieDetail blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollMovieDetail(gen).status(),
+                "requestMovieDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test

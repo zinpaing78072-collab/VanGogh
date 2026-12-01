@@ -282,20 +282,27 @@ class GameControllerTest {
     }
 
     @Test
-    void requestGamesDoesNotBlockTheCallingThreadDuringFetch() {
-        GameController controller = new GameController(new SlowService());
+    void requestGamesReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        GameController controller = new GameController(new TgdbGameService("test-key") {
+            @Override
+            public Either<FetchError, java.util.List<Game>> fetchTrending() {
+                gate.enter();
+                return Either.right(java.util.List.of());
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestGames("trending", "");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
-        // and return at once, never block on network I/O (that froze the
-        // window for the whole round-trip — the 1-5s movie→game toggle freeze).
-        assertTrue(elapsedMs < 250,
-                "requestGames blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        // and return at once (waiting froze the window for the whole
+        // round-trip — the 1-5s movie→game toggle freeze).
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollGameData(gen).status(),
+                "requestGames returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test
@@ -453,17 +460,24 @@ class GameControllerTest {
     }
 
     @Test
-    void requestGameDetailDoesNotBlockTheCallingThreadDuringFetch() {
-        GameController controller = new GameController(new SlowDetailService());
+    void requestGameDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        GameController controller = new GameController(new DetailService() {
+            @Override
+            public Either<FetchError, GameDetail> gameDetail(int id) {
+                gate.enter();
+                return Either.right(DETAIL);
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestGameDetail(42);
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertTrue(elapsedMs < 250,
-                "requestGameDetail blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollGameDetail(gen).status(),
+                "requestGameDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test

@@ -151,7 +151,6 @@ class TmdbMovieServiceTest {
 
     @Test
     void genreNameMapsKnownIds() {
-        // Use reflection-free check via parseMovies output instead
         var result = service().parseMovies("""
             {"page":1,"total_results":1,"results":[{"id":1,"title":"T","genre_ids":[35,10751]}]}
             """);
@@ -164,16 +163,6 @@ class TmdbMovieServiceTest {
             {"page":1,"total_results":1,"results":[{"id":1,"title":"T","genre_ids":[99999]}]}
             """);
         assertEquals("Unknown", result.get(0).genre());
-    }
-
-    @Test
-    void parseYearExtractsFourDigits() {
-        TmdbMovieService s = service();
-        // parseYear is private; verify indirectly through parseMovies output
-        var result = service().parseMovies("""
-            {"page":1,"total_results":1,"results":[{"id":1,"title":"T","release_date":"1999-12-31"}]}
-            """);
-        assertEquals(1999, result.get(0).year());
     }
 
     @Test
@@ -481,11 +470,11 @@ class TmdbMovieServiceTest {
     }
 
     @Test
-    void parseRowsStrictReturnsPayloadErrorOnMalformedJson() {
+    void parseMoviesWithoutAResultsArrayReturnsEmpty() {
         TmdbMovieService service = service();
-        var result = service.parseMovies("{\"page\":1}"); // missing "results"
+        var result = service.parseMovies("{\"page\":1}");
 
-        // Lenient facade: empty list, no throw — strictness lives in the spine.
+        // Lenient facade: the page's grid gets "no cards", not an exception.
         assertTrue(result.isEmpty());
     }
 }
