@@ -6,7 +6,6 @@ import { Playlist } from './audio/Playlist.js';
 import { MusicLibrary } from './library/MusicLibrary.js';
 import { AlbumArt } from './library/AlbumArt.js';
 import { VisualizerManager } from './visualizer/VisualizerManager.js';
-import { Sidebar } from './ui/Sidebar.js';
 import { Settings } from './ui/Settings.js';
 import { PlayerController } from './ui/PlayerController.js';
 
@@ -75,20 +74,6 @@ async function boot() {
     visualizer,
     albumArt,
     eq: equalizer
-  });
-
-  controller.sidebar = new Sidebar(document.getElementById('sidebar'), {
-    initialCollapsed: Boolean(library.settings.sidebarCollapsed),
-    onView: (view) => controller.setView(view),
-    onImportFiles: () => document.getElementById('file-input').click(),
-    onPathsModal: () => controller.showPathsModal(),
-    onOpenPaths: () => controller.openSavedPaths(),
-    onSettings: () => {
-      controller.settings.open();
-      controller.el.eqBtn.setAttribute('aria-expanded', 'true');
-    },
-    onToggleRail: () => controller.toggleSidebar(),
-    onTrackSelect: (id) => controller.playTrackById(id)
   });
 
   controller.settings = new Settings(document.getElementById('settings-drawer'), {
