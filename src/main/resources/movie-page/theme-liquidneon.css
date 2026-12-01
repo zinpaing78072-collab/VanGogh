@@ -43,7 +43,14 @@
     --border-strong: rgba(0, 240, 255, 0.40);
     --focus: var(--neon-cyan);
     --danger: #FF7A9C;
+    --success: #3EE6B0;
     --placeholder-from: var(--night-2);
+
+    /* Dialogs: the neon sheet's smoked glass and deeper stacked scrim. */
+    --modal-surface: rgba(9, 5, 18, 0.86);
+    --modal-surface-strong: rgba(7, 4, 14, 0.95);
+    --scrim: rgba(3, 1, 8, 0.58);
+    --scrim-stacked: rgba(3, 1, 8, 0.66);
 
     /* Firm glass for the song tiles and the Settings card. */
     --panel-firm-a45: rgba(10, 5, 20, 0.45);

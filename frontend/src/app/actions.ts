@@ -11,6 +11,7 @@ import type {
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  ProfileFields,
   QueryKind,
   Sessions,
 } from "./types";
@@ -484,9 +485,10 @@ export function setCollectionMembership(
 export function closeProfile(): void {
   setState((state) => {
     if (state.view !== "profile") return state;
-    const profile = state.profile.editing
-      ? { ...state.profile, editing: false }
-      : state.profile;
+    const profile =
+      state.profile.editing || state.profile.passwordOpen
+        ? { ...state.profile, editing: false, passwordOpen: false }
+        : state.profile;
     const view = state.profileReturn === "profile" ? "browse" : state.profileReturn;
     return { ...state, view, profile };
   });
@@ -496,42 +498,62 @@ export function startProfileEdit(): void {
   setState((state) =>
     state.profile.editing
       ? state
-      : { ...state, profile: { ...state.profile, editing: true } }
+      : { ...state, profile: { ...state.profile, editing: true, passwordOpen: false } }
   );
 }
 
 export function cancelProfileEdit(): void {
   setState((state) =>
-    state.profile.editing
-      ? { ...state, profile: { ...state.profile, editing: false } }
+    state.profile.editing || state.profile.passwordOpen
+      ? { ...state, profile: { ...state.profile, editing: false, passwordOpen: false } }
       : state
   );
 }
 
 /**
- * Save the page-local identity. A blank field keeps the stored value, the same
- * forgiving rule the Settings form uses for an untouched API key.
+ * Save the edited identity. The dialog validates first, so the action stores
+ * the values as given; blank optional fields keep their stored value.
  */
-export function saveProfileEdit(name: string, memberSince: string): void {
+export function saveProfileEdit(fields: ProfileFields): void {
   setState((state) => {
     if (!state.profile.editing) return state;
     return {
       ...state,
       profile: {
         ...state.profile,
-        name: name.trim() || state.profile.name,
-        memberSince: memberSince.trim() || state.profile.memberSince,
+        name: fields.name.trim() || state.profile.name,
+        username: fields.username.trim() || state.profile.username,
+        email: fields.email.trim() || state.profile.email,
+        photo: fields.photo,
         editing: false,
       },
     };
   });
 }
 
-/** Escape closes the editor first, then the page. */
+/** The Change Password dialog stacks over the still-open editor. */
+export function openProfilePassword(): void {
+  setState((state) =>
+    state.profile.passwordOpen
+      ? state
+      : { ...state, profile: { ...state.profile, passwordOpen: true } }
+  );
+}
+
+export function closeProfilePassword(): void {
+  setState((state) =>
+    state.profile.passwordOpen
+      ? { ...state, profile: { ...state.profile, passwordOpen: false } }
+      : state
+  );
+}
+
+/** Escape closes the password dialog, then the editor, then the page. */
 export function escapeProfile(): void {
   const state = getState();
   if (state.view !== "profile") return;
-  if (state.profile.editing) cancelProfileEdit();
+  if (state.profile.passwordOpen) closeProfilePassword();
+  else if (state.profile.editing) cancelProfileEdit();
   else closeProfile();
 }
 

@@ -2313,7 +2313,7 @@ const TESTS = [
         }
     },
     {
-        name: "profile: identity, universe, collections, edit round-trip",
+        name: "profile: identity, dialogs, password flows, collections",
         path: "/movie-page/index.html",
         run: async (page) => {
             const probe = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -2343,11 +2343,50 @@ const TESTS = [
                     overflow: Math.max(0,
                         document.documentElement.scrollWidth - document.documentElement.clientWidth),
                     scrollY: window.scrollY,
-                    editing: document.getElementById("profileEditPanel") !== null,
+                    modalOpen: document.body.classList.contains("modal-open"),
+                    editDialog: document.getElementById("editProfileDialog") !== null,
+                    passwordDialog: document.getElementById("passwordDialog") !== null,
                     editExpanded: document.getElementById("editProfile").getAttribute("aria-expanded"),
                     browseVisible: !document.getElementById("browseView").classList.contains("hidden")
                 };
             })())`));
+
+            const setValue = (id, value) => `(() => {
+                const el = document.getElementById(${JSON.stringify(id)});
+                el.value = ${JSON.stringify(value)};
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`;
+
+            const openProfile = async () => {
+                await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+                await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const openEditor = async () => {
+                await page.evaluate(`document.getElementById("editProfile").click(); true`);
+                await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const openPassword = async () => {
+                await page.evaluate(`document.getElementById("changePasswordBtn").click(); true`);
+                await page.waitFor(`document.getElementById("passwordDialog") !== null`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const closePassword = async () => {
+                await page.evaluate(
+                    `document.querySelector('#passwordDialog [data-close="password"]').click(); true`);
+                await page.waitFor(`document.getElementById("passwordDialog") === null`);
+            };
+
+            const closeEditor = async () => {
+                await page.evaluate(
+                    `document.querySelector('#editProfileDialog [data-close="edit"]').click(); true`);
+                await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            };
 
             await page.settle();
             const gridBefore = (await page.dom()).cards;
@@ -2355,36 +2394,66 @@ const TESTS = [
             // Open from the header's avatar, from a scrolled grid: the page must
             // start at its own top and the form buttons must go quiet.
             await page.evaluate(`window.scrollTo(0, 220); true`);
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
-            await new Promise((resolve) => setTimeout(resolve, 60));
+            await openProfile();
             const open = await probe();
 
-            // Edit: prefilled, focused, then saved into the page-local store.
-            await page.evaluate(`document.getElementById("editProfile").click(); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") !== null`);
-            const editValues = JSON.parse(await page.evaluate(`JSON.stringify({
-                name: document.getElementById("profileNameInput").value,
-                member: document.getElementById("profileMemberInput").value,
-                focused: document.activeElement === document.getElementById("profileNameInput")
-            })`));
+            // The dialog is prefilled from the store, blurred behind, and the
+            // read-only facts come from created_at.
+            await openEditor();
+            const edit = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const shell = getComputedStyle(document.querySelector(".app-shell"));
+                return {
+                    name: document.getElementById("editDisplayName").value,
+                    username: document.getElementById("editUsername").value,
+                    email: document.getElementById("editEmail").value,
+                    createdAt: document.getElementById("accountCreatedAt").textContent,
+                    status: document.getElementById("accountStatus").textContent,
+                    mask: document.getElementById("securityMask").textContent,
+                    focused: document.activeElement === document.getElementById("editDisplayName"),
+                    bodyClass: document.body.classList.contains("modal-open"),
+                    blurred: shell.filter !== "none" && shell.filter !== "",
+                    kicker: document.querySelector("#editProfileDialog .pm-kicker").textContent,
+                    readOnly: document.querySelector("#editProfileDialog .pm-readonly-badge").textContent
+                };
+            })())`));
 
-            await page.evaluate(`
-                document.getElementById("profileNameInput").value = "Vincent";
-                document.getElementById("profileMemberInput").value = "April, 2024";
-                document.getElementById("profileSave").click(); true
-            `);
-            await page.waitFor(`document.getElementById("profileEditPanel") === null`);
+            await page.evaluate(setValue("editDisplayName", "Vincent"));
+            await page.evaluate(setValue("editUsername", "vincent"));
+            await page.evaluate(setValue("editEmail", "vincent@example.com"));
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
             const saved = await probe();
+            const toast = await page.evaluate(
+                `document.querySelector(".pm-toast.visible") ? document.querySelector(".pm-toast.visible").textContent : ""`);
 
-            // Escape is two-stage: close the editor, keep the page; then leave.
-            await page.evaluate(`document.getElementById("editProfile").click(); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") !== null`);
+            // Escape unwinds password -> editor -> page; never both at once.
+            await openEditor();
             await page.evaluate(
                 `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") === null
+            await page.waitFor(`document.getElementById("editProfileDialog") === null
                 && !document.getElementById("profileView").classList.contains("hidden")`);
             const afterFirstEscape = await probe();
+
+            await openEditor();
+            await openPassword();
+            const stacked = JSON.parse(await page.evaluate(`JSON.stringify({
+                passwordOpen: document.getElementById("passwordDialog") !== null,
+                editorBehind: document.getElementById("editProfileDialog").classList.contains("pm-dialog-behind"),
+                bodyClass: document.body.classList.contains("modal-open"),
+                currentFocused: document.activeElement === document.getElementById("currentPassword"),
+                maskText: document.getElementById("securityMask").textContent
+            })`));
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`document.getElementById("passwordDialog") === null
+                && document.getElementById("editProfileDialog") !== null`);
+            const afterPasswordEscape = await probe();
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const afterEditorEscape = await probe();
 
             await page.evaluate(
                 `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
@@ -2392,25 +2461,113 @@ const TESTS = [
             const closed = await probe();
             const gridAfter = await page.dom();
 
-            // Back closes to the covered view too; reopening keeps the edited
-            // identity (it lives in the store, not the backend).
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
-            const reopened = await probe();
+            // Flow A: a wrong current password is rejected, then the demo
+            // fixture and a strong new password succeed.
+            await openProfile();
+            await openEditor();
+            await openPassword();
+            await page.evaluate(setValue("currentPassword", "wrong-password"));
+            await page.evaluate(setValue("newPassword", "NewPassword!23"));
+            await page.evaluate(setValue("confirmPassword", "NewPassword!23"));
+            await page.evaluate(`document.getElementById("savePasswordBtn").click(); true`);
+            await page.waitFor(`document.getElementById("currentPasswordError").textContent.length > 0`);
+            const wrongCurrent = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("currentPasswordError").textContent,
+                alert: document.getElementById("passwordAlert")
+                    ? document.getElementById("passwordAlert").textContent : "",
+                step: document.querySelector("#passwordDialog [data-pw-step]")
+                    .getAttribute("data-pw-step")
+            })`));
+
+            await page.evaluate(`document.getElementById("fillFixtureBtn").click(); true`);
+            await page.evaluate(`document.getElementById("savePasswordBtn").click(); true`);
+            await page.waitFor(
+                `document.querySelector('#passwordDialog [data-pw-step="done"]') !== null`);
+            const changed = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.querySelector("#passwordDialog [data-pw-step='done'] h3").textContent,
+                note: document.getElementById("passwordDoneNote").textContent,
+                mask: document.getElementById("securityMask").textContent
+            })`));
+            await closePassword();
+
+            // Flow B: the OTP arrives in the labelled demo inbox, a wrong code
+            // costs an attempt, and the verified session resets the password.
+            await openPassword();
+            await page.evaluate(setValue("newPassword", "NewPassword!23"));
+            // React paints the meter from component state, so read it after the
+            // input event has flushed rather than in the same tick.
+            await page.waitFor(
+                `document.getElementById("strengthLabel").textContent === "Strong"`);
+            const strength = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.getElementById("strengthLabel").textContent,
+                met: document.querySelectorAll("#passwordRules li.met").length,
+                segments: document.querySelectorAll(".pm-strength-track .is-strong").length
+            })`));
+
+            await page.evaluate(`document.getElementById("forgotPasswordBtn").click(); true`);
+            await page.waitFor(`document.querySelector('#passwordDialog [data-pw-step="otp"]') !== null`);
+            const otpStep = JSON.parse(await page.evaluate(`JSON.stringify({
+                email: document.getElementById("otpEmailMasked").textContent,
+                inbox: document.getElementById("mockInboxValue").textContent,
+                expiry: document.getElementById("otpExpiry").textContent,
+                resend: document.getElementById("resendOtpBtn").textContent,
+                resendDisabled: document.getElementById("resendOtpBtn").disabled
+            })`));
+            const code = otpStep.inbox;
+            const wrongCode = code === "000000" ? "111111" : "000000";
+            await page.evaluate(setValue("otpInput", wrongCode));
+            await page.evaluate(`document.getElementById("verifyOtpBtn").click(); true`);
+            await page.waitFor(`document.getElementById("otpError").textContent.length > 0`);
+            const otpWrong = await page.evaluate(`document.getElementById("otpError").textContent`);
+
+            await page.evaluate(setValue("otpInput", code));
+            await page.evaluate(`document.getElementById("verifyOtpBtn").click(); true`);
+            await page.waitFor(`document.querySelector('#passwordDialog [data-pw-step="reset"]') !== null`);
+            const verified = await page.evaluate(
+                `document.querySelector('#passwordDialog .pm-step-badge').textContent`);
+
+            await page.evaluate(setValue("resetNewPassword", "ResetPassword!23"));
+            await page.evaluate(setValue("resetConfirmPassword", "ResetPassword!23"));
+            await page.evaluate(`document.getElementById("resetPasswordBtn").click(); true`);
+            await page.waitFor(
+                `document.querySelector('#passwordDialog [data-pw-step="done"]') !== null`);
+            const resetDone = await page.evaluate(
+                `document.getElementById("passwordDoneNote").textContent`);
+            await closePassword();
+            await closeEditor();
+
+            // Back closes to the covered view too; reopening keeps the identity.
             await page.evaluate(`document.getElementById("profileBack").click(); true`);
             await page.waitFor(`document.getElementById("profileView").classList.contains("hidden")`);
             const backed = await probe();
+            await openProfile();
+            const reopened = await probe();
 
             // The ladder: two collection tiles per row below 1180, one below
             // 640; stats stack below 900. Nothing may overflow sideways.
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
             await page.resize(1000, 900);
             await new Promise((resolve) => setTimeout(resolve, 120));
             const mid = await probe();
             await page.resize(600, 900);
             await new Promise((resolve) => setTimeout(resolve, 120));
             const narrow = await probe();
+
+            // The password dialog still fits a phone-width viewport.
+            await page.resize(380, 800);
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            await openEditor();
+            await openPassword();
+            const narrowModal = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rect = document.getElementById("passwordDialog").getBoundingClientRect();
+                return {
+                    fits: rect.left >= 0 && rect.right <= window.innerWidth
+                        && rect.width <= window.innerWidth,
+                    width: Math.round(rect.width),
+                    viewport: window.innerWidth
+                };
+            })())`));
+            await closePassword();
+            await closeEditor();
             await page.resetViewport();
 
             return [
@@ -2422,7 +2579,7 @@ const TESTS = [
                 check("entering starts at the top of the page",
                     open.scrollY === 0, open.scrollY + "px"),
                 check("identity matches the sketch",
-                    open.name === "John" && open.member === "Member since March, 2024",
+                    open.name === "John" && open.member === "Member since March 14, 2024",
                     open.name + " / " + open.member),
                 check("three universe numbers, in the sketch's order",
                     open.stats === "230 / 12 / 1,034"
@@ -2436,21 +2593,66 @@ const TESTS = [
                 check('"View collection" is present but inert until the lists land',
                     open.links === 4 && open.disabledLinks === 4,
                     open.links + " links / " + open.disabledLinks + " disabled"),
-                check("Edit Profile is prefilled, focused, and expanded",
-                    editValues.name === "John" && editValues.member === "March, 2024"
-                        && editValues.focused && saved.editExpanded === "false",
-                    JSON.stringify(editValues)),
+                check("Edit Profile opens prefilled with the account facts",
+                    edit.name === "John" && edit.username === "john"
+                        && edit.email === "john@example.com"
+                        && edit.createdAt === "March 14, 2024"
+                        && edit.status === "Active" && edit.mask === "••••••••••"
+                        && edit.kicker === "Account" && edit.readOnly === "Read-only",
+                    JSON.stringify(edit)),
+                check("the dialog blurs the page and focuses the first field",
+                    edit.bodyClass && edit.blurred && edit.focused,
+                    "body " + edit.bodyClass + " / blur " + edit.blurred
+                        + " / focus " + edit.focused),
                 check("Save updates the identity without leaving the page",
-                    saved.name === "Vincent" && saved.member === "Member since April, 2024"
-                        && !saved.editing && saved.visible,
-                    saved.name + " / " + saved.member),
+                    saved.name === "Vincent" && saved.member === "Member since March 14, 2024"
+                        && !saved.editDialog && !saved.modalOpen && saved.editExpanded === "false"
+                        && toast === "Profile updated in this session.",
+                    saved.name + " / " + toast),
                 check("Escape closes the editor but stays on the profile",
-                    !afterFirstEscape.editing && afterFirstEscape.visible,
-                    afterFirstEscape.editing + " / " + afterFirstEscape.visible),
-                check("a second Escape returns to the intact grid",
+                    !afterFirstEscape.editDialog && afterFirstEscape.visible
+                        && !afterFirstEscape.modalOpen,
+                    afterFirstEscape.editDialog + " / " + afterFirstEscape.visible),
+                check("Change Password stacks over the still-open editor",
+                    stacked.passwordOpen && stacked.editorBehind && stacked.bodyClass
+                        && stacked.currentFocused && stacked.maskText === "••••••••••",
+                    JSON.stringify(stacked)),
+                check("Escape closes the password dialog first",
+                    !afterPasswordEscape.passwordDialog && afterPasswordEscape.editDialog
+                        && afterPasswordEscape.visible,
+                    afterPasswordEscape.passwordDialog + " / " + afterPasswordEscape.editDialog),
+                check("a second Escape closes the editor only",
+                    !afterEditorEscape.editDialog && afterEditorEscape.visible
+                        && !afterEditorEscape.modalOpen,
+                    afterEditorEscape.editDialog + " / " + afterEditorEscape.visible),
+                check("a third Escape returns to the intact grid",
                     !closed.visible && closed.browseVisible && closed.formsActive === 1
                         && gridAfter.cards === gridBefore && gridAfter.title === "Trending Movies",
                     closed.visible + " / " + gridAfter.cards + " cards, " + gridAfter.title),
+                check("a wrong current password is rejected in place",
+                    wrongCurrent.step === "verify"
+                        && wrongCurrent.error === "That current password is not correct."
+                        && /rejected the current password/.test(wrongCurrent.alert),
+                    wrongCurrent.step + " / " + wrongCurrent.error),
+                check("the fixture plus a strong password succeeds",
+                    changed.title === "Password updated" && /PBKDF2/.test(changed.note)
+                        && changed.mask === "••••••••••",
+                    changed.title + " / " + changed.note),
+                check("the strength meter tracks the four rules",
+                    strength.label === "Strong" && strength.met === 4 && strength.segments === 4,
+                    strength.label + " / " + strength.met + " rules / "
+                        + strength.segments + " segments"),
+                check("the masked OTP flow starts a cooldown and a 5-minute expiry",
+                    otpStep.email === "v•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
+                        && /^Expires in \d{2}:\d{2}$/.test(otpStep.expiry)
+                        && otpStep.resendDisabled && /Resend in \d+s/.test(otpStep.resend),
+                    otpStep.email + " / " + otpStep.expiry + " / " + otpStep.resend),
+                check("a wrong OTP costs an attempt",
+                    /not right/.test(otpWrong), otpWrong),
+                check("the verified OTP opens the reset step",
+                    verified === "Email verified", verified),
+                check("the reset stores a new hash and reports success",
+                    /Password reset/.test(resetDone) && /PBKDF2/.test(resetDone), resetDone),
                 check("Back closes the page and keeps the edited identity",
                     !backed.visible && reopened.name === "Vincent",
                     backed.visible + " / " + reopened.name),
@@ -2462,7 +2664,10 @@ const TESTS = [
                         + narrow.collectionColumns + " cols"),
                 check("the profile never overflows horizontally",
                     open.overflow === 0 && mid.overflow === 0 && narrow.overflow === 0,
-                    open.overflow + " / " + mid.overflow + " / " + narrow.overflow)
+                    open.overflow + " / " + mid.overflow + " / " + narrow.overflow),
+                check("the password dialog fits a 380px viewport",
+                    narrowModal.fits,
+                    narrowModal.width + "px in " + narrowModal.viewport + "px")
             ];
         }
     },

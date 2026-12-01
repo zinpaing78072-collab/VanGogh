@@ -75,14 +75,31 @@ export interface Sessions {
 export type AnySession = Sessions[DomainKey];
 
 /**
- * The profile page is presentation-level for now: the identity is page-local
+ * The profile page is presentation-level for now: the identity is session
  * state, and the numbers/collections are fixtures. Keeping it in the store
- * lets Escape and the header button drive one editor state.
+ * lets Escape and the header button drive the two dialogs.
+ *
+ * `createdAt` is the registration timestamp (`created_at` from the backend
+ * later). It is never replaced with the current date.
  */
 export interface ProfileState {
   name: string;
-  memberSince: string;
+  username: string;
+  email: string;
+  /** Data URI of the chosen avatar, or null for the placeholder icon. */
+  photo: string | null;
+  createdAt: string;
+  status: string;
   editing: boolean;
+  passwordOpen: boolean;
+}
+
+/** The fields the Edit Profile dialog writes back. */
+export interface ProfileFields {
+  name: string;
+  username: string;
+  email: string;
+  photo: string | null;
 }
 
 /** The queue's two filter axes; "all" is the unfiltered end of each. */

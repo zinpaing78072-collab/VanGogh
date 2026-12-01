@@ -36,7 +36,16 @@
     --border-strong: rgba(127, 166, 201, 0.4);
     --focus: #7FA6C9;
     --danger: #ef8f8f;
+    --success: #7FD6A4;
     --placeholder-from: #1E3F73;
+
+    /* Dialogs: a firmer glass than the page cards, plus the two scrims. The
+     * profile sheet is the only consumer today; a theme overrides these to keep
+     * its own tint. */
+    --modal-surface: rgba(16, 27, 45, 0.88);
+    --modal-surface-strong: rgba(12, 21, 36, 0.95);
+    --scrim: rgba(6, 11, 20, 0.55);
+    --scrim-stacked: rgba(6, 11, 20, 0.66);
 
     /* Firm glass: the song-detail tiles and the Settings card sit denser than
      * the grid cards so text over the backdrop stays readable. */
