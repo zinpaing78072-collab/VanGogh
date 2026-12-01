@@ -12,5 +12,6 @@ if printf '%s\n' "$changed" | grep -qE '^(frontend/(src|public|index\.html|vite\
     echo "pre-commit: frontend dependencies are missing; run 'npm install' in frontend/." >&2
     exit 1
   fi
+  (cd frontend && npm run --silent check:themes)
   (cd frontend && npm run --silent check:dist)
 fi

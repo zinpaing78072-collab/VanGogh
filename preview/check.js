@@ -30,6 +30,15 @@ const VERBOSE = process.argv.includes("--verbose");
 const PAGE_ARG = process.argv.find((arg) => arg.startsWith("--page="));
 const PAGE_DIR_ARG = PAGE_ARG ? PAGE_ARG.slice("--page=".length) : undefined;
 
+// One hover contract test per skin, discovered from the sheets themselves. A
+// fourth skin gets the runtime check without anyone remembering to add a test;
+// a sheet missing from the page's registry fails the "paints the skin" check.
+const THEME_IDS = fs.readdirSync(path.join(__dirname, "..", "frontend", "public"))
+    .map((name) => /^theme-([a-z0-9]+)\.css$/.exec(name))
+    .filter(Boolean)
+    .map((match) => match[1])
+    .sort();
+
 // --------------------------------------------------------------- the browser
 
 function sleep(ms) {
@@ -549,6 +558,30 @@ function hoverMotionChecks(skin, running, declared) {
         check(skin + ": the hover animates exactly Starry Night's set",
             set.join(", ") === STANDARD_HOVER.join(", "), set.join(", "))
     ];
+}
+
+function hoverTest(id) {
+    return {
+        name: "hover: the " + id + " skin's card motion is composited",
+        // Ask for the skin explicitly: a stored pick from an earlier test must
+        // not make this one quietly measure a different sheet.
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            const skin = JSON.parse(await page.evaluate(`JSON.stringify({
+                theme: document.documentElement.dataset.theme,
+                href: document.getElementById("themeSkin").getAttribute("href")
+            })`));
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return [
+                check(id + ": the page paints the skin under test",
+                    skin.theme === id && skin.href === "theme-" + id + ".css",
+                    skin.theme + " / " + skin.href)
+            ].concat(hoverMotionChecks(id, running, declared));
+        }
+    };
 }
 
 async function measureGrid(page, width) {
@@ -2710,39 +2743,7 @@ const TESTS = [
             ];
         }
     },
-    {
-        name: "hover: Starry Night's card motion is composited",
-        path: "/movie-page/index.html",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("starry", running, declared);
-        }
-    },
-    {
-        name: "hover: Liquid Neon's card motion is composited",
-        path: "/movie-page/index.html?theme=liquidneon",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("liquidneon", running, declared);
-        }
-    },
-    {
-        name: "hover: Dark Platinum's card motion is composited",
-        path: "/movie-page/index.html?theme=darkplatinum",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("darkplatinum", running, declared);
-        }
-    },
+    ...THEME_IDS.map(hoverTest),
     {
         name: "responsive: one grid ladder serves every width",
         path: "/movie-page/index.html",
