@@ -14,10 +14,12 @@ import vangogh.library.LibraryService;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -193,6 +195,43 @@ class LibraryControllerTest {
                 .map(e -> (Map<?, ?>) e.payload())
                 .allMatch(payload -> String.valueOf(payload.get("dataUri"))
                         .startsWith("data:image/jpeg")));
+    }
+
+    @Test
+    void aSecondOpenServesTheCachedPosterWithoutFetchingAgain() {
+        LibraryService library = library();
+        byte[] bytes = {1, 2, 3, 4};
+        String uri = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
+        AtomicInteger calls = new AtomicInteger();
+        LibraryArtFetcher counting = (form, artUrl) -> {
+            calls.incrementAndGet();
+            return Option.of(uri);
+        };
+
+        var first = new LibraryController(library, counting, pool());
+        var firstEmitter = new TestEventEmitter();
+        first.setEventEmitter(firstEmitter);
+        first.saveLibraryItem(item("1", "Inception"));
+
+        assertEquals(1, first.refreshLibraryArt());
+        drain(first);
+
+        assertEquals(1, calls.get());
+        assertEquals(uri, ((Map<?, ?>) firstEmitter.emitted.get(0).payload()).get("dataUri"));
+
+        // Same database, a fetcher that must never run: the BLOB is the cache.
+        LibraryArtFetcher never = (form, artUrl) -> {
+            fail("a cached poster must not be fetched again");
+            return Option.none();
+        };
+        var second = new LibraryController(library, never, pool());
+        var secondEmitter = new TestEventEmitter();
+        second.setEventEmitter(secondEmitter);
+
+        assertEquals(1, second.refreshLibraryArt());
+        drain(second);
+
+        assertEquals(uri, ((Map<?, ?>) secondEmitter.emitted.get(0).payload()).get("dataUri"));
     }
 
     @Test

@@ -48,8 +48,12 @@ Notes:
 - An existing row keeps its `saved_at` (`saveOrGet` is `ON CONFLICT DO NOTHING`),
   so a status or favorite toggle never reorders the queue.
 - Poster bytes (`item.poster`) and detail JSON (`item.extra`) have their own
-  writers; the queue only needs the metadata card, and the artwork stream does not
-  write BLOBs yet.
+  writers; the queue only needs the metadata card. The artwork stream is now
+  read-through: a cached poster is served straight from SQLite, a miss fetches
+  and caches the bytes, and Remove clears the poster again. Cached posters are
+  capped at 512 KB; the page contract stays the same data URI. Because the cache
+  is keyed by `item.source`, a changed artwork URL keeps serving the old image
+  until the poster is cleared.
 
 ## Sample data
 
