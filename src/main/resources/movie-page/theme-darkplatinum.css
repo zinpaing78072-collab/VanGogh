@@ -460,8 +460,7 @@
 .game-action:hover,
 .song-action:hover,
 .settings-btn:hover,
-.profile-btn:hover,
-.player-btn:hover {
+.profile-btn:hover {
     box-shadow: 0 0 16px var(--platinum-glow-soft);
 }
 
