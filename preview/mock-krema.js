@@ -42,11 +42,12 @@
  * point: those states are otherwise impossible to inspect on demand.
  *
  * Scenarios, via ?scenario=:
- *   (none)      trending results, ~3 polls of skeleton, artwork streams in
- *   slow        40 pending polls (~4s of skeletons)
- *   empty       a done reply with zero items (the empty state)
- *   error       an error reply (the red error state)
- *   noposters   done, artwork never arrives (every card shows its placeholder)
+ *   (none)          trending results, ~3 polls of skeleton, artwork streams in
+ *   slow            40 pending polls (~4s of skeletons)
+ *   empty           a done reply with zero items (the empty state)
+ *   error           an error reply (the red error state)
+ *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
+ *   noposters       done, artwork never arrives (every card shows its placeholder)
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -108,7 +109,7 @@
     };
 
     var handlers = {};
-    var active = { gen: 0, form: "movie", kind: "trending", query: "" };
+    var active = { gen: 0, form: "movie", kind: "trending", query: "", refresh: false };
     var polls = {};       // generation → data-poll ticks
     var delivered = {};   // generation → items a done reply handed over
     var artQueue = {};    // generation → remaining { id, dataUri }
@@ -308,7 +309,8 @@
             gen: active.gen + 1,
             form: form,
             kind: (args && args.kind) || "trending",
-            query: (args && args.query) || ""
+            query: (args && args.query) || "",
+            refresh: !!(args && args.refresh)
         };
         polls[active.gen] = 0;
         emitted[active.gen] = 0;
@@ -316,7 +318,7 @@
         status[active.gen] = "pending";
         artDone[active.gen] = false;
         console.log("[preview] " + form + " request gen=" + active.gen +
-            " kind=" + active.kind + " scenario=" + scenario);
+            " kind=" + active.kind + " refresh=" + active.refresh + " scenario=" + scenario);
         return active.gen;
     }
 
@@ -332,9 +334,12 @@
             return { status: "pending" };
         }
 
-        if (scenario === "error") {
+        if (scenario === "error" || (scenario === "errorafterfirst" && active.gen > 1)) {
             status[generation] = "error";
-            return { status: "error", error: "Simulated fetch failure (scenario=error)." };
+            return {
+                status: "error",
+                error: "Simulated fetch failure (scenario=" + scenario + ")."
+            };
         }
 
         var items = scenario === "empty" ? [] : itemsFor(form, active.kind, active.query)
@@ -1525,6 +1530,7 @@
                 form: active.form,
                 kind: active.kind,
                 query: active.query,
+                refresh: active.refresh,
                 generation: g,
                 status: status[g] || "idle",
                 dataPolls: polls[g] || 0,
