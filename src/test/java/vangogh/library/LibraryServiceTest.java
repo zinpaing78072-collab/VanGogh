@@ -3,6 +3,7 @@ package vangogh.library;
 import io.vavr.control.Either;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vangogh.storage.model.Poster;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -172,6 +173,51 @@ class LibraryServiceTest {
 
         assertTrue(library.remove(" ").isLeft());
         assertTrue(library.remove(null).isLeft());
+    }
+
+    // ---------------------------------------------------------------- posters
+
+    @Test
+    void aFetchedPosterIsCachedAndServedBack() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+        byte[] bytes = {1, 2, 3, 4};
+
+        assertTrue(ok(library.cachePoster("movie", "27205", bytes, "image/jpeg")));
+
+        Poster poster = ok(library.poster("movie", "27205")).get();
+        assertArrayEquals(bytes, poster.bytes());
+        assertEquals("image/jpeg", poster.mime());
+    }
+
+    @Test
+    void aPosterForAnUnknownItemIsNotCached() {
+        LibraryService library = library();
+
+        assertFalse(ok(library.cachePoster("movie", "nope", new byte[]{1}, "image/jpeg")));
+        assertTrue(ok(library.poster("movie", "nope")).isEmpty());
+    }
+
+    @Test
+    void anEmptyOrOversizePosterIsNotCached() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+
+        assertFalse(ok(library.cachePoster("movie", "27205", new byte[0], "image/jpeg")));
+        assertFalse(ok(library.cachePoster("movie", "27205",
+                new byte[512 * 1024 + 1], "image/jpeg")));
+        assertTrue(ok(library.poster("movie", "27205")).isEmpty());
+    }
+
+    @Test
+    void removingAnItemClearsItsCachedPoster() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+        ok(library.cachePoster("movie", "27205", new byte[]{1, 2}, "image/jpeg"));
+
+        ok(library.remove("movie:27205"));
+
+        assertTrue(ok(library.poster("movie", "27205")).isEmpty());
     }
 
     @Test

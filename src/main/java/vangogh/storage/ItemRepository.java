@@ -3,8 +3,9 @@ package vangogh.storage;
 import io.vavr.collection.List;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
+import org.jooq.Field;
+import org.jooq.Record;
 import org.jooq.impl.DSL;
-import vangogh.db.tables.records.ItemRecord;
 import vangogh.error.FetchError;
 import vangogh.storage.model.NewItem;
 import vangogh.storage.model.Poster;
@@ -19,6 +20,16 @@ import static vangogh.db.Tables.ITEM;
  * never erase cached artwork or detail JSON.
  */
 public final class ItemRepository {
+
+    /**
+     * The card columns. {@code poster} and {@code extra} have their own readers:
+     * selecting them here would pull megabytes through the queue and through the
+     * artwork cache's source lookup.
+     */
+    private static final Field<?>[] CARD_FIELDS = {
+            ITEM.ID, ITEM.SOURCE, ITEM.FORM, ITEM.TITLE, ITEM.METADATA,
+            ITEM.POSTER_MIME, ITEM.FETCHED_AT
+    };
 
     private final Database database;
 
@@ -63,7 +74,8 @@ public final class ItemRepository {
 
     public Either<FetchError, Option<StoredItem>> byId(long id) {
         return Database.attempt("item.byId", () -> database.read(context ->
-                Option.of(context.selectFrom(ITEM)
+                Option.of(context.select(CARD_FIELDS)
+                                .from(ITEM)
                                 .where(ITEM.ID.eq((int) id))
                                 .fetchOne())
                         .map(ItemRepository::toItem)));
@@ -71,7 +83,8 @@ public final class ItemRepository {
 
     public Either<FetchError, Option<StoredItem>> bySource(String source) {
         return Database.attempt("item.bySource", () -> database.read(context ->
-                Option.of(context.selectFrom(ITEM)
+                Option.of(context.select(CARD_FIELDS)
+                                .from(ITEM)
                                 .where(ITEM.SOURCE.eq(source))
                                 .fetchOne())
                         .map(ItemRepository::toItem)));
@@ -79,7 +92,8 @@ public final class ItemRepository {
 
     public Either<FetchError, List<StoredItem>> byForm(ContentForm form, int limit) {
         return Database.attempt("item.byForm", () -> database.read(context ->
-                List.ofAll(context.selectFrom(ITEM)
+                List.ofAll(context.select(CARD_FIELDS)
+                                .from(ITEM)
                                 .where(ITEM.FORM.eq(form.wire()))
                                 .orderBy(ITEM.TITLE.asc())
                                 .limit(Math.max(0, limit))
@@ -92,6 +106,16 @@ public final class ItemRepository {
                 context.update(ITEM)
                         .set(ITEM.POSTER, bytes)
                         .set(ITEM.POSTER_MIME, mime)
+                        .where(ITEM.ID.eq((int) itemId))
+                        .execute() > 0));
+    }
+
+    /** Drops cached artwork without touching the content row itself. */
+    public Either<FetchError, Boolean> clearPoster(long itemId) {
+        return Database.attempt("item.clearPoster", () -> database.write(context ->
+                context.update(ITEM)
+                        .setNull(ITEM.POSTER)
+                        .setNull(ITEM.POSTER_MIME)
                         .where(ITEM.ID.eq((int) itemId))
                         .execute() > 0));
     }
@@ -124,7 +148,7 @@ public final class ItemRepository {
                                 .fetchOne(ITEM.EXTRA))));
     }
 
-    private static StoredItem toItem(ItemRecord row) {
+    private static StoredItem toItem(Record row) {
         return new StoredItem(
                 row.get(ITEM.ID),
                 row.get(ITEM.SOURCE),

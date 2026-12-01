@@ -15,6 +15,7 @@ import vangogh.storage.SavedRepository;
 import vangogh.storage.UserRepository;
 import vangogh.storage.model.Collection;
 import vangogh.storage.model.NewItem;
+import vangogh.storage.model.Poster;
 import vangogh.storage.model.QueueFilter;
 import vangogh.storage.model.SavedEntry;
 
@@ -43,6 +44,12 @@ public final class LibraryService implements AutoCloseable {
 
     private static final String SEED_RESOURCE = "/library/seed.json";
     private static final String COLLECTION_SEED_RESOURCE = "/library/collections.json";
+
+    /**
+     * A card poster is ~35 KB at w342; anything past half a megabyte is a
+     * full-size image that belongs to a detail view, not this cache.
+     */
+    private static final int MAX_POSTER_BYTES = 512 * 1024;
 
     private static final Gson GSON = new Gson();
 
@@ -158,7 +165,11 @@ public final class LibraryService implements AutoCloseable {
                                 "That item is not in My Lists."))));
     }
 
-    /** Drops the queue row; the shared content row stays for other writers. */
+    /**
+     * Drops the queue row and its cached artwork; the shared content row stays
+     * for other writers (search history, another user). Clearing the poster is
+     * best-effort: a cache miss is never a reason to fail a removal.
+     */
     public Either<FetchError, Boolean> remove(String key) {
         if (key == null || key.isBlank()) {
             return Either.left(new FetchError.BadInput("key", "Cannot remove an item without a key."));
@@ -166,7 +177,37 @@ public final class LibraryService implements AutoCloseable {
         return saved.queue(userId, QueueFilter.all())
                 .flatMap(entries -> entries
                         .find(entry -> key.equals(keyOf(entry)))
-                        .map(entry -> saved.remove(entry.savedId()))
+                        .map(entry -> saved.remove(entry.savedId())
+                                .peek(removed -> {
+                                    if (removed) {
+                                        items.clearPoster(entry.item().id());
+                                    }
+                                }))
+                        .getOrElse(Either.right(false)));
+    }
+
+    // ---------------------------------------------------------------- posters
+
+    /** The cached poster for one saved item, if the artwork stream stored one. */
+    public Either<FetchError, Option<Poster>> poster(String form, String sourceId) {
+        return items.bySource(source(form, sourceId))
+                .flatMap(stored -> stored
+                        .map(item -> items.poster(item.id()))
+                        .getOrElse(Either.right(Option.none())));
+    }
+
+    /**
+     * Caches one fetched poster for a saved item. Empty or oversize artwork is
+     * left uncached: the page still receives it for this session.
+     */
+    public Either<FetchError, Boolean> cachePoster(String form, String sourceId,
+                                                   byte[] bytes, String mime) {
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_POSTER_BYTES) {
+            return Either.right(false);
+        }
+        return items.bySource(source(form, sourceId))
+                .flatMap(stored -> stored
+                        .map(item -> items.writePoster(item.id(), bytes, mime))
                         .getOrElse(Either.right(false)));
     }
 
@@ -221,6 +262,11 @@ public final class LibraryService implements AutoCloseable {
     /** The page's key is the provider's own id; storage prefixes it with the provider. */
     private static String source(LibraryItem item) {
         return provider(item.form()) + ":" + item.id();
+    }
+
+    /** The same storage key from the two fields the artwork stream carries. */
+    private static String source(String form, String sourceId) {
+        return provider(form) + ":" + (sourceId == null ? "" : sourceId.trim());
     }
 
     private static String sourceId(String source) {

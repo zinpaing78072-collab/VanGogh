@@ -10,6 +10,8 @@ import vangogh.library.LibraryArtFetcher;
 import vangogh.library.LibraryItem;
 import vangogh.library.LibraryReply;
 import vangogh.library.LibraryService;
+import vangogh.library.PosterCodec;
+import vangogh.storage.model.Poster;
 
 import java.time.Instant;
 import java.util.List;
@@ -177,18 +179,39 @@ public class LibraryController {
     // -------------------------------------------------------------- artwork
     /**
      * A generation guards the stream: an older prefetch (started by a previous
-     * refresh) must not land in the new one. The services' image caches make a
-     * re-fetch of the same URLs cheap.
+     * refresh) must not land in the new one.
+     *
+     * <p>The database is the first stop: a poster cached by an earlier open is
+     * served without touching the network. On a miss the fetched image is
+     * written before its event is queued, so a completed drain also means the
+     * cache write landed.
      */
     private void fetchArt(LibraryItem item, int generation) {
+        Option<Poster> cached = library.poster(item.form(), item.id())
+                .getOrElse(Option.none());
+        if (cached.isDefined()) {
+            offer(item, PosterCodec.dataUri(cached.get()), generation);
+            return;
+        }
+
         Option<String> uri = artFetcher.fetch(item.form(), item.artUrl());
         if (artGeneration.get() != generation) {
             return;
         }
-        if (uri.isDefined()) {
-            artQueue.offer(new PendingArt(item.key(), uri.get()));
-        } else {
+        if (uri.isEmpty()) {
             artSkipped.incrementAndGet();
+            return;
         }
+
+        PosterCodec.decode(uri.get()).peek(poster ->
+                library.cachePoster(item.form(), item.id(), poster.bytes(), poster.mime()));
+        offer(item, uri.get(), generation);
+    }
+
+    private void offer(LibraryItem item, String dataUri, int generation) {
+        if (artGeneration.get() != generation) {
+            return;
+        }
+        artQueue.offer(new PendingArt(item.key(), dataUri));
     }
 }
