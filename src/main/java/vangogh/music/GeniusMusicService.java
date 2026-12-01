@@ -1,7 +1,10 @@
 package vangogh.music;
 
 import vangogh.error.FetchError;
+import vangogh.llm.Normalize;
 import vangogh.net.ApiResponse;
+import vangogh.net.ChartSource;
+import vangogh.net.DeezerChartClient;
 import vangogh.net.GeniusClient;
 
 import com.google.gson.JsonArray;
@@ -15,16 +18,39 @@ import io.vavr.control.Option;
 import io.vavr.control.Try;
 
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 public class GeniusMusicService {
 
+    /** One chart row before it has a Genius id: what the chart source can tell us. */
+    record ChartTrack(String title, String artist) {}
+
+    /** Only this many leading song hits are inspected for a chart match. */
+    private static final int CHART_HIT_WINDOW = 8;
+
+    /** Resolution is one Genius search per chart row, run in parallel. */
+    private static final long RESOLVE_TIMEOUT_SECONDS = 20;
+
     private final GeniusClient client;
+    private final ChartSource chartSource;
 
     private final Map<String, String> posterCache = new ConcurrentHashMap<>();
 
     public GeniusMusicService(GeniusClient client) {
+        this(client, new DeezerChartClient());
+    }
+
+    /** Package-private seam: tests inject a stubbed chart source. */
+    GeniusMusicService(GeniusClient client, ChartSource chartSource) {
         this.client = client;
+        this.chartSource = chartSource;
     }
 
     public GeniusMusicService() {
@@ -35,12 +61,188 @@ public class GeniusMusicService {
         this(new GeniusClient(accessToken));
     }
 
+    /**
+     * Trending rows come from the chart source, then each row is resolved to a
+     * real Genius song so the card opens the normal song detail page.
+     *
+     * <p>genius.com's own chart route is behind a Cloudflare challenge that a
+     * non-browser client cannot pass, so it is only a fallback for networks
+     * where the challenge does not fire. A chart row that no Genius hit matches
+     * is dropped, never guessed.
+     */
     public Either<FetchError, java.util.List<Song>> fetchTrending() {
+        Either<FetchError, java.util.List<Song>> chart = trendingFromChart();
+        if (chart.isRight() && !chart.get().isEmpty()) {
+            return chart;
+        }
+        Either<FetchError, java.util.List<Song>> genius = trendingFromGeniusChart();
+        if (genius.isRight() && !genius.get().isEmpty()) {
+            return genius;
+        }
+        return chart.isLeft() ? chart : genius;
+    }
+
+    /** Chart rows + one Genius search each, in parallel. */
+    private Either<FetchError, java.util.List<Song>> trendingFromChart() {
+        return chartSource.chartTracks()
+                .toEither()
+                .mapLeft(e -> (FetchError) new FetchError.Transport("Music chart", e))
+                .flatMap(res -> res.isSuccess()
+                        ? Either.right(res.body)
+                        : Either.left(new FetchError.HttpStatus(
+                                "Music chart", res.statusCode, truncate(res.body, 300))))
+                .flatMap(this::parseChartTracks)
+                .flatMap(this::resolveChartTracks);
+    }
+
+    /** The old Genius chart route, kept only as a fallback — see fetchTrending. */
+    private Either<FetchError, java.util.List<Song>> trendingFromGeniusChart() {
         return client.chartSongs()
                 .toEither()
                 .mapLeft(e -> (FetchError) new FetchError.Transport("Genius trending", e))
                 .flatMap(res -> requireSuccess("Genius trending", res))
                 .flatMap(this::parseChart);
+    }
+
+    /** Deezer chart payload: {@code data[].title} + {@code data[].artist.name}. */
+    private Either<FetchError, java.util.List<ChartTrack>> parseChartTracks(String body) {
+        return Try.of(() -> {
+            JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+            JsonElement data = root.get("data");
+            if (data == null || !data.isJsonArray()) {
+                return java.util.List.<ChartTrack>of();
+            }
+            java.util.List<ChartTrack> tracks = new java.util.ArrayList<>();
+            for (JsonElement element : data.getAsJsonArray()) {
+                if (!element.isJsonObject()) {
+                    continue;
+                }
+                JsonObject row = element.getAsJsonObject();
+                String title = optString(row, "title").trim();
+                String artist = optString(object(row, "artist"), "name").trim();
+                if (!title.isEmpty() && !artist.isEmpty()) {
+                    tracks.add(new ChartTrack(title, artist));
+                }
+            }
+            return tracks;
+        }).toEither().mapLeft(e -> (FetchError) new FetchError.Payload(
+                "Music chart", "chart payload", e));
+    }
+
+    /**
+     * Resolves every chart row concurrently: one Genius search takes about a
+     * second, so a sequential pass would stall trending for too long. A row
+     * that fails or does not match is skipped rather than reported.
+     */
+    private Either<FetchError, java.util.List<Song>> resolveChartTracks(
+            java.util.List<ChartTrack> tracks) {
+        if (tracks.isEmpty()) {
+            return Either.right(java.util.List.of());
+        }
+        java.util.List<Callable<Option<Song>>> tasks = tracks.stream()
+                .<Callable<Option<Song>>>map(track ->
+                        () -> resolveChartTrack(track).getOrElse(Option.none()))
+                .toList();
+
+        ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+        try {
+            java.util.List<Future<Option<Song>>> futures =
+                    pool.invokeAll(tasks, RESOLVE_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            java.util.List<Song> songs = new java.util.ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Future<Option<Song>> future : futures) {
+                Option<Song> song;
+                try {
+                    song = future.get();
+                } catch (CancellationException | ExecutionException e) {
+                    continue;
+                }
+                if (song.isDefined() && seen.add(song.get().id())) {
+                    songs.add(song.get());
+                }
+            }
+            return Either.right(songs);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Either.left(new FetchError.Transport("Music chart", e));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Either<FetchError, Option<Song>> resolveChartTrack(ChartTrack track) {
+        return client.search(track.title() + " " + track.artist())
+                .toEither()
+                .mapLeft(e -> (FetchError) new FetchError.Transport("Genius search", e))
+                .flatMap(res -> res.isSuccess()
+                        ? Either.right(res.body)
+                        : Either.left(new FetchError.HttpStatus(
+                                "Genius search", res.statusCode, truncate(res.body, 300))))
+                .flatMap(body -> parseChartHits(body, track));
+    }
+
+    private Either<FetchError, Option<Song>> parseChartHits(String body, ChartTrack track) {
+        return Try.of(() -> {
+            JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+            JsonObject response = object(root, "response");
+            JsonArray hits = response.has("hits") && response.get("hits").isJsonArray()
+                    ? response.getAsJsonArray("hits")
+                    : new JsonArray();
+            return chooseChartSong(hits, track);
+        }).toEither().mapLeft(e -> (FetchError) new FetchError.Payload(
+                "Genius", "search results", e));
+    }
+
+    /**
+     * Picks the Genius hit for a chart row. Matching is as strict as the AI
+     * resolver's: same title (presentation-only suffixes stripped, via
+     * {@link SongResolver#matchKey}) and the chart artist among the hit's
+     * artists. An exact title match wins over a bracket-stripped one, so a
+     * chart entry "Stargazing" prefers "Stargazing" over "Stargazing (Acoustic)".
+     */
+    private static Option<Song> chooseChartSong(JsonArray hits, ChartTrack track) {
+        String wanted = SongResolver.matchKey(track.title());
+        if (wanted.isEmpty()) {
+            return Option.none();
+        }
+        String artist = Normalize.key(track.artist());
+        Option<Song> loose = Option.none();
+        int considered = 0;
+        for (JsonElement element : hits) {
+            if (considered >= CHART_HIT_WINDOW) {
+                break;
+            }
+            if (!element.isJsonObject()) {
+                continue;
+            }
+            JsonObject hit = element.getAsJsonObject();
+            // Genius search mixes songs, albums and artists in one hit list.
+            if (hit.has("type") && !"song".equals(optString(hit, "type"))) {
+                continue;
+            }
+            JsonObject result = hit.has("result") && hit.get("result").isJsonObject()
+                    ? hit.getAsJsonObject("result")
+                    : hit;
+            String title = optString(result, "title");
+            if (title.isEmpty()) {
+                continue;
+            }
+            considered++;
+            if (!SongResolver.matchKey(title).equals(wanted)) {
+                continue;
+            }
+            if (!artist.isEmpty() && !Normalize.key(artistName(result)).contains(artist)) {
+                continue;
+            }
+            Song song = toSong(result);
+            if (Normalize.key(title).equals(Normalize.key(track.title()))) {
+                return Option.some(song);
+            }
+            if (loose.isEmpty()) {
+                loose = Option.some(song);
+            }
+        }
+        return loose;
     }
 
     /**

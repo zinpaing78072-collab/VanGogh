@@ -27,9 +27,12 @@ public class GeniusClient {
     private static final String BASE = "https://api.genius.com";
 
     /**
-     * The chart route the Genius website itself calls. The public API's
-     * {@code /charts/songs} answers 403 "Action forbidden for current scope" for
-     * ordinary client tokens, so trending reads this route first.
+     * The chart route the Genius website itself calls. genius.com now answers a
+     * Cloudflare challenge ({@code cf-mitigated: challenge}, 403 HTML) to every
+     * non-browser client, so trending is sourced elsewhere and this route is
+     * only a fallback for networks where the challenge does not fire. The
+     * public API's {@code /charts/songs} answers 403 "Action forbidden for
+     * current scope" for ordinary client tokens either way.
      */
     private static final String WEB_CHART = "https://genius.com/api/songs/chart";
 
@@ -82,7 +85,8 @@ public class GeniusClient {
     /**
      * The public website chart route, not the API's {@code /charts/songs}: the
      * latter rejects ordinary client tokens with 403 "Action forbidden for
-     * current scope", which left the trending grid empty.
+     * current scope". Kept as the fallback path for trending; the primary chart
+     * source is {@code vangogh.net.DeezerChartClient}.
      */
     static String chartUrl() {
         return WEB_CHART + "?page=1&per_page=20&time_period=" + CHART_PERIOD;

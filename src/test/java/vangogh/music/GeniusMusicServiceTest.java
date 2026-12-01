@@ -2,6 +2,7 @@ package vangogh.music;
 
 import vangogh.error.FetchError;
 import vangogh.net.ApiResponse;
+import vangogh.net.ChartSource;
 import vangogh.net.GeniusClient;
 import org.junit.jupiter.api.Test;
 import io.vavr.control.Either;
@@ -117,6 +118,35 @@ class GeniusMusicServiceTest {
         ],"next_page":2}}
         """;
 
+    /** Chart rows as the chart source reports them: title + artist, no Genius id. */
+    private static final String CHART_ROWS_JSON = """
+        {"data":[
+          {"id":1,"title":"Dracula (with JENNIE)","artist":{"name":"Tame Impala"}},
+          {"id":2,"title":"Missing Song","artist":{"name":"Nobody At All"}}
+        ]}
+        """;
+
+    /** Genius search answer that resolves the first chart row. */
+    private static final String DRACULA_HITS = """
+        {"response":{"hits":[
+          {"type":"song","result":{
+            "id":12438537,
+            "title":"Dracula",
+            "primary_artist":{"name":"Tame Impala"},
+            "song_art_image_thumbnail_url":"https://images.genius.com/dracula.300x300x1.jpg",
+            "release_date_for_display":"2025"
+          }}
+        ]}}
+        """;
+
+    private static ChartSource chartRows(String body) {
+        return () -> Try.success(new ApiResponse(200, body, null));
+    }
+
+    private static ChartSource brokenChart() {
+        return () -> Try.failure(new java.io.IOException("chart offline"));
+    }
+
     /** Stub client returning a canned /songs/:id payload. */
     static class StubClient extends GeniusClient {
         ApiResponse songResponse = new ApiResponse(200, SONG_JSON, null);
@@ -133,8 +163,11 @@ class GeniusMusicServiceTest {
 
     static class StubChartClient extends GeniusClient {
         ApiResponse chartResponse = new ApiResponse(200, CHART_JSON, null);
-        ApiResponse searchResponse = new ApiResponse(200, "{}", null);
-        int searchCalls;
+        java.util.Map<String, ApiResponse> searchResponses = new java.util.HashMap<>();
+        int chartCalls;
+        // Chart rows resolve concurrently, so the count must be atomic.
+        java.util.concurrent.atomic.AtomicInteger searchCalls =
+                new java.util.concurrent.atomic.AtomicInteger();
 
         StubChartClient() {
             super("stub-token");
@@ -142,22 +175,49 @@ class GeniusMusicServiceTest {
 
         @Override
         public Try<ApiResponse> chartSongs() {
+            chartCalls++;
             return Try.success(chartResponse);
         }
 
         @Override
         public Try<ApiResponse> search(String query) {
-            searchCalls++;
-            return Try.success(searchResponse);
+            searchCalls.incrementAndGet();
+            return Try.success(searchResponses.getOrDefault(
+                    query, new ApiResponse(200, "{}", null)));
         }
     }
 
     @Test
-    void trendingMapsTheCurrentGeniusChartPayload() {
+    void trendingResolvesChartRowsToGeniusSongs() {
+        StubChartClient client = new StubChartClient();
+        client.searchResponses.put("Dracula (with JENNIE) Tame Impala",
+                new ApiResponse(200, DRACULA_HITS, null));
+
+        Either<FetchError, java.util.List<Song>> result =
+                new GeniusMusicService(client, chartRows(CHART_ROWS_JSON)).fetchTrending();
+
+        assertTrue(result.isRight(), () -> "expected a right, got " + result);
+        assertEquals(1, result.get().size());   // the unmatched row is dropped
+        Song song = result.get().get(0);
+        assertEquals("12438537", song.id());
+        assertEquals("Dracula", song.title());
+        assertEquals("Tame Impala", song.artist());
+        assertEquals(2025, song.year());
+        assertEquals("https://images.genius.com/dracula.300x300x1.jpg", song.posterUrl());
+        assertEquals(2, client.searchCalls.get());
+        assertEquals(0, client.chartCalls);     // no fallback needed
+    }
+
+    /**
+     * The Genius website chart is behind Cloudflare now, so the chart source is
+     * the primary path; the old route only runs when that source fails.
+     */
+    @Test
+    void trendingFallsBackToTheGeniusChartWhenTheChartSourceFails() {
         StubChartClient client = new StubChartClient();
 
         Either<FetchError, java.util.List<Song>> result =
-                new GeniusMusicService(client).fetchTrending();
+                new GeniusMusicService(client, brokenChart()).fetchTrending();
 
         assertTrue(result.isRight(), () -> "expected a right, got " + result);
         Song song = result.get().get(0);
@@ -166,20 +226,22 @@ class GeniusMusicServiceTest {
         assertEquals("SHEAN", song.artist());
         assertEquals(2026, song.year());
         assertEquals("https://images.genius.com/song.300x300x1.png", song.posterUrl());
-        assertEquals(0, client.searchCalls);
+        assertEquals(1, client.chartCalls);
+        assertEquals(0, client.searchCalls.get());
     }
 
     @Test
-    void chartFailureIsReportedInsteadOfReturningUnrelatedSearchResults() {
+    void aFailedChartSourceIsReportedWhenTheGeniusFallbackAlsoFails() {
         StubChartClient client = new StubChartClient();
         client.chartResponse = new ApiResponse(503, "chart unavailable", null);
 
         Either<FetchError, java.util.List<Song>> result =
-                new GeniusMusicService(client).fetchTrending();
+                new GeniusMusicService(client, brokenChart()).fetchTrending();
 
         assertTrue(result.isLeft());
-        assertTrue(result.getLeft() instanceof FetchError.HttpStatus);
-        assertEquals(0, client.searchCalls);
+        assertTrue(result.getLeft() instanceof FetchError.Transport);
+        assertEquals(1, client.chartCalls);
+        assertEquals(0, client.searchCalls.get());
     }
 
     @Test
