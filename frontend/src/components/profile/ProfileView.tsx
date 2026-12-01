@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   cancelProfileEdit,
-  closeProfile,
   openProfilePassword,
-  startProfileEdit,
 } from "../../app/actions";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
@@ -80,31 +78,6 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
         aria-labelledby="profileName"
       >
         <div className="profile-inner">
-          <div className="profile-topbar">
-            <button
-              type="button"
-              className="profile-back"
-              id="profileBack"
-              onClick={closeProfile}
-            >
-              <Icon name="back" />
-              Back
-            </button>
-
-            <button
-              type="button"
-              className="profile-edit"
-              id="editProfile"
-              aria-haspopup="dialog"
-              aria-controls="editProfileDialog"
-              aria-expanded={profile.editing}
-              onClick={profile.editing ? cancelProfileEdit : startProfileEdit}
-            >
-              <Icon name="pencil" />
-              Edit Profile
-            </button>
-          </div>
-
           <header className="profile-hero">
             <div
               className={cn("profile-avatar", profile.photo && "has-photo")}

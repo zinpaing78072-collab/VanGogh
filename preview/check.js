@@ -2347,7 +2347,15 @@ const TESTS = [
                     editDialog: document.getElementById("editProfileDialog") !== null,
                     passwordDialog: document.getElementById("passwordDialog") !== null,
                     editExpanded: document.getElementById("editProfile").getAttribute("aria-expanded"),
-                    browseVisible: !document.getElementById("browseView").classList.contains("hidden")
+                    browseVisible: !document.getElementById("browseView").classList.contains("hidden"),
+                    headerProfileMode: document.querySelector(".app-header")
+                        .classList.contains("profile-mode"),
+                    searchDisplay: getComputedStyle(document.querySelector(".search-bar")).display,
+                    profileDisplay: getComputedStyle(document.querySelector(".profile-bar")).display,
+                    backInHeader: document.querySelector(".app-header #profileBack") !== null,
+                    editInHeader: document.querySelector(".app-header #editProfile") !== null,
+                    editInBody: document.getElementById("profileView")
+                        .contains(document.getElementById("editProfile"))
                 };
             })())`));
 
@@ -2574,6 +2582,16 @@ const TESTS = [
                 check("the header avatar opens the profile",
                     open.visible && open.headerActive && open.browseVisible === false,
                     open.visible + " / active " + open.headerActive),
+                check("profile mode swaps the search bar for Back/Edit in the header",
+                    open.headerProfileMode && open.searchDisplay === "none"
+                        && open.profileDisplay === "flex" && open.backInHeader
+                        && open.editInHeader && open.editInBody === false,
+                    open.searchDisplay + " / " + open.profileDisplay
+                        + " / header " + open.backInHeader + "," + open.editInHeader),
+                check("Back restores the search bar",
+                    !closed.headerProfileMode && closed.searchDisplay === "flex"
+                        && closed.profileDisplay === "none",
+                    closed.searchDisplay + " / " + closed.profileDisplay),
                 check("no form button is active behind the overlay",
                     open.formsActive === 0, open.formsActive),
                 check("entering starts at the top of the page",

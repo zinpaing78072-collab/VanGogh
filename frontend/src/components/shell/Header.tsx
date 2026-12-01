@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useStore } from "../../app/store";
-import { openProfile, toggleAi } from "../../app/actions";
+import {
+  cancelProfileEdit,
+  closeProfile,
+  openProfile,
+  startProfileEdit,
+  toggleAi,
+} from "../../app/actions";
 import { loadContent } from "../../hooks/useContent";
 import { cn } from "../../lib/cn";
 import type { DomainKey } from "../../app/types";
@@ -20,6 +26,7 @@ interface HeaderProps {
 export function Header({ domain }: HeaderProps) {
   const ai = useStore((state) => state.ai);
   const view = useStore((state) => state.view);
+  const profile = useStore((state) => state.profile);
   const storedQuery = useStore((state) => state.sessions[domain].browse.query);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -36,7 +43,7 @@ export function Header({ domain }: HeaderProps) {
   };
 
   return (
-    <header className="app-header">
+    <header className={cn("app-header", view === "profile" && "profile-mode")}>
       <div className="search-bar">
         <input
           type="text"
@@ -62,6 +69,54 @@ export function Header({ domain }: HeaderProps) {
         </button>
         <button id="searchBtn" className="search-btn" onClick={submit}>
           Search
+        </button>
+      </div>
+
+      <div className="profile-bar">
+        <button
+          type="button"
+          className="profile-back"
+          id="profileBack"
+          onClick={closeProfile}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 19-7-7 7-7" />
+            <path d="M19 12H5" />
+          </svg>
+          Back
+        </button>
+
+        <button
+          type="button"
+          className="profile-edit"
+          id="editProfile"
+          aria-haspopup="dialog"
+          aria-controls="editProfileDialog"
+          aria-expanded={profile.editing}
+          title="Edit profile"
+          onClick={profile.editing ? cancelProfileEdit : startProfileEdit}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+          </svg>
+          <span className="profile-edit-label">Edit Profile</span>
         </button>
       </div>
 
