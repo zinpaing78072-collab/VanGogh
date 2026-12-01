@@ -40,10 +40,13 @@ describe("invoke", () => {
   it("passes the command and args through untouched", async () => {
     const { invokeSpy } = installBridge(async () => 7);
 
-    await expect(invoke("requestMovies", { kind: "search", query: "dune" })).resolves.toBe(7);
+    await expect(
+      invoke("requestMovies", { kind: "search", query: "dune", refresh: false })
+    ).resolves.toBe(7);
     expect(invokeSpy).toHaveBeenCalledWith("requestMovies", {
       kind: "search",
       query: "dune",
+      refresh: false,
     });
   });
 

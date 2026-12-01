@@ -40,6 +40,8 @@ export interface BrowseState<I> {
   error: string | null;
   query: string;
   kind: QueryKind;
+  /** Whether the in-flight load bypasses the cached trending snapshot. */
+  refresh: boolean;
   /** item id -> data URI, filled by the artwork drains. */
   artwork: Record<string, string>;
 }

@@ -28,17 +28,20 @@ beforeEach(() => {
 });
 
 describe("requestBrowse", () => {
-  it("maps each form to its request command", async () => {
-    await requestBrowse("movie", "trending", "");
-    await requestBrowse("game", "search", "hades");
-    await requestBrowse("music", "recommend", "rainy day");
-    await requestBrowse("book", "search", "dune");
+  it("maps each form to its request command and carries the refresh flag", async () => {
+    await requestBrowse("movie", "trending", "", false);
+    await requestBrowse("game", "search", "hades", true);
+    await requestBrowse("music", "recommend", "rainy day", false);
+    await requestBrowse("book", "search", "dune", true);
 
     expect(calls).toEqual([
-      { command: "requestMovies", args: { kind: "trending", query: "" } },
-      { command: "requestGames", args: { kind: "search", query: "hades" } },
-      { command: "requestGeniusMusic", args: { kind: "recommend", query: "rainy day" } },
-      { command: "requestBooks", args: { kind: "search", query: "dune" } },
+      { command: "requestMovies", args: { kind: "trending", query: "", refresh: false } },
+      { command: "requestGames", args: { kind: "search", query: "hades", refresh: true } },
+      {
+        command: "requestGeniusMusic",
+        args: { kind: "recommend", query: "rainy day", refresh: false },
+      },
+      { command: "requestBooks", args: { kind: "search", query: "dune", refresh: true } },
     ]);
   });
 });

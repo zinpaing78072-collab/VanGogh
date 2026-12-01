@@ -4,6 +4,7 @@ import build.krema.core.event.EventEmitter;
 import build.krema.core.event.KremaEvent;
 import io.vavr.control.Either;
 import io.vavr.control.Try;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.LlmClient;
 import vangogh.llm.LlmConfig;
@@ -13,8 +14,10 @@ import vangogh.net.ApiResponse;
 import vangogh.net.TmdbClient;
 import vangogh.recommend.RecommendationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,9 @@ import java.util.concurrent.Executors;
  * drain.
  */
 class MovieControllerTest {
+
+    @TempDir
+    Path cacheDir;
 
     private static final String VALID_JSON = """
         {
@@ -109,6 +115,7 @@ class MovieControllerTest {
         ApiResponse detailResponse;
         final List<String> posterCalls = new ArrayList<>();
         final List<String> detailArtCalls = new ArrayList<>();
+        int trendingCalls;
 
         StubClient() {
             super("test-key");
@@ -116,6 +123,7 @@ class MovieControllerTest {
 
         @Override
         public io.vavr.control.Try<ApiResponse> trending() {
+            trendingCalls++;
             return io.vavr.control.Try.success(trendingResponse);
         }
 
@@ -162,6 +170,10 @@ class MovieControllerTest {
 
     private MovieController controllerWith(TmdbMovieService service) {
         return new MovieController(service); // package-private ctor
+    }
+
+    private MovieController controllerWith(TmdbMovieService service, TrendingCache cache) {
+        return new MovieController(service, Executors.newFixedThreadPool(6), null, cache);
     }
 
     /** Stub model call: returns a canned reply or a mapped failure. */
@@ -229,13 +241,26 @@ class MovieControllerTest {
         return result;
     }
 
+    /** Drains pollMoviePosters until the −1 completion signal (2s deadline). */
+    private int drainPosters(MovieController controller) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 2000;
+        int result = 0;
+        while (result != -1 && System.currentTimeMillis() < deadline) {
+            result = controller.pollMoviePosters();
+            if (result != -1) {
+                Thread.sleep(10);
+            }
+        }
+        return result;
+    }
+
     @Test
     void requestMoviesWithSearchKindDispatchesToSearchMovies() throws Exception {
         StubClient client = new StubClient();
         client.searchResponse = new ApiResponse(200, VALID_JSON, null);
         MovieController controller = controllerWith(serviceWith(client));
 
-        int gen = controller.requestMovies("search", "Inception");
+        int gen = controller.requestMovies("search", "Inception", false);
         MovieController.MovieDataReply reply = drainData(controller, gen);
 
         assertEquals("done", reply.status());
@@ -250,7 +275,7 @@ class MovieControllerTest {
         client.trendingResponse = new ApiResponse(200, VALID_JSON, null);
         MovieController controller = controllerWith(serviceWith(client));
 
-        int gen = controller.requestMovies("trending", "ignored");
+        int gen = controller.requestMovies("trending", "ignored", false);
         MovieController.MovieDataReply reply = drainData(controller, gen);
 
         assertEquals("done", reply.status());
@@ -264,7 +289,7 @@ class MovieControllerTest {
         client.trendingResponse = new ApiResponse(200, VALID_JSON, null);
         MovieController controller = controllerWith(serviceWith(client));
 
-        int gen = controller.requestMovies("search", "");
+        int gen = controller.requestMovies("search", "", false);
         MovieController.MovieDataReply reply = drainData(controller, gen);
 
         assertEquals("done", reply.status());
@@ -273,12 +298,102 @@ class MovieControllerTest {
     }
 
     @Test
+    void aCachedTrendingSnapshotIsServedWithoutTouchingTheService() throws Exception {
+        StubClient client = new StubClient();
+        client.trendingResponse = new ApiResponse(200, VALID_JSON, null);
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        cache.write("movie",
+                List.of(new Movie(27205, "Cached", 2010, 8.8, "Action", "", "")),
+                Map.of("27205", "data:image/jpeg;base64,cached"));
+        MovieController controller = controllerWith(serviceWith(client), cache);
+        TestEventEmitter emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        int gen = controller.requestMovies("trending", "", false);
+        MovieController.MovieDataReply reply = drainData(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("Cached", reply.items().get(0).title());
+        assertEquals(0, client.trendingCalls, "a cache hit must not reach the network");
+
+        // The stored artwork replays through the ordinary poster drain.
+        assertEquals(-1, drainPosters(controller));
+        assertEquals(1, emitter.emitted.size());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) emitter.emitted.get(0).payload();
+        assertEquals(27205, payload.get("id"));
+        assertEquals("data:image/jpeg;base64,cached", payload.get("dataUri"));
+    }
+
+    @Test
+    void refreshBypassesTheSnapshotAndReplacesIt() throws Exception {
+        StubClient client = new StubClient();
+        client.trendingResponse = new ApiResponse(200, VALID_JSON, null);
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        cache.write("movie",
+                List.of(new Movie(1, "Old", 2000, 1.0, "", "", "")), Map.of());
+        MovieController controller = controllerWith(serviceWith(client), cache);
+
+        int gen = controller.requestMovies("trending", "", true);
+        MovieController.MovieDataReply reply = drainData(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("Inception", reply.items().get(0).title());
+        assertEquals(1, client.trendingCalls);
+        assertEquals(-1, drainPosters(controller));
+
+        // The write lands after the poster traverse settles.
+        long deadline = System.currentTimeMillis() + 2000;
+        String cachedTitle = "";
+        while (System.currentTimeMillis() < deadline && !"Inception".equals(cachedTitle)) {
+            cachedTitle = cache.read("movie", Movie.class)
+                    .map(snapshot -> snapshot.items().get(0).title())
+                    .getOrElse("");
+            Thread.sleep(10);
+        }
+        assertEquals("Inception", cachedTitle, "a successful refresh replaces the snapshot");
+    }
+
+    @Test
+    void aFailedRefreshNeverOverwritesTheSnapshot() throws Exception {
+        StubClient client = new StubClient();
+        client.trendingResponse = new ApiResponse(500, "boom", "server error");
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        Movie old = new Movie(1, "Old", 2000, 1.0, "", "", "");
+        cache.write("movie", List.of(old), Map.of());
+        MovieController controller = controllerWith(serviceWith(client), cache);
+
+        int gen = controller.requestMovies("trending", "", true);
+        MovieController.MovieDataReply reply = drainData(controller, gen);
+
+        assertEquals("error", reply.status());
+        assertEquals(List.of(old), cache.read("movie", Movie.class).get().items());
+    }
+
+    @Test
+    void aSearchNeverServesOrReplacesTheSnapshot() throws Exception {
+        StubClient client = new StubClient();
+        client.searchResponse = new ApiResponse(200, VALID_JSON, null);
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        Movie old = new Movie(1, "Old", 2000, 1.0, "", "", "");
+        cache.write("movie", List.of(old), Map.of());
+        MovieController controller = controllerWith(serviceWith(client), cache);
+
+        int gen = controller.requestMovies("search", "Inception", false);
+        MovieController.MovieDataReply reply = drainData(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("Inception", reply.items().get(0).title());
+        assertEquals(List.of(old), cache.read("movie", Movie.class).get().items());
+    }
+
+    @Test
     void fetchFailureSurfacesAsAnErrorStatusOnTheDataDrain() throws Exception {
         StubClient client = new StubClient();
         client.trendingResponse = new ApiResponse(500, "boom", "server error");
         MovieController controller = controllerWith(serviceWith(client));
 
-        int gen = controller.requestMovies("trending", "x");
+        int gen = controller.requestMovies("trending", "x", false);
         MovieController.MovieDataReply reply = drainData(controller, gen);
 
         // The fetch failure's own message must surface (it becomes the page's
@@ -299,7 +414,7 @@ class MovieControllerTest {
         };
         MovieController controller = controllerWith(serviceWith(client));
 
-        int gen = controller.requestMovies("trending", "x");
+        int gen = controller.requestMovies("trending", "x", false);
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
         // and return at once. If it waited for the fetch, the result would
@@ -319,8 +434,8 @@ class MovieControllerTest {
         client.trendingResponse = new ApiResponse(200, VALID_JSON, null);
         MovieController controller = controllerWith(serviceWith(client));
 
-        int firstGen = controller.requestMovies("trending", "x");
-        int secondGen = controller.requestMovies("trending", "y");
+        int firstGen = controller.requestMovies("trending", "x", false);
+        int secondGen = controller.requestMovies("trending", "y", false);
         assertTrue(secondGen > firstGen);
 
         // The first poller must never consume the second request's result: a
@@ -341,7 +456,7 @@ class MovieControllerTest {
         TestEventEmitter emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
-        int gen = controller.requestMovies("trending", "x");
+        int gen = controller.requestMovies("trending", "x", false);
         MovieController.MovieDataReply reply = drainData(controller, gen);
         assertEquals("done", reply.status()); // poster bookkeeping is in place
 
@@ -376,7 +491,7 @@ class MovieControllerTest {
         MovieController controller = controllerWith(serviceWith(client));
         controller.setEventEmitter(new TestEventEmitter());
 
-        int gen = controller.requestMovies("trending", "x");
+        int gen = controller.requestMovies("trending", "x", false);
         assertEquals("done", drainData(controller, gen).status());
 
         // Skipped posters are counted against the total, so the drain must
@@ -402,7 +517,7 @@ class MovieControllerTest {
             MovieController controller = recommendController(client,
                     Either.right("Inception | 2010\nNot A Real Film | 1999"), io);
 
-            int gen = controller.requestMovies("recommend", "dream heist");
+            int gen = controller.requestMovies("recommend", "dream heist", false);
             MovieController.MovieDataReply reply = drainData(controller, gen);
 
             assertEquals("done", reply.status());
@@ -425,7 +540,7 @@ class MovieControllerTest {
             MovieController controller = recommendController(client,
                     Either.right("Inception | 2010"), io);
 
-            int gen = controller.requestMovies("recommend", "  ");
+            int gen = controller.requestMovies("recommend", "  ", false);
             MovieController.MovieDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -445,7 +560,7 @@ class MovieControllerTest {
                     Either.left(new FetchError.Transport(
                             "LLM request", new RuntimeException("offline"))), io);
 
-            int gen = controller.requestMovies("recommend", "dream heist");
+            int gen = controller.requestMovies("recommend", "dream heist", false);
             MovieController.MovieDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -464,7 +579,7 @@ class MovieControllerTest {
             MovieController controller = recommendController(client,
                     Either.left(new FetchError.HttpStatus("LLM", 401, "{\"error\":\"bad key\"}")), io);
 
-            int gen = controller.requestMovies("recommend", "dream heist");
+            int gen = controller.requestMovies("recommend", "dream heist", false);
             MovieController.MovieDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());

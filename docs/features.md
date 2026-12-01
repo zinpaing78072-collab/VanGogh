@@ -26,6 +26,12 @@ contract.
 - **One query, four forms.** The sidebar switches form; each form keeps its own
   session (query, cards, artwork, open detail, scroll) in `app/store.ts`, so
   leaving and returning costs no IPC. A form with no cards loads trending.
+- **Trending paints from a snapshot.** Each form's last trending grid — items
+  and artwork together — is kept in `~/.van-gogh/trending/<form>.json`, so a
+  launch or a first visit shows cards before the network answers. Clicking the
+  form that is already on screen (or submitting an empty search box) fetches
+  fresh trending and replaces the snapshot; a failed refresh keeps the old grid
+  and reports above it. Search and AI results never touch the snapshot.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
@@ -68,5 +74,4 @@ Course presentation is the goal; these are decisions, not options:
   ride on real tables later.
 
 **Parked:** accounts/login (storage is designed to absorb them). **Backlog:**
-trending-on-launch, recent-search chips, list export, "already enjoyed" marks,
-loading/empty polish.
+recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

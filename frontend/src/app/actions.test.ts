@@ -10,6 +10,7 @@ import {
   closeSettings,
   escapeProfile,
   failBrowse,
+  failRefresh,
   failDetail,
   finishBrowse,
   finishDetail,
@@ -116,6 +117,56 @@ describe("browse transitions", () => {
       status: "error",
       items: [],
       error: "network down",
+    });
+  });
+
+  it("keeps the snapshot painted when a refresh fails", () => {
+    finishBrowse("movie", [{ id: 1 }]);
+    setBrowseArtwork("movie", "1", "data:image/png;base64,AAA");
+
+    startBrowse("movie", "trending", "", true);
+    failRefresh("movie", "network down");
+
+    expect(getState().sessions.movie.browse).toMatchObject({
+      status: "ready",
+      items: [{ id: 1 }],
+      artwork: { "1": "data:image/png;base64,AAA" },
+      error: "network down",
+      refresh: false,
+    });
+  });
+
+  it("does not blank the grid while a refresh is in flight", () => {
+    finishBrowse("movie", [{ id: 1 }]);
+
+    startBrowse("movie", "trending", "", true);
+
+    expect(getState().sessions.movie.browse).toMatchObject({
+      status: "ready",
+      items: [{ id: 1 }],
+      refresh: true,
+      error: null,
+    });
+  });
+
+  it("falls back to the plain error state when a refresh has no cards to keep", () => {
+    failRefresh("game", "network down");
+
+    expect(getState().sessions.game.browse).toMatchObject({
+      status: "error",
+      items: [],
+      error: "network down",
+    });
+  });
+
+  it("shows the skeleton when a retry has no cards to keep", () => {
+    startBrowse("game", "trending", "", true);
+
+    expect(getState().sessions.game.browse).toMatchObject({
+      status: "loading",
+      items: [],
+      refresh: true,
+      error: null,
     });
   });
 

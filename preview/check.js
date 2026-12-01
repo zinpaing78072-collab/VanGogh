@@ -852,6 +852,99 @@ const TESTS = [
         }
     },
     {
+        name: "a second click on the active form refreshes trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.dom();
+            const beforeGen = (await page.stats()).generation;
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`window.__preview.stats().generation > ${beforeGen}`);
+            const during = await page.dom();
+            const duringStats = await page.stats();
+            await page.settle();
+            const after = await page.dom();
+
+            return [
+                check("the second click asks for fresh trending",
+                    duringStats.kind === "trending" && duringStats.refresh === true,
+                    duringStats.kind + " refresh=" + duringStats.refresh),
+                check("the old cards stay painted while it runs",
+                    during.cards === before.cards && during.skeletons === 0,
+                    during.cards + " cards, " + during.skeletons + " skeletons"),
+                check("the refreshed grid replaces the old one",
+                    after.cards === before.cards && after.titles.join("|") === before.titles.join("|"),
+                    after.cards + " cards")
+            ];
+        }
+    },
+    {
+        name: "an empty search box refreshes trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.stats();
+
+            await page.evaluate(`document.getElementById("searchInput").value = "";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`window.__preview.stats().generation > ${before.generation}`);
+            const stats = await page.stats();
+            await page.settle();
+            const d = await page.dom();
+
+            return [
+                check("the empty box asks for fresh trending",
+                    stats.kind === "trending" && stats.refresh === true,
+                    stats.kind + " refresh=" + stats.refresh),
+                check("the grid is still trending after the refresh",
+                    d.title === "Trending Movies" && d.cards === 6, d.title + " / " + d.cards)
+            ];
+        }
+    },
+    {
+        name: "a typed search leaves the snapshot alone",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const stats = await page.search("Inception");
+            const d = await page.dom();
+
+            return [
+                check("a typed search sends refresh=false",
+                    stats.kind === "search" && stats.refresh === false,
+                    stats.kind + " refresh=" + stats.refresh),
+                check("the search still narrows the grid", d.cards === 1 && d.title === "Search Results",
+                    d.cards + " / " + d.title)
+            ];
+        }
+    },
+    {
+        name: "a failed refresh keeps the grid and reports above it",
+        path: "/movie-page/index.html?scenario=errorafterfirst",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.dom();
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`window.__preview.stats().status === "error"`);
+            const after = await page.dom();
+            const stats = await page.stats();
+
+            return [
+                check("the failed refresh asked for fresh trending",
+                    stats.refresh === true, "refresh=" + stats.refresh),
+                check("the old cards survive the failure",
+                    after.cards === before.cards && after.cards === 6,
+                    after.cards + " cards"),
+                check("the failure reports above the grid",
+                    /Simulated fetch failure/.test(after.emptyText), after.emptyText),
+                check("the kept cards still carry their artwork",
+                    after.withArt === before.withArt, after.withArt + " / " + before.withArt)
+            ];
+        }
+    },
+    {
         name: "a form's last search survives switching away and back",
         path: "/movie-page/index.html",
         run: async (page) => {

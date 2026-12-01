@@ -745,6 +745,11 @@ body {
     margin-bottom: 8px;
 }
 
+/* A failed refresh reports above the cards it kept: same voice, less space. */
+.empty-state.error-banner {
+    padding: 12px 20px 24px;
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar {
     width: 10px;
