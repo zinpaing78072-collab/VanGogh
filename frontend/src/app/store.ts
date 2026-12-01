@@ -9,6 +9,7 @@ export function emptyBrowse(title: string): BrowseState<never> {
     error: null,
     query: "",
     kind: "trending",
+    refresh: false,
     artwork: {},
   };
 }

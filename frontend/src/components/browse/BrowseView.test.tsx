@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { failBrowse, finishBrowse, startBrowse } from "../../app/actions";
+import { failBrowse, failRefresh, finishBrowse, startBrowse } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
 import type { Book, Game, Movie } from "../../bridge/types";
 import { saveLibraryItem, deleteLibraryItem } from "../../bridge/commands";
@@ -131,6 +131,16 @@ describe("BrowseView", () => {
 
     expect(screen.getByText("network down")).toBeTruthy();
     expect(container.querySelectorAll(".movie-card")).toHaveLength(0);
+  });
+
+  it("keeps the cards under the banner when a refresh fails", () => {
+    finishBrowse("movie", MOVIES);
+    failRefresh("movie", "refresh failed");
+    const { container } = render(<BrowseView hidden={false} />);
+
+    expect(screen.getByText("refresh failed")).toBeTruthy();
+    expect(container.querySelectorAll("#movieGrid .movie-card")).toHaveLength(2);
+    expect(screen.getByText("Inception")).toBeTruthy();
   });
 
   it("names the empty state after the form", () => {

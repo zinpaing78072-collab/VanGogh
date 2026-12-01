@@ -1,5 +1,6 @@
 package vangogh.app;
 
+import vangogh.cache.TrendingCache;
 import vangogh.controller.BookController;
 import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
@@ -41,11 +42,12 @@ public class VanGoghApp {
         // would never emit. Instead the controller receives the emitter via
         // setEventEmitter, which Krema calls inside run() — before the webview
         // navigates to the page, and therefore before any JS can request movies.
-        MovieController controller = new MovieController();
-        GameController gameController = new GameController();
+        TrendingCache trendingCache = TrendingCache.defaults();
+        MovieController controller = new MovieController(trendingCache);
+        GameController gameController = new GameController(trendingCache);
         MusicController musicController = new MusicController();
-        GeniusController geniusController = new GeniusController();
-        BookController bookController = new BookController();
+        GeniusController geniusController = new GeniusController(trendingCache);
+        BookController bookController = new BookController(trendingCache);
         SettingsController settingsController = new SettingsController();
         ThemeController themeController = new ThemeController();
         LibraryController libraryController = new LibraryController();

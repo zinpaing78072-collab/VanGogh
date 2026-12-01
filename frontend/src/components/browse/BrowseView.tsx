@@ -39,9 +39,9 @@ function SkeletonGrid({ domain }: { domain: DomainKey }) {
   );
 }
 
-function EmptyState({ message }: { message: string }) {
+function EmptyState({ message, banner = false }: { message: string; banner?: boolean }) {
   return (
-    <div className="empty-state">
+    <div className={cn("empty-state", banner && "error-banner")}>
       <p style={{ color: "#ff6b6b", margin: 0 }}>{message}</p>
     </div>
   );
@@ -106,10 +106,8 @@ export function BrowseView({ hidden }: BrowseViewProps) {
         </h2>
         <div className="card-grid" id="movieGrid">
           {browse.status === "loading" ? <SkeletonGrid domain={domain} /> : null}
-          {browse.status === "error" ? (
-            <EmptyState message={browse.error || "Failed to load content."} />
-          ) : null}
-          {browse.status === "ready" && browse.items.length === 0 ? (
+          {browse.error ? <EmptyState message={browse.error} banner /> : null}
+          {browse.status === "ready" && browse.items.length === 0 && !browse.error ? (
             <EmptyState message={`No ${DOMAINS[domain].emptyLabel} found.`} />
           ) : null}
           {browse.status === "ready" ? cards() : null}

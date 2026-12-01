@@ -39,7 +39,9 @@ export function Header({ domain }: HeaderProps) {
   const submit = () => {
     const term = (inputRef.current?.value ?? "").trim();
     const kind = term === "" ? "trending" : ai ? "recommend" : "search";
-    void loadContent(domain, kind, term);
+    // An empty box is the explicit "show me trending now" action: it bypasses
+    // the cached snapshot. A typed search never touches the snapshot.
+    void loadContent(domain, kind, term, term === "");
   };
 
   return (

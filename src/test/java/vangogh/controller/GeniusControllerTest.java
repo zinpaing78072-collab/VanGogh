@@ -1,21 +1,27 @@
 package vangogh.controller;
 
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.LlmClient;
 import vangogh.llm.LlmConfig;
 import vangogh.music.Credit;
 import vangogh.music.GeniusMusicService;
 import vangogh.music.MediaLink;
+import vangogh.music.Song;
 import vangogh.music.SongDetail;
 import vangogh.net.ApiResponse;
 import vangogh.net.GeniusClient;
 import vangogh.recommend.RecommendationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -26,6 +32,9 @@ import java.util.concurrent.Executors;
  * results arrive through their drain.
  */
 class GeniusControllerTest {
+
+    @TempDir
+    Path cacheDir;
 
     private static final SongDetail DETAIL = new SongDetail(
             "8434253", "Anti-Hero", "Taylor Swift", "Midnights", "2022-10-21", 2022,
@@ -249,7 +258,7 @@ class GeniusControllerTest {
     void songDetailAndListRequestsDoNotSupersedeEachOther() throws Exception {
         GeniusController controller = new GeniusController(new OneSongService());
 
-        int listGen = controller.requestGeniusMusic("trending", "");
+        int listGen = controller.requestGeniusMusic("trending", "", false);
         int detailGen = controller.requestSongDetail("8434253");
 
         assertEquals("done", drainDetail(controller, detailGen).status());
@@ -264,6 +273,33 @@ class GeniusControllerTest {
     }
 
     @Test
+    void aCachedTrendingSnapshotIsServedWithoutFetching() throws Exception {
+        class CountingService extends GeniusMusicService {
+            int fetches;
+
+            @Override
+            public Either<FetchError, java.util.List<Song>> fetchTrending() {
+                fetches++;
+                return Either.right(java.util.List.of());
+            }
+        }
+        CountingService service = new CountingService();
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        Song cached = new Song("8434253", "Cached", "Artist", 2022, "song", "pop", "");
+        cache.write("music", List.of(cached),
+                Map.of("8434253", "data:image/jpeg;base64,cached"));
+        GeniusController controller =
+                new GeniusController(service, Executors.newFixedThreadPool(6), null, cache);
+
+        int gen = controller.requestGeniusMusic("trending", "", false);
+        GeniusController.MusicDataReply reply = drainMusic(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("Cached", reply.items().get(0).title());
+        assertEquals(0, service.fetches, "a cache hit must not reach the network");
+    }
+
+    @Test
     void requestGeniusMusicWithRecommendKindRunsTheModelAndResolvesItsPicks() throws Exception {
         ExecutorService io = Executors.newFixedThreadPool(4);
         try {
@@ -272,7 +308,7 @@ class GeniusControllerTest {
             GeniusController controller = recommendController(
                     new GeniusMusicService(new StubSearchClient()), llm, io);
 
-            int gen = controller.requestGeniusMusic("recommend", "sad pop");
+            int gen = controller.requestGeniusMusic("recommend", "sad pop", false);
             GeniusController.MusicDataReply reply = drainMusic(controller, gen);
 
             assertEquals("done", reply.status());
@@ -297,7 +333,7 @@ class GeniusControllerTest {
             GeniusController controller = recommendController(
                     new GeniusMusicService(new StubSearchClient()), llm, io);
 
-            int gen = controller.requestGeniusMusic("recommend", "  ");
+            int gen = controller.requestGeniusMusic("recommend", "  ", false);
             GeniusController.MusicDataReply reply = drainMusic(controller, gen);
 
             assertEquals("error", reply.status());
@@ -317,7 +353,7 @@ class GeniusControllerTest {
             GeniusController controller = recommendController(
                     new GeniusMusicService(new StubSearchClient()), llm, io);
 
-            int gen = controller.requestGeniusMusic("recommend", "sad pop");
+            int gen = controller.requestGeniusMusic("recommend", "sad pop", false);
             GeniusController.MusicDataReply reply = drainMusic(controller, gen);
 
             assertEquals("error", reply.status());
@@ -336,7 +372,7 @@ class GeniusControllerTest {
             GeniusController controller = recommendController(
                     new GeniusMusicService(new StubSearchClient()), llm, io);
 
-            int gen = controller.requestGeniusMusic("recommend", "sad pop");
+            int gen = controller.requestGeniusMusic("recommend", "sad pop", false);
             GeniusController.MusicDataReply reply = drainMusic(controller, gen);
 
             assertEquals("error", reply.status());

@@ -406,7 +406,7 @@ export type QueryKind = "trending" | "search" | "recommend";
 
 export interface CommandMap {
   // movies
-  requestMovies: { args: { kind: QueryKind; query: string }; reply: number };
+  requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
@@ -414,7 +414,7 @@ export interface CommandMap {
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
 
   // games
-  requestGames: { args: { kind: QueryKind; query: string }; reply: number };
+  requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
@@ -422,14 +422,14 @@ export interface CommandMap {
   pollGameDetailArt: { args: Record<string, never>; reply: number };
 
   // music
-  requestGeniusMusic: { args: { kind: QueryKind; query: string }; reply: number };
+  requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
 
   // books
-  requestBooks: { args: { kind: QueryKind; query: string }; reply: number };
+  requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };

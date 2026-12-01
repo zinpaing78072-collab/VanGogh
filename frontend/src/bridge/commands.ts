@@ -24,17 +24,18 @@ import type {
 export function requestBrowse(
   domain: keyof typeof DOMAINS,
   kind: QueryKind,
-  query: string
+  query: string,
+  refresh: boolean
 ): Promise<number> {
   switch (domain) {
     case "movie":
-      return invoke("requestMovies", { kind, query });
+      return invoke("requestMovies", { kind, query, refresh });
     case "game":
-      return invoke("requestGames", { kind, query });
+      return invoke("requestGames", { kind, query, refresh });
     case "music":
-      return invoke("requestGeniusMusic", { kind, query });
+      return invoke("requestGeniusMusic", { kind, query, refresh });
     case "book":
-      return invoke("requestBooks", { kind, query });
+      return invoke("requestBooks", { kind, query, refresh });
   }
 }
 

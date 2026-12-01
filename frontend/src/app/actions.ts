@@ -101,19 +101,37 @@ export function rememberView(key: DomainKey, view: "browse" | "detail"): void {
   );
 }
 
-/** Start a browse load: title, skeleton, empty artwork, no open detail. */
-export function startBrowse(key: DomainKey, kind: QueryKind, query: string): void {
+/**
+ * Start a browse load.
+ *
+ * A fresh load replaces the grid with the skeleton. A refresh keeps the current
+ * cards and artwork painted while the request runs — the snapshot is what the
+ * user is looking at, and a failed refresh must not cost them the grid. With
+ * nothing to keep (a first-run trending fetch that failed), a refresh still
+ * shows the skeleton and still bypasses the cache.
+ */
+export function startBrowse(
+  key: DomainKey,
+  kind: QueryKind,
+  query: string,
+  refresh = false
+): void {
   setState((state) => {
-    const next = patchBrowse(state, key, (browse) => ({
-      ...browse,
-      status: "loading",
-      title: browseTitle(key, kind),
-      items: [],
-      error: null,
-      query,
-      kind,
-      artwork: {},
-    }));
+    const next = patchBrowse(state, key, (browse) =>
+      refresh && browse.items.length > 0
+        ? { ...browse, title: browseTitle(key, kind), error: null, query, kind, refresh: true }
+        : {
+            ...browse,
+            status: "loading",
+            title: browseTitle(key, kind),
+            items: [],
+            error: null,
+            query,
+            kind,
+            refresh,
+            artwork: {},
+          }
+    );
     const withDetail = patchDetail(next, key, () => null);
     return {
       ...withDetail,
@@ -134,6 +152,7 @@ export function finishBrowse(key: DomainKey, items: unknown[]): void {
       status: "ready",
       items: items as never[],
       error: null,
+      refresh: false,
     }))
   );
 }
@@ -145,7 +164,22 @@ export function failBrowse(key: DomainKey, error: string): void {
       status: "error",
       items: [],
       error,
+      refresh: false,
     }))
+  );
+}
+
+/**
+ * A failed refresh keeps the snapshot on screen and reports above it. With no
+ * cards to keep (a first-run fetch), it degrades to the plain error state.
+ */
+export function failRefresh(key: DomainKey, error: string): void {
+  setState((state) =>
+    patchBrowse(state, key, (browse) =>
+      browse.items.length > 0
+        ? { ...browse, status: "ready", error, refresh: false }
+        : { ...browse, status: "error", items: [], error, refresh: false }
+    )
   );
 }
 

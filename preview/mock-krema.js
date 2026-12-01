@@ -6,7 +6,7 @@
  * invoke() + on().
  *
  * Implements the real contracts, not simplified ones:
- *   invoke("request<Form>", { kind, query })  → generation (kicks off a fetch)
+ *   invoke("request<Form>", { kind, query, refresh })  → generation (kicks off a fetch)
  *   invoke("poll<Form>Data", { generation })  → { status, items?, error? }
  *   invoke("poll<Form>Art", {})               → remaining posters, −1 when done
  *   invoke("requestSongDetail", { id })       → song-detail generation

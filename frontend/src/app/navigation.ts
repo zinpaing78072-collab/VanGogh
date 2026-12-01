@@ -17,13 +17,27 @@ function isContentPage(view: ViewKind): boolean {
  * re-fired; a ready one is restored with no content request, only its poster
  * stream resumed; a detail session reopens its detail.
  *
+ * Clicking the form that is already on screen is the refresh gesture: a
+ * trending grid (cached or live) asks for a fresh fetch, and anything else —
+ * a search, a recommendation, a detail — stays a no-op.
+ *
  * Scroll is captured before the switch (the load about to run scrolls to the
  * top) and restored after the repaint.
  */
 export function switchDomain(key: DomainKey): void {
   const state = getState();
+  const target = state.sessions[key];
   const leavesTheGrid = !isContentPage(state.view);
+
   if (key === state.activeDomain && !leavesTheGrid) {
+    if (target.view === "browse" && target.browse.kind === "trending") {
+      // A session that never loaded is a first visit, not a refresh.
+      if (target.browse.status === "idle") {
+        void loadContent(key, "trending", "");
+      } else {
+        void loadContent(key, "trending", "", true);
+      }
+    }
     return;
   }
 
@@ -33,25 +47,19 @@ export function switchDomain(key: DomainKey): void {
     saveScroll(state.activeDomain, window.scrollY);
   }
 
-  const target = state.sessions[key];
-
   if (target.view === "detail" && target.detail) {
     activateDomain(key);
     restoreScroll(target.scrollY);
     return;
   }
 
-  const refreshMusicChart =
-    key === "music" &&
-    target.browse.status === "ready" &&
-    target.browse.kind === "trending";
-  if (target.browse.status === "idle" || refreshMusicChart) {
+  if (target.browse.status === "idle") {
     void loadContent(key, "trending", "");
     return;
   }
 
   if (target.browse.status === "loading") {
-    void loadContent(key, target.browse.kind, target.browse.query);
+    void loadContent(key, target.browse.kind, target.browse.query, target.browse.refresh);
     return;
   }
 
