@@ -21,11 +21,24 @@ public sealed interface FetchError {
     static String uiMessage(FetchError error) {
         return switch (error) {
             case Transport t -> t.op() + " failed: " + t.cause().getMessage();
-            case HttpStatus h -> h.api() + " failed: HTTP " + h.status() + " " + h.bodyExcerpt();
+            case HttpStatus h -> h.api() + " failed: HTTP " + h.status() + excerpt(h.bodyExcerpt());
             case Payload p -> p.api() + " payload unreadable (" + p.where() + ")";
             case BadInput b -> b.field() + ": " + b.reason();
             case Storage s -> s.op() + " failed: " + s.cause().getMessage();
         };
+    }
+
+    /**
+     * The error body, prefixed for display. A blocked upstream often answers
+     * with a full HTML challenge page, so markup is shown as a marker rather
+     * than dumped — it used to fill the card grid with a wall of tags.
+     */
+    private static String excerpt(String body) {
+        if (body == null || body.isBlank()) {
+            return "";
+        }
+        String text = body.strip();
+        return " " + (text.startsWith("<") ? "(HTML response)" : text);
     }
 
     /** The network call itself blew up (connection refused, DNS, timeout). */

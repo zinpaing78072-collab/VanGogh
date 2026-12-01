@@ -1,6 +1,6 @@
 ---
 title: "Music domain — upstream constraints and design decisions"
-date: 2026-11-30
+date: 2026-12-01
 project: "[[VanGogh]]"
 tags: [music, musicbrainz, covers, rate-limiting]
 status: current
@@ -21,22 +21,32 @@ records only what is *non-obvious* about MusicBrainz WS2 + Cover Art Archive.
 
 ## Genius trending access
 
-Trending reads the chart route the Genius website itself calls,
-`https://genius.com/api/songs/chart?page=1&per_page=20&time_period=day`
-(`GeniusClient.chartUrl()`). The documented `/charts/songs` answers `403
-{"meta":{"status":403,"message":"Action forbidden for current scope"}}` for
-ordinary client tokens — including the bundled demo token — so it is only a
-fallback for a token whose scope allows charts. Search and song detail still go
-through `api.genius.com` with the Bearer token.
+The music form's cards are Genius songs, but **the Genius website is not
+reachable from the desktop app**: `genius.com` (including
+`/api/songs/chart`) answers a Cloudflare challenge — `HTTP 403`,
+`cf-mitigated: challenge`, a full HTML page — to any client that is not a real
+browser, whatever `User-Agent` it sends. The documented API's `/charts/songs`
+also answers `403 {"meta":{"status":403,"message":"Action forbidden for current
+scope"}}` for ordinary client tokens, including the bundled demo token.
 
-**The web chart route requires a browser-like User-Agent.** Without one it also
-answers 403 (a Cloudflare check), so every `GeniusClient` request sends a desktop
-Chrome UA; keep that header when refactoring. With it the route returns 200 JSON
-and `parseChart` maps `response.chart_items[].item` directly. A non-`chart_items`
-body — a challenge page or API error — counts as a failed attempt so the fallback
-runs, and the web route's own response surfaces if both fail.
+Trending therefore reads the chart from **Deezer**
+(`https://api.deezer.com/chart/0/tracks?limit=20`, keyless) through
+`vangogh.net.DeezerChartClient`, and `GeniusMusicService.fetchTrending()`
+resolves each row to a real Genius song with one `api.genius.com/search` call
+for `"<title> <artist>"`. Matching is strict — the same title (presentation-only
+suffixes stripped by `SongResolver.matchKey`) and the chart artist among the
+hit's artists (`Normalize.key`); an exact title beats a bracket-stripped one. A
+row with no match is dropped, never guessed, so every card opens the normal
+Genius detail page with its id, artwork and fields.
 
-`time_period` accepts `day` (default), `week`, `month`, `all_time`.
+The 20 searches run concurrently on virtual threads inside the service (one
+search takes about a second, so a sequential pass would stall trending), and a
+failed row is skipped. Only when the chart source fails or resolves nothing does
+the client fall back to the old Genius chart route — kept for networks where
+Cloudflare does not challenge. If both paths fail, the page shows the chart
+source's error; `FetchError.uiMessage` renders an HTML error body as
+`(HTML response)` instead of dumping markup into the grid.
+
 `GENIUS_ACCESS_TOKEN` still overrides the bundled demo token for search/detail.
 
 ## MusicBrainz WS2
