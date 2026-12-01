@@ -551,6 +551,36 @@ function hoverMotionChecks(skin, running, declared) {
     ];
 }
 
+// The alt skins share one contract: a vector sky copied from the music-player
+// prototype plus the circular "spiral" groove texture on the veil's ::before
+// layer. The palettes stay their base skin's, so only the backdrop is asserted.
+function altSkinTest(id, label, file) {
+    return {
+        name: "theme: " + label + " paints its vector sky and ring texture",
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            const d = JSON.parse(await page.evaluate(`JSON.stringify({
+                theme: document.documentElement.dataset.theme,
+                skin: document.getElementById("themeSkin").getAttribute("href"),
+                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage,
+                rings: getComputedStyle(document.querySelector(".veil"), "::before").backgroundImage
+            })`));
+
+            return [
+                check("the saved skin is the one loaded",
+                    d.theme === id && d.skin === "theme-" + id + ".css",
+                    d.theme + " / " + d.skin),
+                check("the backdrop is the prototype's vector sky",
+                    d.sky.indexOf(file) !== -1, d.sky),
+                check("the veil carries the circular spiral rings",
+                    d.rings.indexOf("repeating-radial-gradient") !== -1,
+                    d.rings.slice(0, 96))
+            ];
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -2260,13 +2290,19 @@ const TESTS = [
 
             return [
                 check("the Appearance card lists one chip per known theme",
-                    starry.open && starry.chips.length === 3
+                    starry.open && starry.chips.length === 6
                         && starry.chips[0].id === "starry"
                         && starry.chips[1].id === "liquidneon"
                         && starry.chips[2].id === "darkplatinum"
+                        && starry.chips[3].id === "starryalt"
+                        && starry.chips[4].id === "liquidneonalt"
+                        && starry.chips[5].id === "darkplatinumalt"
                         && starry.chips[0].label === "Starry Night"
                         && starry.chips[1].label === "Liquid Neon"
-                        && starry.chips[2].label === "Dark Platinum",
+                        && starry.chips[2].label === "Dark Platinum"
+                        && starry.chips[3].label === "Starry Night Alt"
+                        && starry.chips[4].label === "Liquid Neon Alt"
+                        && starry.chips[5].label === "Dark Platinum Alt",
                     JSON.stringify(starry.chips)),
                 check("Starry Night is the default and is pressed",
                     starry.theme === "starry" && starry.skin === "theme-starry.css"
@@ -2380,6 +2416,9 @@ const TESTS = [
             ];
         }
     },
+    altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
+    altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),
+    altSkinTest("darkplatinumalt", "Dark Platinum Alt", "darkplatinum-alt.svg"),
     {
         name: "theme: an unknown stored id falls back to Starry Night",
         path: "/movie-page/index.html?theme=vaporwave",

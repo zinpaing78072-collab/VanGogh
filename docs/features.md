@@ -33,8 +33,8 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms; Favorites is the
   same queue filtered. See `docs/my-lists.md`.
-- **Three skins** — Starry Night (default), Liquid Neon, Dark Platinum, swapped
-  live from Settings. See `docs/themes.md`.
+- **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum, and their
+  Alt siblings, swapped live from Settings. See `docs/themes.md`.
 - **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. Profile is a
   presentation slice (no store); Home, notifications, `Menu` and `Library` are
   shell chrome.

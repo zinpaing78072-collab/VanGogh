@@ -24,8 +24,8 @@ front.
 - **My Lists, backed by SQLite.** Save anything into one queue, favorite it,
   advance it from want to in progress to done, and filter by form or status.
   Rows are kept in `~/.van-gogh/vangogh.db`.
-- **Three skins.** Starry Night (default), Liquid Neon and Dark Platinum, swapped
-  live from Settings.
+- **Six skins.** Starry Night (default), Liquid Neon, Dark Platinum, and their
+  Alt siblings (vector sky + spiral groove texture), swapped live from Settings.
 
 ## Run it
 
