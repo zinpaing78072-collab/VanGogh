@@ -56,8 +56,10 @@ or a stray gold glow reappears in the neon skin.
    `new Choice("<id>", "Display Name")`. That list is the only registry — the
    Settings chips render from the `loadTheme` reply, so the React app knows no
    theme exists.
-3. **One more row in `preview/mock-krema.js` `THEMES`** (it mirrors `KNOWN`),
-   then extend `preview/check.js` if the skin pins values worth asserting.
+3. **One more row in `preview/mock-krema.js` `THEMES`** (it mirrors `KNOWN`).
+   `preview/check.js` discovers every `theme-*.css` and runs the composited-hover
+   contract against it, so there is no hover test to add; add assertions only for
+   values the skin pins.
 4. **Nothing else.** No component or controller edit. `npm run build` copies the
    sheet into the committed page; `mvn test` + `npm run verify` prove it.
 
@@ -96,9 +98,11 @@ lands while the grid still shows skeletons.
   put them in the resting rule. An `opacity` tween on a pseudo-element is not free
   either — WebKit promotes and rasters a layer on the hover's first frame,
   measured in the system webview at 90–105 ms worst frames for Liquid Neon's
-  brackets against 19 ms for Starry Night's card. `preview/check.js` moves a real
-  pointer over a card in each skin and fails if `filter`/`box-shadow` runs or if a
-  skin animates anything Starry Night does not.
+  brackets against 19 ms for Starry Night's card. `npm run check:themes` fails a
+  sheet that tweens `filter`/`box-shadow` on card-sized artwork or declares a
+  width media query; `preview/check.js` moves a real pointer over a card in every
+  skin and fails if `filter`/`box-shadow` runs or if a skin animates anything
+  Starry Night does not.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
   and the controls transition their colours, so a read of computed styles right
   after a swap sees the *old* skin. `preview/check.js` waits for the new sheet in

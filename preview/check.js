@@ -30,6 +30,15 @@ const VERBOSE = process.argv.includes("--verbose");
 const PAGE_ARG = process.argv.find((arg) => arg.startsWith("--page="));
 const PAGE_DIR_ARG = PAGE_ARG ? PAGE_ARG.slice("--page=".length) : undefined;
 
+// One hover contract test per skin, discovered from the sheets themselves. A
+// fourth skin gets the runtime check without anyone remembering to add a test;
+// a sheet missing from the page's registry fails the "paints the skin" check.
+const THEME_IDS = fs.readdirSync(path.join(__dirname, "..", "frontend", "public"))
+    .map((name) => /^theme-([a-z0-9]+)\.css$/.exec(name))
+    .filter(Boolean)
+    .map((match) => match[1])
+    .sort();
+
 // --------------------------------------------------------------- the browser
 
 function sleep(ms) {
@@ -551,6 +560,30 @@ function hoverMotionChecks(skin, running, declared) {
     ];
 }
 
+function hoverTest(id) {
+    return {
+        name: "hover: the " + id + " skin's card motion is composited",
+        // Ask for the skin explicitly: a stored pick from an earlier test must
+        // not make this one quietly measure a different sheet.
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            const skin = JSON.parse(await page.evaluate(`JSON.stringify({
+                theme: document.documentElement.dataset.theme,
+                href: document.getElementById("themeSkin").getAttribute("href")
+            })`));
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return [
+                check(id + ": the page paints the skin under test",
+                    skin.theme === id && skin.href === "theme-" + id + ".css",
+                    skin.theme + " / " + skin.href)
+            ].concat(hoverMotionChecks(id, running, declared));
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -578,6 +611,40 @@ function artworkInvariants(d) {
         check("the grid does not overflow horizontally", d.gridOverflow === 0, d.gridOverflow),
         check("artwork and placeholders are exclusive", d.withArt + d.placeholders === d.cards,
             d.withArt + " art + " + d.placeholders + " placeholder for " + d.cards + " cards")
+    ];
+}
+
+// Every aspect-ratio frame in a detail view must render at a real size. A rail
+// card is a <button>; WebKit's UA sheet gives it `align-items: flex-start`, so
+// a poster holding only absolutely positioned art can collapse to 2×3px while
+// every other assertion still passes. This scans the whole view instead of one
+// named selector, so a rail added later is covered without a new test entry.
+async function shapeInvariants(page, selector) {
+    const view = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const root = document.querySelector(${JSON.stringify(selector)});
+        if (!root) return { found: false, frames: [] };
+        const frames = [];
+        root.querySelectorAll("*").forEach((el) => {
+            const declared = getComputedStyle(el).aspectRatio;
+            if (!/^[\\d.]+\\s*\\/\\s*[\\d.]+$/.test(declared)) return;
+            if (!el.getClientRects().length) return;
+            const r = el.getBoundingClientRect();
+            frames.push({
+                cls: el.getAttribute("class") || el.tagName,
+                w: Math.round(r.width),
+                h: Math.round(r.height)
+            });
+        });
+        return { found: true, frames };
+    })())`));
+
+    const collapsed = view.frames.filter((f) => f.w < 24 || f.h < 24);
+    return [
+        check(selector + ": renders its aspect-ratio artwork",
+            view.found && view.frames.length > 0, view.frames.length + " frames"),
+        check(selector + ": no aspect-ratio frame collapses below 24px",
+            collapsed.length === 0,
+            collapsed.map((f) => f.cls + " " + f.w + "×" + f.h).join("; "))
     ];
 }
 
@@ -882,6 +949,7 @@ const TESTS = [
 
             await page.evaluate(`document.querySelector("#movieGrid .music-card").click(); true`);
             await page.waitFor(`document.querySelectorAll("#songView .lyrics-line").length > 0`);
+            const shapes = await shapeInvariants(page, "#songView");
 
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
                 browseHidden: document.getElementById("browseView").classList.contains("hidden"),
@@ -986,7 +1054,7 @@ const TESTS = [
                 check("back returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title),
                 check("back hides the player", back.playerHidden, back.playerHidden)
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -998,6 +1066,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .movie-card").click(); true`);
             await page.waitFor(`window.__preview.stats().movieDetailArtDone
                 && document.querySelectorAll("#movieView .movie-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#movieView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1163,7 +1232,7 @@ const TESTS = [
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Movies",
                     back.cards + " / " + back.title)
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -1175,6 +1244,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .book-card").click(); true`);
             await page.waitFor(`window.__preview.stats().bookDetailArtDone
                 && document.querySelectorAll("#bookView .book-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#bookView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1303,7 +1373,7 @@ const TESTS = [
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Books",
                     back.cards + " / " + back.title)
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -1315,6 +1385,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .game-card").click(); true`);
             await page.waitFor(`window.__preview.stats().gameDetailArtDone
                 && document.querySelectorAll("#gameView .game-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#gameView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1495,7 +1566,7 @@ const TESTS = [
                         && sparse.platforms === 0 && sparse.stills === 1,
                     sparse.facts + " facts / " + sparse.chips + " chips / "
                         + sparse.platforms + " platforms / " + sparse.stills + " stills")
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -2672,39 +2743,7 @@ const TESTS = [
             ];
         }
     },
-    {
-        name: "hover: Starry Night's card motion is composited",
-        path: "/movie-page/index.html",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("starry", running, declared);
-        }
-    },
-    {
-        name: "hover: Liquid Neon's card motion is composited",
-        path: "/movie-page/index.html?theme=liquidneon",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("liquidneon", running, declared);
-        }
-    },
-    {
-        name: "hover: Dark Platinum's card motion is composited",
-        path: "/movie-page/index.html?theme=darkplatinum",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("darkplatinum", running, declared);
-        }
-    },
+    ...THEME_IDS.map(hoverTest),
     {
         name: "responsive: one grid ladder serves every width",
         path: "/movie-page/index.html",
