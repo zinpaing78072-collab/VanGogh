@@ -36,8 +36,13 @@ export function initialState(): AppState {
     collectionScroll: 0,
     profile: {
       name: "John",
-      memberSince: "March, 2024",
+      username: "john",
+      email: "john@example.com",
+      photo: null,
+      createdAt: "2024-03-14T09:21:00Z",
+      status: "Active",
       editing: false,
+      passwordOpen: false,
     },
     library: {
       status: "idle",

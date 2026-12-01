@@ -1,6 +1,6 @@
 ---
 title: "Features — what VanGogh ships and the settled roadmap"
-date: 2026-11-30
+date: 2026-12-01
 project: "[[VanGogh]]"
 tags: [features, inventory, roadmap]
 status: current
@@ -38,9 +38,11 @@ contract.
   on a collection's page, never on a lane card. See `docs/collections.md`.
 - **Three skins** — Starry Night (default), Liquid Neon, Dark Platinum, swapped
   live from Settings. See `docs/themes.md`.
-- **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. Profile is a
-  presentation slice (no store); Home, notifications, `Menu` and `Library` are
-  shell chrome.
+- **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. **Profile** keeps
+  its identity in the session store and ships the hand-drawn page with Edit
+  Profile and Change Password dialogs; password verification and OTP delivery are
+  a clearly labelled local mock until accounts land. Home, notifications, `Menu`
+  and `Library` are shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)

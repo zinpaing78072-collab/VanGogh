@@ -6,6 +6,7 @@ import {
   browseTitle,
   cancelProfileEdit,
   closeProfile,
+  closeProfilePassword,
   closeSettings,
   escapeProfile,
   failBrowse,
@@ -14,6 +15,7 @@ import {
   finishDetail,
   openDetail,
   openProfile,
+  openProfilePassword,
   openSettings,
   rememberView,
   saveProfileEdit,
@@ -257,27 +259,74 @@ describe("profile round-trip", () => {
     expect(getState().view).toBe("browse");
   });
 
-  it("saves a trimmed name and keeps a blank field", () => {
+  it("unwinds the password dialog before the editor and the page", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit("  Vincent  ", "   ");
+    openProfilePassword();
+    expect(getState().profile.passwordOpen).toBe(true);
+
+    escapeProfile();
+    expect(getState().profile.passwordOpen).toBe(false);
+    expect(getState().profile.editing).toBe(true);
+    expect(getState().view).toBe("profile");
+
+    escapeProfile();
+    expect(getState().profile.editing).toBe(false);
+    expect(getState().view).toBe("profile");
+
+    escapeProfile();
+    expect(getState().view).toBe("browse");
+  });
+
+  it("saves the trimmed identity and keeps the read-only facts", () => {
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({
+      name: "  Vincent  ",
+      username: " vincent ",
+      email: " vincent@example.com ",
+      photo: "data:image/png;base64,AA",
+    });
 
     const profile = getState().profile;
     expect(profile.name).toBe("Vincent");
-    expect(profile.memberSince).toBe("March, 2024");
+    expect(profile.username).toBe("vincent");
+    expect(profile.email).toBe("vincent@example.com");
+    expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
+    expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
   });
 
   it("cancels without touching the stored identity", () => {
     openProfile();
     startProfileEdit();
+    openProfilePassword();
     cancelProfileEdit();
 
     expect(getState().profile).toMatchObject({
       name: "John",
-      memberSince: "March, 2024",
+      username: "john",
+      email: "john@example.com",
+      photo: null,
+      createdAt: "2024-03-14T09:21:00Z",
+      status: "Active",
       editing: false,
+      passwordOpen: false,
     });
+  });
+
+  it("closes both dialogs when leaving the page", () => {
+    openProfile();
+    startProfileEdit();
+    openProfilePassword();
+    closeProfilePassword();
+    openProfilePassword();
+    closeProfile();
+
+    expect(getState().view).toBe("browse");
+    expect(getState().profile.editing).toBe(false);
+    expect(getState().profile.passwordOpen).toBe(false);
   });
 
   it("leaves the page when the user picks a form", () => {
