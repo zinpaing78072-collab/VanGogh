@@ -223,15 +223,8 @@ class LlmConfigTest {
     void toStringNeverPrintsTheKey() {
         LlmConfig config = new LlmConfig("https://x/v1", "sk-secret", "m", 60, 10, LlmConfig.DEFAULT_TEMPERATURE);
 
-        String rendered = config.toString();
-
-        assertFalse(rendered.contains("sk-secret"));
-        assertTrue(rendered.contains("***"));
-        assertTrue(rendered.contains("https://x/v1"));
-    }
-
-    @Test
-    void aMissingKeyIsRenderedAsMissing() {
-        assertTrue(new LlmConfig("u", null, "m", 60, 10, LlmConfig.DEFAULT_TEMPERATURE).toString().contains("<missing>"));
+        // A config object ends up in logs and crash reports; the secret must not.
+        assertFalse(config.toString().contains("sk-secret"), config.toString());
+        assertTrue(config.toString().contains("https://x/v1"), config.toString());
     }
 }

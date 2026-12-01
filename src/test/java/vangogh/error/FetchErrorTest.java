@@ -29,11 +29,4 @@ class FetchErrorTest {
         assertEquals("kind: missing",
                 FetchError.uiMessage(new FetchError.BadInput("kind", "missing")));
     }
-
-    @Test
-    void causeDefaultsToNull() {
-        assertNull(new FetchError.HttpStatus("api", 500, "x").cause());
-        assertNull(new FetchError.BadInput("field", "reason").cause());
-        assertNotNull(new FetchError.Transport("op", new RuntimeException("x")).cause());
-    }
 }

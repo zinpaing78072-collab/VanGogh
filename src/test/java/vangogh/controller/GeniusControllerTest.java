@@ -179,16 +179,29 @@ class GeniusControllerTest {
     }
 
     @Test
-    void requestSongDetailDoesNotBlockTheCallingThread() {
-        GeniusController controller = new GeniusController(new SlowService());
+    void requestSongDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        GeniusController controller = new GeniusController(new GeniusMusicService() {
+            @Override
+            public Either<FetchError, SongDetail> songDetail(String id) {
+                gate.enter();
+                return Either.right(DETAIL);
+            }
 
-        long start = System.nanoTime();
+            @Override
+            public Option<String> posterDataUri(String posterUrl) {
+                return Option.some("data:image/jpeg;base64,stubbed");
+            }
+        });
+
         int gen = controller.requestSongDetail("8434253");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertTrue(elapsedMs < 250,
-                "requestSongDetail blocked for " + elapsedMs + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollSongDetail(gen).status(),
+                "requestSongDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test
