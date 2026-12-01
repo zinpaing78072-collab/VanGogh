@@ -72,23 +72,19 @@ export class Settings {
 
   setVendorStatus(status) {
     const list = this.root.querySelector('#vendor-list');
-    const line = document.querySelector('#vendor-line');
     if (!list) return;
     const labels = {
       gsap: 'GSAP transitions',
       three: 'Three.js scene',
       wavesurfer: 'WaveSurfer waveform',
       howler: 'Howler playback',
-      jsmediatags: 'Metadata reader',
+      musicmetadata: 'music-metadata reader',
+      jsmediatags: 'jsmediatags fallback',
       butterchurn: 'Butterchurn MilkDrop',
       butterchurnPresets: 'MilkDrop presets'
     };
     list.innerHTML = Object.entries(status).map(([key, value]) => `
       <li><span>${escapeHtml(labels[key] || key)}</span>
         <span class="${value === 'ready' ? 'ready' : value === 'idle' ? '' : 'fallback'}">${escapeHtml(value)}</span></li>`).join('');
-    if (line) {
-      const ready = Object.values(status).filter((value) => value === 'ready').length;
-      line.textContent = `${ready}/${Object.keys(status).length} enhancers loaded · native fallbacks active`;
-    }
   }
 }

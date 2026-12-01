@@ -1,0 +1,83 @@
+/* Van Gogh — Starry Night Alt (theme id: starryalt)
+
+   An alternate read of the default skin. It keeps Starry Night's palette — base
+   already declares it, so no role token is re-declared here — and changes only
+   the sky: the prototype's vector night (starry-alt.svg) behind a frosted veil
+   carrying the circular "spiral" groove texture, drawn as concentric repeating
+   radial gradients instead of the default skin's bitmap grain.
+
+   Loaded last by index.html so its declarations win without !important.
+   `--ring-*` is private to this sheet; shared sheets reference role tokens only.
+ */
+
+:root {
+    /* Private ring palette for the spiral grooves. */
+    --ring-gold: rgba(244, 211, 94, 0.06);
+    --ring-ice: rgba(127, 166, 201, 0.05);
+}
+
+/* The search bar's right side: AI toggle, then the Search button. Both are
+   absolutely positioned inside .search-bar, so their offsets belong to the
+   theme that sizes the button. */
+.search-input {
+    padding: 12px 148px 12px 18px;
+}
+
+.search-btn {
+    right: 10px;
+}
+
+.ai-toggle {
+    right: 104px;
+}
+
+/* Without backdrop-filter the glass cannot frost, so the panels become firmer
+   tints instead of turning transparent. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root {
+        --panel: rgba(16, 27, 45, 0.92);
+        --panel-inset: rgba(11, 19, 33, 0.9);
+    }
+}
+
+/* Starry Night Alt backdrop — the prototype's vector sky behind a frosted veil */
+.sky {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    background: url("starry-alt.svg") center/cover no-repeat var(--bg);
+}
+
+.veil {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    /* The vector sky is already flat art with small stars; a light blur keeps it
+       legible, where the default skin's 10px haze would erase the 1–2px dots. */
+    -webkit-backdrop-filter: blur(2px) saturate(1.2) brightness(1.05);
+    backdrop-filter: blur(2px) saturate(1.2) brightness(1.05);
+    background: linear-gradient(180deg,
+        rgba(127, 166, 201, 0.07),
+        rgba(127, 166, 201, 0.14));
+}
+
+.veil::before { /* concentric grooves — the prototype's circular spiral texture */
+    content: "";
+    position: absolute;
+    inset: 0;
+    /* 2px bands, not 1px: a 1px ring every 5px aliases into a moiré grid on a
+       1x raster, which reads as scanlines rather than a groove. */
+    background-image:
+        repeating-radial-gradient(circle at 24% 20%,
+            var(--ring-gold) 0 2px, transparent 2px 22px),
+        repeating-radial-gradient(circle at 76% 74%,
+            var(--ring-ice) 0 2px, transparent 2px 32px);
+}
+
+.veil::after { /* frost settling at the edges */
+    content: "";
+    position: absolute;
+    inset: 0;
+    box-shadow: inset 0 0 130px 24px rgba(127, 166, 201, 0.20);
+}

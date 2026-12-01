@@ -177,13 +177,16 @@
     };
     var LLM_CONFIG_PATH = "~/.van-gogh/llm.conf";
 
-    // Theme: one stored id, and the same two-row registry ThemeConfig.KNOWN
-    // holds in Java — the page renders its chips from this reply, so the mock
-    // must not invent a third list either.
+    // Theme: one stored id, and the same registry ThemeConfig.KNOWN holds in
+    // Java — one row per skin. The page renders its chips from this reply, so
+    // the mock must not invent a second list either.
     var THEMES = [
         { id: "starry", label: "Starry Night" },
         { id: "liquidneon", label: "Liquid Neon" },
-        { id: "darkplatinum", label: "Dark Platinum" }
+        { id: "darkplatinum", label: "Dark Platinum" },
+        { id: "starryalt", label: "Starry Night Alt" },
+        { id: "liquidneonalt", label: "Liquid Neon Alt" },
+        { id: "darkplatinumalt", label: "Dark Platinum Alt" }
     ];
     var theme = {
         id: new URLSearchParams(location.search).get("theme") || "starry",
