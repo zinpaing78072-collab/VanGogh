@@ -1,4 +1,4 @@
-import { uid, hashString, fileNameFromPath, isAudioName, readTextFile, downloadJSON } from '../utils.js';
+import { hashString, isAudioName, readTextFile, downloadJSON } from '../utils.js';
 import { readMetadata } from './MetadataReader.js';
 
 const STORAGE_KEY = 'vangogh.music-player.prototype.v1';
@@ -30,8 +30,7 @@ export const DEFAULT_SETTINGS = {
   hud: true,
   visualizerQuality: 'high',
   sortBy: 'date-added',
-  sortDir: 'desc',
-  sidebarCollapsed: false
+  sortDir: 'desc'
 };
 
 function normalizeSettings(settings = {}) {
@@ -41,12 +40,11 @@ function normalizeSettings(settings = {}) {
   return merged;
 }
 
-/** Library state: local files, saved path strings, settings and JSON I/O. */
+/** Library state: local files, settings and JSON I/O. */
 export class MusicLibrary extends EventTarget {
   constructor() {
     super();
     this.tracks = [];
-    this.paths = [];
     this.settings = { ...DEFAULT_SETTINGS };
     this.eqState = null;
     this.metadataReader = null;
@@ -67,7 +65,6 @@ export class MusicLibrary extends EventTarget {
       if (saved?.tracks?.length) {
         this.tracks = saved.tracks.map((track) => ({ ...track, source: track.source || 'saved' }));
       }
-      if (Array.isArray(saved?.paths)) this.paths = saved.paths;
       if (saved?.settings) this.settings = normalizeSettings(saved.settings);
       this.eqState = saved?.eq || null;
     } catch { /* corrupt state: fall through to demo library */ }
@@ -98,7 +95,6 @@ export class MusicLibrary extends EventTarget {
     return {
       version: 1,
       savedAt: new Date().toISOString(),
-      paths: this.paths,
       settings: this.settings,
       eq: this.eqState,
       tracks: this.tracks.map((track) => ({
@@ -192,87 +188,6 @@ export class MusicLibrary extends EventTarget {
     return added;
   }
 
-  addPaths(input, { createTracks = true } = {}) {
-    let entries = [];
-    const text = String(input || '').trim();
-    if (!text) return [];
-    try {
-      const parsed = JSON.parse(text);
-      entries = (Array.isArray(parsed) ? parsed : parsed.paths || [])
-        .map((item) => (typeof item === 'string' ? { path: item } : item))
-        .filter((item) => item?.path);
-    } catch {
-      entries = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line) => ({ path: line }));
-    }
-
-    const added = [];
-    entries.forEach((entry) => {
-      const path = String(entry.path || '');
-      const name = entry.name || fileNameFromPath(path);
-      if (!path || this.paths.some((saved) => saved.path === path)) return;
-      const savedPath = {
-        id: uid('path'),
-        path,
-        name,
-        label: entry.label || '',
-        addedAt: Date.now(),
-        status: 'saved'
-      };
-      this.paths.push(savedPath);
-      const id = `path-${hashString(path).toString(36)}`;
-      if (createTracks && !this.tracks.some((track) => track.id === id)) {
-        this.tracks.push({
-          id,
-          name: name.replace(/\.[^.]+$/, ''),
-          artist: entry.artist || 'Saved path',
-          album: entry.album || 'Local file',
-          genre: '',
-          year: '',
-          path,
-          url: /^(https?:|blob:|data:|\.\/|\/)/i.test(path) ? path : path,
-          source: 'path',
-          status: 'saved',
-          addedAt: Date.now()
-        });
-      }
-      added.push(savedPath);
-    });
-
-    if (added.length) {
-      this.save();
-      this.emit('change', { tracks: this.tracks, paths: this.paths, added });
-    }
-    return added;
-  }
-
-  removePath(id) {
-    const index = this.paths.findIndex((entry) => entry.id === id);
-    if (index < 0) return false;
-    const [removed] = this.paths.splice(index, 1);
-    this.tracks = this.tracks.filter((track) => !(track.source === 'path' && track.path === removed.path));
-    this.save();
-    this.emit('change', { tracks: this.tracks, paths: this.paths, removed });
-    return true;
-  }
-
-  /** Best-effort: URL paths can be fetched directly; disk paths need a host
-   * with local-file permission, otherwise the player reports the failure. */
-  openSavedPaths() {
-    const opened = [];
-    this.paths.forEach((entry) => {
-      const track = this.tracks.find((item) => item.source === 'path' && item.path === entry.path);
-      if (!track) return;
-      track.url = entry.path;
-      track.status = 'linked';
-      opened.push(track);
-    });
-    if (opened.length) {
-      this.save();
-      this.emit('change', { tracks: this.tracks });
-    }
-    return opened;
-  }
-
   /* -------------------------------------------------------------- housekeep */
 
   removeTrack(id) {
@@ -343,7 +258,6 @@ export class MusicLibrary extends EventTarget {
   async importJSON(file) {
     const data = JSON.parse(await readTextFile(file));
     if (!data || typeof data !== 'object') throw new Error('Not a music-library JSON file.');
-    if (Array.isArray(data.paths)) this.addPaths(data.paths.map((path) => (typeof path === 'string' ? path : path.path)).filter(Boolean).join('\n'));
     if (Array.isArray(data.tracks)) {
       const existing = new Set(this.tracks.map((track) => track.id));
       data.tracks.forEach((raw) => {
@@ -355,7 +269,7 @@ export class MusicLibrary extends EventTarget {
     if (data.settings) this.settings = normalizeSettings(data.settings);
     if (data.eq) this.eqState = data.eq;
     this.save();
-    this.emit('change', { tracks: this.tracks, paths: this.paths, imported: true });
+    this.emit('change', { tracks: this.tracks, imported: true });
     return data;
   }
 

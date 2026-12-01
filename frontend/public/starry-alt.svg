@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <rect width="1600" height="900" fill="#101B2D"/>
+  <g fill="#F4D35E" opacity=".55">
+    <circle cx="180" cy="120" r="2"/><circle cx="342" cy="286" r="1.6"/><circle cx="512" cy="94" r="2.4"/>
+    <circle cx="738" cy="220" r="1.4"/><circle cx="918" cy="130" r="2"/><circle cx="1124" cy="310" r="1.6"/>
+    <circle cx="1380" cy="180" r="2.2"/><circle cx="1510" cy="420" r="1.5"/><circle cx="220" cy="520" r="1.8"/>
+    <circle cx="620" cy="640" r="2"/><circle cx="1010" cy="700" r="1.6"/><circle cx="1300" cy="620" r="2.3"/>
+  </g>
+  <g stroke="#7FA6C9" fill="none" opacity=".22">
+    <circle cx="1240" cy="210" r="320" stroke-width="1"/>
+    <circle cx="1240" cy="210" r="470" stroke-width="1"/>
+    <path d="M-60 760 C 340 560, 720 940, 1120 640 S 1580 520, 1720 680" stroke-width="2"/>
+    <path d="M-60 830 C 320 650, 760 990, 1180 720 S 1600 600, 1720 740" stroke-width="1"/>
+  </g>
+  <g fill="#D8A931" opacity=".18">
+    <circle cx="1240" cy="210" r="120"/><circle cx="250" cy="780" r="62"/>
+  </g>
+  <rect width="1600" height="900" fill="none" stroke="#7FA6C9" stroke-opacity=".12" stroke-width="2"/>
+</svg>

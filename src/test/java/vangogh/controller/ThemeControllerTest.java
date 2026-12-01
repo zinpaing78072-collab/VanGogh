@@ -29,11 +29,15 @@ class ThemeControllerTest {
         assertEquals("ok", reply.status());
         assertNull(reply.error());
         assertEquals("starry", reply.theme());
-        assertEquals(List.of("starry", "liquidneon", "darkplatinum"),
+        assertEquals(List.of("starry", "liquidneon", "darkplatinum",
+                        "starryalt", "liquidneonalt", "darkplatinumalt"),
                 reply.themes().stream().map(t -> t.id()).toList());
         assertEquals("Starry Night", reply.themes().get(0).label());
         assertEquals("Liquid Neon", reply.themes().get(1).label());
         assertEquals("Dark Platinum", reply.themes().get(2).label());
+        assertEquals("Starry Night Alt", reply.themes().get(3).label());
+        assertEquals("Liquid Neon Alt", reply.themes().get(4).label());
+        assertEquals("Dark Platinum Alt", reply.themes().get(5).label());
     }
 
     @Test

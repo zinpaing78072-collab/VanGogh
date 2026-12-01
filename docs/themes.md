@@ -1,7 +1,11 @@
 # Themes
 
-The app ships three skins — **Starry Night** (default), **Liquid Neon**, **Dark
-Platinum** — and a theme is a CSS file, not a mode in the code.
+The app ships six skins — **Starry Night** (default), **Liquid Neon**, **Dark
+Platinum**, and their **Alt** siblings (Starry Night Alt, Liquid Neon Alt, Dark
+Platinum Alt) — and a theme is a CSS file, not a mode in the code. The Alt skins
+keep their base palette and swap the backdrop for the music-player prototype's
+vector sky plus a circular "spiral" groove texture drawn with repeating radial
+gradients on `.veil::before`.
 
 ## The files
 
