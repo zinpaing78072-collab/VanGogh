@@ -516,15 +516,6 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
             <span className="song-tag">
               SONG{detail.year ? ` · ${detail.year}` : ""}
             </span>
-            <button
-              type="button"
-              className="song-play"
-              data-action="play"
-              aria-label="Play"
-              onClick={togglePlayer}
-            >
-              ▶
-            </button>
           </div>
         </div>
 

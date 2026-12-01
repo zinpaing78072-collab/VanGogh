@@ -960,8 +960,6 @@ const TESTS = [
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
                 dummyMarks: document.querySelectorAll("#songView .dummy-mark").length,
-                playerVisible: !document.getElementById("playerBar").classList.contains("hidden"),
-                playerDuration: document.getElementById("playerDuration").textContent,
                 artShown: !!document.querySelector("#songView .song-art-img:not(.hidden)"),
                 language: ((document.querySelector("#songView .song-lang") || {}).textContent || "")
                     .replace(/\\s+/g, " ").trim(),
@@ -1006,7 +1004,6 @@ const TESTS = [
                 && document.getElementById("songView").classList.contains("hidden")`);
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 cards: document.querySelectorAll("#movieGrid .movie-card").length,
-                playerHidden: document.getElementById("playerBar").classList.contains("hidden"),
                 title: document.getElementById("sectionTitle").textContent
             })`));
 
@@ -1048,12 +1045,9 @@ const TESTS = [
                 check("identity tile carries the Play pill and Genius link",
                     d.headPlay === 1 && d.headGenius === 1,
                     d.headPlay + "/" + d.headGenius),
-                check("player shows the dummy 4:12 length",
-                    d.playerVisible && d.playerDuration === "4:12", d.playerDuration),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("back returns to the intact card grid",
-                    back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title),
-                check("back hides the player", back.playerHidden, back.playerHidden)
+                    back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title)
             ].concat(shapes);
         }
     },

@@ -30,7 +30,6 @@ import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
 import { GameDetailView } from "../components/detail/game/GameDetailView";
-import { PlayerBar } from "../components/detail/song/PlayerBar";
 import { cn } from "../lib/cn";
 
 export function App() {
@@ -131,8 +130,6 @@ export function App() {
           >
             <GameDetailView />
           </section>
-
-          <PlayerBar />
         </div>
       </div>
     </>
