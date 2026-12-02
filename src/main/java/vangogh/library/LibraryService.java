@@ -19,6 +19,7 @@ import vangogh.storage.model.Poster;
 import vangogh.storage.model.QueueFilter;
 import vangogh.storage.model.SavedEntry;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,8 @@ public final class LibraryService implements AutoCloseable {
 
     private static final String SEED_RESOURCE = "/library/seed.json";
     private static final String COLLECTION_SEED_RESOURCE = "/library/collections.json";
+    private static final String SEED_POSTER_RESOURCE = "/library/seed-posters/";
+    private static final String SEED_POSTER_MIME = "image/jpeg";
 
     /**
      * A card poster is ~35 KB at w342; anything past half a megabyte is a
@@ -349,9 +352,36 @@ public final class LibraryService implements AutoCloseable {
         for (LibraryItem item : seed) {
             if (item != null && !item.id().isBlank()) {
                 save(item);
+                seedPoster(item);
             }
         }
         seedCollections();
+    }
+
+    /**
+     * Writes the bundled card poster for one seed row, when the resource ships.
+     * The file name is the storage source with {@code :} replaced by {@code -},
+     * so adding a sample poster is a file drop, not a manifest edit. A missing
+     * file is the normal case for rows that only have a network URL.
+     */
+    private void seedPoster(LibraryItem item) {
+        byte[] bytes = readResource(SEED_POSTER_RESOURCE
+                + source(item).replace(':', '-') + ".jpg");
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_POSTER_BYTES) {
+            return;
+        }
+        items.bySource(source(item))
+                .peek(stored -> stored.peek(row ->
+                        items.writePoster(row.id(), bytes, SEED_POSTER_MIME)));
+    }
+
+    /** Classpath read as a value: a missing sample asset is never a startup error. */
+    private static byte[] readResource(String resource) {
+        try (InputStream stream = LibraryService.class.getResourceAsStream(resource)) {
+            return stream == null ? null : stream.readAllBytes();
+        } catch (IOException unreadable) {
+            return null;
+        }
     }
 
     /**

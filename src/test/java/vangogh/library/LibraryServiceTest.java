@@ -240,7 +240,12 @@ class LibraryServiceTest {
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("music")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("book")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("game")));
-        assertTrue(seeded.stream().allMatch(item -> !item.artUrl().isBlank()));
+        // Every form keeps at least one art-bearing row for the artwork stream;
+        // the rest are Home seeds and ship without a network URL.
+        for (String form : List.of("movie", "music", "book", "game")) {
+            assertTrue(seeded.stream().anyMatch(item ->
+                    item.form().equals(form) && !item.artUrl().isBlank()), form);
+        }
 
         ok(first.remove("movie:27205"));
         int afterRemoval = ok(first.load()).size();
@@ -249,6 +254,20 @@ class LibraryServiceTest {
         LibraryService second = new LibraryService(db, true);
         assertEquals(afterRemoval, ok(second.load()).size());
         assertFalse(ok(second.load()).stream().anyMatch(item -> item.id().equals("27205")));
+    }
+
+    @Test
+    void theSampleLibrarySeedsItsBundledPosters() {
+        LibraryService library = new LibraryService(temp.resolve("seeded-posters.db"), true);
+
+        for (LibraryItem item : ok(library.load())) {
+            if (!item.artUrl().isBlank()) {
+                assertTrue(ok(library.poster(item.form(), item.id())).isDefined(), item.key());
+            }
+        }
+
+        // A row without bundled art stays on the artwork stream.
+        assertTrue(ok(library.poster("movie", "603")).isEmpty());
     }
 
     @Test

@@ -57,11 +57,15 @@ Notes:
 
 ## Sample data
 
-`src/main/resources/library/seed.json` ships 18 real rows (six movies, five
-songs, four books, three games) with real source ids and artwork URLs. The service
-seeds them only when the queue is empty, so a first run has content and a second
-never resurrects a removed row. `preview/fixtures.js` carries a smaller seven-row
-fixture of the same shape.
+`src/main/resources/library/seed.json` ships real sample rows for every form; 18
+of them carry artwork URLs. The service seeds them only when the queue is empty,
+so a first run has content and a second never resurrects a removed row.
+
+The 18 art-bearing rows also ship a card poster under
+`src/main/resources/library/seed-posters/<provider>-<id>.jpg`; the seeder writes
+those bytes into `item.poster`, so the first My Lists open paints them from SQLite
+without a network call. A row without a bundled file stays on the artwork stream.
+`preview/fixtures.js` carries a smaller seven-row fixture of the same shape.
 
 ## Page
 
