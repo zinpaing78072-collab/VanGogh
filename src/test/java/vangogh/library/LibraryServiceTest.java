@@ -240,7 +240,12 @@ class LibraryServiceTest {
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("music")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("book")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("game")));
-        assertTrue(seeded.stream().allMatch(item -> !item.artUrl().isBlank()));
+        // Every form keeps at least one art-bearing row for the artwork stream;
+        // the rest are Home seeds and ship without a network URL.
+        for (String form : List.of("movie", "music", "book", "game")) {
+            assertTrue(seeded.stream().anyMatch(item ->
+                    item.form().equals(form) && !item.artUrl().isBlank()), form);
+        }
 
         ok(first.remove("movie:27205"));
         int afterRemoval = ok(first.load()).size();
