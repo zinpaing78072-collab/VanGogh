@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en" data-theme="starry">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Home prototypes — Van Gogh</title>
+<link rel="stylesheet" href="../../../frontend/src/styles/base.css">
+<link rel="stylesheet" href="../../../frontend/public/theme-starry.css">
+<link rel="stylesheet" href="proto.css">
+</head>
+<body>
+<div class="sky" aria-hidden="true"></div>
+<div class="veil" aria-hidden="true"></div>
+
+<div class="proto-page">
+  <header class="proto-hero">
+  <p class="proto-eyebrow">Van Gogh · prototype · 2026-12-01</p>
+  <h1 class="proto-h1">Home, four ways</h1>
+  <p class="proto-lede">
+    Four static directions for the Home screen described in
+    <a href="../../superpowers/specs/2026-12-01-home-screen-design.md">the Home spec</a>.
+    They exist to settle the layout, density and disclosure questions before the
+    React slice is built. Same real shell, same seeded set, no IPC and no build step.
+  </p>
+  <p class="proto-meta">
+    Run: <code>node serve.cjs</code> from this folder, or any static server rooted
+    at the repo. <code>file://</code> works too. Flip variants with the floating bar
+    or <kbd>←</kbd>/<kbd>→</kbd>.
+  </p>
+  </header>
+
+  <div class="proto-grid">
+    <a class="proto-card" href="v1-rails.html">
+      <div class="proto-preview pw-rail" aria-hidden="true">
+        <div class="pw-title"></div>
+        <div class="pw-row"><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i></div>
+        <div class="pw-row"><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i></div>
+        <div class="pw-row"><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i><i class="pw-block"></i></div>
+      </div>
+      <div class="proto-card-body">
+        <p class="proto-kicker">The spec, literally</p>
+        <h2>Four rails</h2>
+        <p>Four horizontal shelves in sidebar order, each with its own skeleton, empty line, error and Retry. Cards are the grid card, save controls included. The shelves loop on their own — neighbours run opposite ways and reverse every 12 s.</p>
+        <span class="proto-open">Open prototype →</span>
+      </div>
+    </a>
+
+    <a class="proto-card" href="v2-quadrants.html">
+      <div class="proto-preview" aria-hidden="true">
+        <div class="pw-quad">
+          <div class="pw-panel"><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+          <div class="pw-panel"><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+          <div class="pw-panel"><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+          <div class="pw-panel"><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+        </div>
+      </div>
+      <div class="proto-card-body">
+        <p class="proto-kicker">Density first</p>
+        <h2>Quadrants</h2>
+        <p>All four shelves on screen at once: a 2×2 dashboard of compact rows. No horizontal scrolling and no hidden picks — but each card gives up its poster size.</p>
+        <span class="proto-open">Open prototype →</span>
+      </div>
+    </a>
+
+    <a class="proto-card" href="v3-console.html">
+      <div class="proto-preview" aria-hidden="true">
+        <div class="pw-console">
+          <div class="pw-side"></div>
+          <div><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+        </div>
+      </div>
+      <div class="proto-card-body">
+        <p class="proto-kicker">The set is the point</p>
+        <h2>Seed console</h2>
+        <p>A taste panel states the three seeds, when the set was built, and why the next one never moves the page. Four compact strips sit beside it, each with its source named.</p>
+        <span class="proto-open">Open prototype →</span>
+      </div>
+    </a>
+
+    <a class="proto-card" href="v4-digest.html">
+      <div class="proto-preview" aria-hidden="true">
+        <div class="pw-digest">
+          <div>
+            <div class="pw-lead"><i class="pw-block"></i><span class="pw-copy"><i class="pw-line"></i><i class="pw-line"></i><i class="pw-line"></i></span></div>
+            <div class="pw-line"></div>
+            <div class="pw-line"></div>
+          </div>
+          <div class="pw-aside"><div class="pw-line"></div><div class="pw-line"></div><div class="pw-line"></div></div>
+        </div>
+      </div>
+      <div class="proto-card-body">
+        <p class="proto-kicker">Why, not just what</p>
+        <h2>Digest</h2>
+        <p>An editorial page: one lead pick per form with the reason it was chosen, a short also-list, and a colophon that names the seeds. The most readable, the least shelf-like.</p>
+        <span class="proto-open">Open prototype →</span>
+      </div>
+    </a>
+  </div>
+
+  <h2 class="proto-h2">States worth reviewing</h2>
+  <div class="proto-notes">
+    <div class="proto-note">
+      <h3>Search: four answers at once</h3>
+      <p>One query, four independent rows — two picks, an empty line, a failed network with Retry, and a row that fills when it is ready.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html?state=search">Search “cyberpunk”</a>
+        <a class="proto-state-link" href="v2-quadrants.html?state=search">Quadrants</a>
+        <a class="proto-state-link" href="v4-digest.html?state=search">Digest</a>
+      </div>
+    </div>
+    <div class="proto-note">
+      <h3>Print in flight</h3>
+      <p>Pressing Surprise while a background print is running shows four skeletons until it lands, then the prepared set. The page never moves on its own.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html?state=print">Print in flight</a>
+        <a class="proto-state-link" href="v3-console.html?state=print">Seed console</a>
+      </div>
+    </div>
+    <div class="proto-note">
+      <h3>Nothing to draw from</h3>
+      <p>The set on screen stays and one line says why. No key, nothing saved, and a failed print each get a different line — never four errors, never an empty page.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html?state=nokey">No AI key</a>
+        <a class="proto-state-link" href="v1-rails.html?state=nosaves">Nothing saved</a>
+        <a class="proto-state-link" href="v1-rails.html?state=fail">Print fails</a>
+      </div>
+    </div>
+    <div class="proto-note">
+      <h3>One row, no picks</h3>
+      <p>A row with no picks keeps its title and its line instead of disappearing. The cached set has no search query, so the line is the quiet one.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html?state=empty">Empty rows</a>
+        <a class="proto-state-link" href="v2-quadrants.html?state=empty">Quadrants</a>
+      </div>
+    </div>
+    <div class="proto-note">
+      <h3>Detail round-trip</h3>
+      <p>Click any card: the detail opens in place, the seed line and rows stay underneath, Back/Escape returns at the same scroll. Save from the detail or the card.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html">Open a card in rails</a>
+      </div>
+    </div>
+    <div class="proto-note">
+      <h3>Home resets</h3>
+      <p>Click Home while searching to restore the cached set; submit an empty box for the same result; click Home again and nothing happens. Tabbing through and pressing Enter opens a card.</p>
+      <div class="proto-links">
+        <a class="proto-state-link" href="v1-rails.html?state=search">Then click Home</a>
+      </div>
+    </div>
+  </div>
+
+  <h2 class="proto-h2">Coverage</h2>
+  <div class="proto-table-wrap">
+  <table class="proto-table">
+    <thead>
+      <tr><th scope="col">Feature</th><th scope="col">A · Rails</th><th scope="col">B · Quadrants</th><th scope="col">C · Console</th><th scope="col">D · Digest</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>Four rows in sidebar order</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Seed line under the title</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Per-row skeleton / empty / error / Retry</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Search result titles with the query</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Save controls on every card</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Detail in place, return at scroll</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>All four shelves above the fold</td><td class="no">—</td><td class="yes">●</td><td class="no">—</td><td class="no">—</td></tr>
+      <tr><td>No horizontal scrolling</td><td class="no">—</td><td class="yes">●</td><td class="no">—</td><td class="yes">●</td></tr>
+      <tr><td>Reasons shown on picks</td><td class="no">—</td><td>summary</td><td class="no">—</td><td class="yes">●</td></tr>
+      <tr><td>Page-level Surprise affordance</td><td class="no">—</td><td class="no">—</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Set provenance (built time, sources)</td><td class="no">—</td><td class="no">—</td><td class="yes">●</td><td class="yes">●</td></tr>
+      <tr><td>Full-size posters</td><td class="yes">●</td><td class="no">—</td><td>small</td><td>lead only</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 class="proto-h2">Notes for review</h2>
+  <div class="proto-notes">
+    <div class="proto-note">
+      <h3>What is real</h3>
+      <p>The shell (sidebar order, sticky header, search bar, AI toggle), the card shapes, the role tokens, the Starry Night backdrop and the card ladder all come from <code>frontend/</code>. The pages link the real <code>base.css</code> and <code>theme-starry.css</code>; only the Home layout is local. Artwork is the app's committed poster set.</p>
+    </div>
+    <div class="proto-note">
+      <h3>What is invented</h3>
+      <p>The sets, seed choices, pick reasons and build times are sample copy in <code>data.js</code>. There is no model call: Surprise flips between two prepared sets and the print indicator in the prototype bar is harness-only. Nothing persists across a reload.</p>
+    </div>
+    <div class="proto-note">
+      <h3>Open questions</h3>
+      <p>Rails or quadrants? Does Home need a page-level Surprise and a provenance panel, or is the header enough? Should reasons appear on Home at all? Does the header survive four controls (AI, Surprise, Search, input) at 900 px? Those are the calls these four pages make cheaper.</p>
+    </div>
+  </div>
+
+  <p class="proto-foot">
+    Prototype only. The spec's settled decisions — no hero input, no “See all”, no
+    four-error page, no page change when a print lands — are honoured in all four
+    directions. Files: <code>home.css</code> is the candidate layout;
+    <code>proto.css</code> and the bottom bar are throwaway harness.
+  </p>
+</div>
+</body>
+</html>
