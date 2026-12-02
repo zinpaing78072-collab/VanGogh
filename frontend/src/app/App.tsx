@@ -87,7 +87,10 @@ export function App() {
         />
 
         <div className="main-column">
-          <Header domain={domain} />
+          {/* My Music owns the full column: its top bar replaces the search
+              header, exactly like the standalone prototype. Every other view
+              keeps the app header. */}
+          {view !== "mymusic" && <Header domain={domain} />}
 
           <BrowseView hidden={view !== "browse"} />
 

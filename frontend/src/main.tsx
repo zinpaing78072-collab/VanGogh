@@ -7,7 +7,7 @@ import "./styles/game-detail.css";
 import "./styles/settings.css";
 import "./styles/profile.css";
 import "./styles/library.css";
-import "./styles/music-player.css";
+import "./styles/music-prototype.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";
 import { initTheme } from "./theme/theme";

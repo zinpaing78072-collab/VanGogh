@@ -127,7 +127,7 @@ export const DEMO_TRACKS: Track[] = ALBUMS.flatMap((album, albumIndex) =>
     album: album.album,
     genre: album.genre,
     year: album.year,
-    // Deterministic, 2:30–5:19, so the list and the dock show realistic times.
+    // Deterministic, 2:30ΓÇô5:19, so the list and the dock show realistic times.
     duration: 150 + ((albumIndex * 37 + trackIndex * 23) % 170),
     path: "",
     demo: true,

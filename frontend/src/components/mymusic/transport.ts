@@ -108,12 +108,18 @@ export function createTimerTransport(): Transport {
   };
 }
 
+export type RepeatMode = "off" | "all" | "one";
+
 /** What the dock needs: the transport plus the queue the track came from. */
 export interface PlayerSnapshot extends TransportSnapshot {
   queueLength: number;
   queueIndex: number;
+  /** The queue itself, so the Queue view and the dock can agree. */
+  queue: readonly Track[];
   canPrevious: boolean;
   canNext: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
 }
 
 export interface PlayerStore {
@@ -126,11 +132,15 @@ export interface PlayerStore {
   next(): void;
   previous(): void;
   seek(seconds: number): void;
+  toggleShuffle(): void;
+  cycleRepeat(): void;
 }
 
 export function createPlayerStore(transport: Transport): PlayerStore {
   let queue: Track[] = [];
   let index = -1;
+  let shuffle = false;
+  let repeat: RepeatMode = "off";
   let snapshot: PlayerSnapshot = read();
   const listeners = new Set<() => void>();
 
@@ -138,10 +148,13 @@ export function createPlayerStore(transport: Transport): PlayerStore {
     const current = transport.snapshot();
     return {
       ...current,
+      queue,
       queueLength: queue.length,
       queueIndex: index,
       canPrevious: queue.length > 0,
       canNext: queue.length > 0,
+      shuffle,
+      repeat,
     };
   }
 
@@ -150,16 +163,38 @@ export function createPlayerStore(transport: Transport): PlayerStore {
     listeners.forEach((listener) => listener());
   }
 
+  /** A different index than the current one, so shuffle never repeats a row. */
+  function randomIndex(): number {
+    if (queue.length <= 1) return 0;
+    let next = index;
+    while (next === index) next = Math.floor(Math.random() * queue.length);
+    return next;
+  }
+
+  function advance(): boolean {
+    if (queue.length === 0) return false;
+    if (repeat === "one") {
+      transport.load(queue[index] as Track);
+      transport.play();
+      return true;
+    }
+    if (index + 1 < queue.length) {
+      index += 1;
+    } else if (repeat === "all") {
+      index = shuffle ? randomIndex() : 0;
+    } else {
+      return false;
+    }
+    transport.load(queue[index] as Track);
+    transport.play();
+    return true;
+  }
+
   // The timer transport marks `ended` once. A real element does the same, so
   // auto-advance lives here rather than inside the transport.
   transport.subscribe(() => {
     const current = transport.snapshot();
-    if (current.ended && !snapshot.ended && index + 1 < queue.length) {
-      index += 1;
-      transport.load(queue[index] as Track);
-      transport.play();
-      return;
-    }
+    if (current.ended && !snapshot.ended && advance()) return;
     notify();
   });
 
@@ -196,7 +231,7 @@ export function createPlayerStore(transport: Transport): PlayerStore {
       transport.pause();
     },
     next() {
-      start(index + 1);
+      start(shuffle ? randomIndex() : index + 1);
     },
     previous() {
       // The familiar rule: a few seconds in, "previous" restarts the track.
@@ -208,6 +243,14 @@ export function createPlayerStore(transport: Transport): PlayerStore {
     },
     seek(seconds) {
       transport.seek(seconds);
+    },
+    toggleShuffle() {
+      shuffle = !shuffle;
+      notify();
+    },
+    cycleRepeat() {
+      repeat = repeat === "off" ? "all" : repeat === "all" ? "one" : "off";
+      notify();
     },
   };
 }
