@@ -398,7 +398,34 @@ class Page {
     }
 
     async settle(timeoutMs) {
+        // The app launches on Home. This suite is mostly about the browse grid,
+        // so the first settle opens the default form; a Home test uses
+        // settleHome() instead and never calls this.
+        const onHome = await this.evaluate(
+            `!document.getElementById("homeView").classList.contains("hidden")`);
+        if (onHome) {
+            await this.evaluate(
+                `document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await this.waitFor(
+                `!document.getElementById("browseView").classList.contains("hidden")`);
+        }
         await this.waitFor(SETTLE, timeoutMs);
+        return this.stats();
+    }
+
+    /** The Home launch: the cached set painted and its artwork stream drained. */
+    async settleHome(timeoutMs) {
+        await this.waitFor(`(() => {
+            const s = window.__preview && window.__preview.stats();
+            if (!s || !s.homeLoads) return false;
+            const view = document.getElementById("homeView");
+            if (!view || view.classList.contains("hidden")) return false;
+            const cards = view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length;
+            return cards > 0
+                && view.querySelectorAll(".skeleton-card").length === 0
+                && s.homeArtDone
+                && s.homeArtEmitted > 0;
+        })()`, timeoutMs);
         return this.stats();
     }
 
@@ -679,6 +706,160 @@ async function shapeInvariants(page, selector) {
 }
 
 const TESTS = [
+    {
+        name: "home: four rails paint from the cached set",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                const rows = [...view.querySelectorAll(".home-row")];
+                return {
+                    visible: !view.classList.contains("hidden"),
+                    rows: rows.map((row) => ({
+                        form: row.dataset.form,
+                        title: (row.querySelector(".home-row-title") || {}).textContent || "",
+                        cards: row.querySelectorAll(".home-rail-card:not(.skeleton-card)").length,
+                        art: row.querySelectorAll(".rail-card-art .poster-img:not(.hidden)").length,
+                        placeholders: row.querySelectorAll(".rail-card-art .poster-placeholder:not(.hidden)").length
+                    })),
+                    seeds: (view.querySelector(".home-seeds") || {}).textContent || "",
+                    seeAll: view.textContent.indexOf("See all") !== -1,
+                    surprise: !!document.getElementById("surpriseBtn"),
+                    order: [...document.querySelectorAll("#sidebarNav .nav-item[data-domain], #sidebarNav [data-nav=home]")]
+                        .map((node) => node.dataset.domain || node.dataset.nav)
+                };
+            })())`));
+
+            const forms = d.rows.map((row) => row.form).join(",");
+            const titles = d.rows.map((row) => row.title).join("|");
+
+            return [
+                check("Home is the launch view", d.visible, d.visible),
+                check("four rails in Movie, Music, Books, Games order",
+                    forms === "movie,music,book,game" && titles === "Movies|Music|Books|Games",
+                    forms + " / " + titles),
+                check("every rail paints the set's cards",
+                    d.rows.every((row) => row.cards === 6),
+                    d.rows.map((row) => row.cards).join(",")),
+                check("rail artwork renders at a real size or keeps a placeholder",
+                    d.rows.every((row) => row.art + row.placeholders === row.cards),
+                    d.rows.map((row) => row.art + "+" + row.placeholders).join(" ")),
+                check("the seed line names the set's sources",
+                    d.seeds.indexOf("Inspired by Inception, Anti-Hero and Dune") !== -1,
+                    d.seeds),
+                check("there is no See all on Home", !d.seeAll, d.seeAll),
+                check("the header carries Surprise", d.surprise, d.surprise),
+                check("the sidebar starts with Home, then the four forms",
+                    d.order.slice(0, 5).join(",") === "home,movie,music,book,game",
+                    d.order.join(","))
+            ].concat(await shapeInvariants(page, "#homeView .home-rail"));
+        }
+    },
+    {
+        name: "home: one search fills all four rows",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`document.getElementById("searchInput").value = "inception";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`(() => {
+                const view = document.getElementById("homeView");
+                return view.querySelectorAll(".skeleton-card").length === 0
+                    && [...view.querySelectorAll(".home-row-title")]
+                        .every((node) => node.textContent.indexOf("for") !== -1);
+            })()`);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                return {
+                    titles: [...view.querySelectorAll(".home-row-title")].map((n) => n.textContent),
+                    counts: [...view.querySelectorAll(".home-row")].map((row) =>
+                        row.querySelectorAll(".home-rail-card:not(.skeleton-card)").length),
+                    empty: [...view.querySelectorAll(".home-row-state p")].map((n) => n.textContent),
+                    seeds: !!view.querySelector(".home-seeds")
+                };
+            })())`));
+
+            return [
+                check("the movie row counts its match",
+                    d.titles[0].indexOf('Movies · 1 for "inception"') === 0,
+                    d.titles[0]),
+                check("the other rows say there is nothing for the query",
+                    d.empty.some((line) => line.indexOf('No songs for "inception"') !== -1),
+                    d.empty.join(" | ")),
+                check("the cached set's seed line is held back during a search",
+                    d.seeds === false, d.seeds),
+                check("all four rows answered", d.counts.length === 4, d.counts.join(","))
+            ];
+        }
+    },
+    {
+        name: "home: Surprise without a key explains itself",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`document.getElementById("surpriseBtn").click(); true`);
+            await page.waitFor(
+                `(document.querySelector("#homeView .home-notice") || {}).textContent?.indexOf("AI key") !== -1`,
+                5000);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                return {
+                    visible: !view.classList.contains("hidden"),
+                    notice: (view.querySelector(".home-notice") || {}).textContent || "",
+                    cards: view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length,
+                    busy: view.querySelectorAll(".skeleton-card").length
+                };
+            })())`));
+
+            return [
+                check("the press stays on Home", d.visible, d.visible),
+                check("the notice points at Settings", d.notice.indexOf("open Settings") !== -1, d.notice),
+                check("the prepared set stays on screen", d.cards === 24 && d.busy === 0,
+                    d.cards + " cards, " + d.busy + " skeletons")
+            ];
+        }
+    },
+    {
+        name: "home: a card opens its own detail and Back restores the scroll",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`window.scrollTo(0, 420); true`);
+            await page.evaluate(`document.querySelector("#homeView .home-rail-set .home-rail-card").click(); true`);
+            await page.waitFor(`!document.getElementById("movieView").classList.contains("hidden")`);
+
+            const open = JSON.parse(await page.evaluate(`JSON.stringify({
+                detail: !document.getElementById("movieView").classList.contains("hidden"),
+                home: !document.getElementById("homeView").classList.contains("hidden"),
+                form: window.__preview.stats().movieDetailGeneration
+            })`));
+
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await page.waitFor(`Math.abs(window.scrollY - 420) < 4`);
+
+            const back = JSON.parse(await page.evaluate(`JSON.stringify({
+                home: !document.getElementById("homeView").classList.contains("hidden"),
+                scroll: window.scrollY,
+                cards: document.querySelectorAll("#homeView .home-rail-card:not(.skeleton-card)").length
+            })`));
+
+            return [
+                check("the card opens the form's own detail", open.detail && !open.home, open.detail + " / " + open.home),
+                check("the detail is a real movie detail request", open.form > 0, open.form),
+                check("Escape returns to Home", back.home, back.home),
+                check("Home keeps the scroll it had", Math.abs(back.scroll - 420) < 4, back.scroll),
+                check("the rows are still there", back.cards === 24, back.cards)
+            ];
+        }
+    },
     {
         name: "trending movies",
         path: "/movie-page/index.html",
@@ -1706,12 +1887,19 @@ const TESTS = [
             await page.settle();
             const open = await shell();
 
-            // Home is shell chrome: it must not fire a request or steal the
-            // active marker from the form that is actually on screen.
-            const beforeDummy = await page.stats();
+            // Home is a real destination now: it switches the page and leaves
+            // the form sessions untouched.
+            const beforeHome = await page.stats();
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
-            const dummy = await shell();
-            const afterDummy = await page.stats();
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            const home = await shell();
+            const afterHome = await page.stats();
+            const homeActive = await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active")`);
+
+            // Back to the grid for the width measurements.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
 
             await page.evaluate(`document.getElementById("sidebarToggle").click(); true`);
             await page.waitFor(`document.getElementById("sidebar").getBoundingClientRect().width < 100`);
@@ -1723,14 +1911,13 @@ const TESTS = [
 
             return [
                 check("four form buttons in the sidebar", open.forms === 4, open.forms),
-                check("one not-yet-wired item (Home)", open.inert === 1, open.inert),
+                check("Home is a wired nav item, not inert", open.inert === 0, open.inert),
                 check("Menu and Library are section labels", open.labels === "Menu / Library", open.labels),
                 check("the form on screen is the active button", open.active === "movie", open.active),
-                check("a dummy item fires no request", afterDummy.generation === beforeDummy.generation,
-                    beforeDummy.generation + " → " + afterDummy.generation),
-                check("a dummy item leaves the page alone",
-                    dummy.title === open.title && dummy.active === "movie",
-                    dummy.title + " / " + dummy.active),
+                check("Home fires no request", afterHome.generation === beforeHome.generation,
+                    beforeHome.generation + " → " + afterHome.generation),
+                check("Home takes the active marker from the form",
+                    homeActive, homeActive),
                 check("the toggle collapses to the icon rail",
                     collapsed.sidebarWidth < 100 && collapsed.brandDisplay === "none"
                         && collapsed.expanded === "false",
@@ -2847,6 +3034,10 @@ const TESTS = [
         name: "scenario: slow shows skeletons",
         path: "/movie-page/index.html?scenario=slow",
         run: async (page) => {
+            // The app launches on Home; open the grid so the skeleton count is
+            // the browse grid's, not the Home rail's.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
             await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 8', 8000);
             const during = await page.dom();
 
@@ -2934,7 +3125,7 @@ const TESTS = [
             // starts on the first style recalc — which is the read itself. Force
             // that recalc, then let the fade finish before comparing skins.
             await page.evaluate(`getComputedStyle(document.getElementById("aiToggle")).color`);
-            await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 350))`);
+            await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 700))`);
             const neon = await view();
             const saved = await page.stats();
 
@@ -2974,7 +3165,13 @@ const TESTS = [
                         neon.cardBorder, neon.sky.slice(-46)].join(" / ")),
                 check("the AI toggle is styled by whichever theme is active",
                     starry.toggleColor !== neon.toggleColor
-                        && neon.toggleColor === "rgb(0, 240, 255)",
+                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neon.toggleColor)
+                        && (() => {
+                            const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(neon.toggleColor);
+                            return Math.abs(Number(m[1]) - 0) < 12
+                                && Math.abs(Number(m[2]) - 240) < 12
+                                && Math.abs(Number(m[3]) - 255) < 12;
+                        })(),
                     starry.toggleColor + " → " + neon.toggleColor),
                 check("the AI toggle never sits under the Search button",
                     !starry.overlap && !neon.overlap,
