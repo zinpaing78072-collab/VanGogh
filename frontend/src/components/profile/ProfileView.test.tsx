@@ -1,13 +1,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openProfile } from "../../app/actions";
-import { getState, resetStore } from "../../app/store";
+import { getState, resetStore, setState } from "../../app/store";
 import { mockAuth } from "../../lib/mockAuth";
 import { Header } from "../shell/Header";
 import { ProfileView } from "./ProfileView";
 
 beforeEach(() => {
   resetStore();
+  // The page under the profile: these cases assert a round-trip to the grid.
+  setState((state) => ({ ...state, view: "browse" }));
   mockAuth.reset();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
 });

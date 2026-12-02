@@ -6,6 +6,8 @@ interface CardShellProps {
   index: number;
   identity: Record<string, string>;
   onOpen: () => void;
+  /** A Home rail card: the same shell, inside a horizontal shelf. */
+  rail?: boolean;
   children: ReactNode;
 }
 
@@ -20,11 +22,12 @@ export function CardShell({
   index,
   identity,
   onOpen,
+  rail = false,
   children,
 }: CardShellProps) {
   return (
     <div
-      className={cn("movie-card", className)}
+      className={cn("movie-card", rail && "rail-card home-rail-card", className)}
       style={{ "--i": index } as CSSProperties}
       onClick={onOpen}
       {...identity}

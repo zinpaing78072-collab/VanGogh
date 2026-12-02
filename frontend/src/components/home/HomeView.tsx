@@ -1,0 +1,302 @@
+import type { CSSProperties } from "react";
+import { openHomeDetail, openSettings } from "../../app/actions";
+import { useStore } from "../../app/store";
+import type { DomainKey } from "../../app/types";
+import { DOMAINS, itemId } from "../../bridge/domains";
+import type { Book, Game, Movie, Song } from "../../bridge/types";
+import { cn } from "../../lib/cn";
+import { BookCard } from "../cards/BookCard";
+import { MusicCard } from "../cards/MusicCard";
+import { PosterCard } from "../cards/PosterCard";
+import { retryHomeRow } from "../../hooks/useHome";
+
+interface HomeViewProps {
+  hidden: boolean;
+}
+
+const ORDER: DomainKey[] = ["movie", "music", "book", "game"];
+
+/** The set's build time as a short, human line. */
+function builtLabel(iso: string): string {
+  if (!iso) return "";
+  const then = new Date(iso).getTime();
+  if (!Number.isFinite(then)) return "";
+  const hours = Math.max(0, Math.floor((Date.now() - then) / 3600000));
+  if (hours < 1) return "built just now";
+  if (hours < 24) return `built ${hours} h ago`;
+  return `built ${Math.floor(hours / 24)} d ago`;
+}
+
+function seedLine(seeds: { title: string }[]): string {
+  const names = seeds.map((seed) => seed.title);
+  if (names.length === 0) return "";
+  const text =
+    names.length > 1
+      ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1]
+      : names[0];
+  return "Inspired by " + text;
+}
+
+function open(form: DomainKey, item: unknown): void {
+  openHomeDetail(form, item);
+  window.scrollTo(0, 0);
+}
+
+function RowSkeletons() {
+  return (
+    <>
+      {Array.from({ length: 4 }, (_, index) => (
+        <div
+          key={index}
+          className="movie-card skeleton-card rail-card home-rail-card"
+          style={{ "--i": index } as CSSProperties}
+        >
+          <div className="card-poster skeleton-poster rail-card-art" />
+          <div className="card-info">
+            <div className="skeleton-line skeleton-title" />
+            <div className="skeleton-line skeleton-meta" />
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+function RowState({
+  form,
+  message,
+  retry,
+}: {
+  form: DomainKey;
+  message: string;
+  retry: boolean;
+}) {
+  return (
+    <div className={cn("home-row-state", retry ? "is-error" : "is-empty")}>
+      <p>{message}</p>
+      {retry ? (
+        <button type="button" className="home-retry" onClick={() => retryHomeRow(form)}>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M21 12a9 9 0 1 1-3-6.7" />
+            <path d="M21 4v5h-5" />
+          </svg>
+          Retry
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function RowTitle({ form }: { form: DomainKey }) {
+  const mode = useStore((state) => state.home.mode);
+  const query = useStore((state) => state.home.query);
+  const row = useStore((state) => state.home.rows[form]);
+  const label = DOMAINS[form].label;
+
+  if (mode !== "search") return <>{label}</>;
+
+  const q = (
+    <>
+      {" for "}
+      <span className="home-q">"{query}"</span>
+    </>
+  );
+  if (row.status === "loading" || row.status === "error") {
+    return (
+      <>
+        {label}
+        {q}
+      </>
+    );
+  }
+  return (
+    <>
+      {label} · {row.items.length}
+      {q}
+    </>
+  );
+}
+
+function RowCards({ form }: { form: DomainKey }) {
+  const row = useStore((state) => state.home.rows[form]);
+  const art = useStore((state) => state.home.art);
+  const busy = useStore((state) => state.home.busy);
+  const mode = useStore((state) => state.home.mode);
+  const query = useStore((state) => state.home.query);
+
+  if (busy || row.status === "loading") return <RowSkeletons />;
+
+  if (row.status === "error") {
+    return <RowState form={form} message={row.error || "Something went wrong."} retry />;
+  }
+
+  if (row.items.length === 0) {
+    const noun = form === "movie" ? "films" : DOMAINS[form].emptyLabel;
+    const message =
+      mode === "search" ? `No ${noun} for "${query}"` : "No picks this time.";
+    return <RowState form={form} message={message} retry={row.stale} />;
+  }
+
+  const artwork = (item: unknown) => art[`${form}:${itemId(DOMAINS[form], item)}`];
+
+  switch (form) {
+    case "movie":
+      return (
+        <>
+          {(row.items as Movie[]).map((item, index) => (
+            <PosterCard
+              key={item.id}
+              domain="movie"
+              item={item}
+              index={index}
+              artwork={artwork(item)}
+              onOpen={() => open(form, item)}
+              rail
+            />
+          ))}
+        </>
+      );
+    case "game":
+      return (
+        <>
+          {(row.items as Game[]).map((item, index) => (
+            <PosterCard
+              key={item.id}
+              domain="game"
+              item={item}
+              index={index}
+              artwork={artwork(item)}
+              onOpen={() => open(form, item)}
+              rail
+            />
+          ))}
+        </>
+      );
+    case "music":
+      return (
+        <>
+          {(row.items as Song[]).map((item, index) => (
+            <MusicCard
+              key={item.id}
+              item={item}
+              index={index}
+              artwork={artwork(item)}
+              onOpen={() => open(form, item)}
+              rail
+            />
+          ))}
+        </>
+      );
+    case "book":
+      return (
+        <>
+          {(row.items as Book[]).map((item, index) => (
+            <BookCard
+              key={item.workKey}
+              item={item}
+              index={index}
+              artwork={artwork(item)}
+              onOpen={() => open(form, item)}
+              rail
+            />
+          ))}
+        </>
+      );
+  }
+}
+
+function Row({ form }: { form: DomainKey }) {
+  const stale = useStore((state) => state.home.rows[form].stale);
+  const hasItems = useStore((state) => state.home.rows[form].items.length > 0);
+
+  return (
+    <section className="home-row" data-form={form}>
+      <div className="home-row-head">
+        <h2 className="home-row-title" data-row-title={form}>
+          <RowTitle form={form} />
+        </h2>
+        {stale && hasItems ? (
+          <button
+            type="button"
+            className="home-retry home-retry-inline"
+            onClick={() => retryHomeRow(form)}
+          >
+            Retry
+          </button>
+        ) : null}
+      </div>
+      <div
+        className="home-rail"
+        data-rail={form}
+        data-row-body={form}
+        data-kind="card"
+        aria-label={`${DOMAINS[form].label} picks`}
+      >
+        <div className="home-rail-track">
+          <div className="home-rail-set">
+            <RowCards form={form} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function HomeView({ hidden }: HomeViewProps) {
+  const status = useStore((state) => state.home.status);
+  const error = useStore((state) => state.home.error);
+  const mode = useStore((state) => state.home.mode);
+  const seeds = useStore((state) => state.home.seeds);
+  const builtAt = useStore((state) => state.home.builtAt);
+  const notice = useStore((state) => state.home.notice);
+  const busy = useStore((state) => state.home.busy);
+
+  return (
+    <main className={cn("home-page", hidden && "hidden")} id="homeView">
+      <div className="home-wrap home-a">
+        <header className="home-head">
+          <h1 className="home-title">Home</h1>
+          {mode === "set" && seeds.length > 0 ? (
+            <p className="home-seeds">
+              {seedLine(seeds)}
+              {builtAt ? <span className="home-built"> · {builtLabel(builtAt)}</span> : null}
+            </p>
+          ) : null}
+          {notice ? (
+            <p className="home-notice" role="status">
+              {notice.includes("open Settings") ? (
+                <>
+                  Surprise picks need an AI key —{" "}
+                  <button type="button" className="home-linkish" onClick={openSettings}>
+                    open Settings
+                  </button>
+                </>
+              ) : (
+                notice
+              )}
+            </p>
+          ) : null}
+          {status === "error" ? (
+            <p className="home-notice" role="status">
+              {error || "Could not load Home."}
+            </p>
+          ) : null}
+        </header>
+
+        <div className={cn("home-rows", busy && "is-busy")}>
+          {ORDER.map((form) => (
+            <Row key={form} form={form} />
+          ))}
+        </div>
+      </div>
+    </main>
+  );
+}

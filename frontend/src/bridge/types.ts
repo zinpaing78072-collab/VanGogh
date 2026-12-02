@@ -336,6 +336,33 @@ export interface LibraryReply {
   collections: Collection[];
 }
 
+// ----------------------------------------------------------------------- home
+
+/** vangogh/home/HomeSet.java Seed — one saved item the set was drawn from. */
+export interface HomeSeed {
+  form: LibraryForm;
+  title: string;
+  sub: string;
+}
+
+/**
+ * vangogh/home/HomeSet.java — the cached launch set. Rows are the page's own
+ * card JSON, one array per form, so the shape is `unknown[]` here and the Home
+ * view narrows it per form.
+ */
+export interface HomeSet {
+  version: number;
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<LibraryForm, unknown[]>;
+}
+
+/** vangogh/controller/HomeController.java SaveReply */
+export interface HomeSaveReply {
+  status: string;
+  error: string | null;
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -467,6 +494,15 @@ export interface CommandMap {
     args: { collectionId: number; key: string; member: boolean };
     reply: LibraryReply;
   };
+
+  // home
+  loadHomeSet: { args: Record<string, never>; reply: HomeSet | null };
+  refreshHomeArt: { args: Record<string, never>; reply: number };
+  pollHomeArt: { args: Record<string, never>; reply: number };
+  saveHomeSet: {
+    args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
+    reply: HomeSaveReply;
+  };
 }
 
 export type CommandName = keyof CommandMap;
@@ -483,6 +519,8 @@ export interface EventMap {
   gameDetailArt: DetailArtPayload;
   /** My Lists artwork; `id` is `form:sourceId`, the store's primary key. */
   libraryArt: ArtworkPayload;
+  /** Home rail artwork; `id` is `form:sourceId`. */
+  homeArt: ArtworkPayload;
 }
 
 export type EventName = keyof EventMap;

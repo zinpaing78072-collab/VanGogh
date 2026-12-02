@@ -1,5 +1,6 @@
 import type { Book } from "../../bridge/types";
 import { bookCardDraft } from "../../lib/library";
+import { cn } from "../../lib/cn";
 import { CardArtwork, CardShell } from "./CardShell";
 import { CardSaveActions } from "./CardSaveActions";
 import { BookPlaceholder } from "./Placeholder";
@@ -9,10 +10,11 @@ interface BookCardProps {
   index: number;
   artwork?: string;
   onOpen: () => void;
+  rail?: boolean;
 }
 
 /** The design-system Book Card: portrait poster, prose meta, rating row. */
-export function BookCard({ item, index, artwork, onOpen }: BookCardProps) {
+export function BookCard({ item, index, artwork, onOpen, rail }: BookCardProps) {
   const rating = item.rating ? item.rating.toFixed(1) : "";
   const year = item.year || "–";
   const authorPages = [item.author, item.pages ? item.pages + " pages" : ""]
@@ -25,6 +27,7 @@ export function BookCard({ item, index, artwork, onOpen }: BookCardProps) {
       index={index}
       identity={{ "data-book-id": String(item.workKey) }}
       onOpen={onOpen}
+      rail={rail}
     >
       <CardSaveActions
         form="book"
@@ -33,7 +36,7 @@ export function BookCard({ item, index, artwork, onOpen }: BookCardProps) {
         build={() => bookCardDraft(item)}
       />
       <CardArtwork
-        className="card-poster"
+        className={cn("card-poster", rail && "rail-card-art")}
         alt={`${item.title} cover`}
         dataUri={artwork}
         placeholder={<BookPlaceholder />}

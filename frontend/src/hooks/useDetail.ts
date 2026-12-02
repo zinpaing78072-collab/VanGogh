@@ -2,8 +2,8 @@ import { useEffect } from "react";
 import { bridgeReady } from "../bridge/bridge";
 import { pollDetail, pollDetailArt, requestDetail } from "../bridge/commands";
 import { DOMAINS, itemId } from "../bridge/domains";
-import { failDetail, finishDetail, setDetailArt } from "../app/actions";
-import { useStore } from "../app/store";
+import { failDetail, finishDetail, setDetailArt, type DetailOwner } from "../app/actions";
+import { useStore, getState } from "../app/store";
 import type { DomainKey } from "../app/types";
 import { messageOf } from "../lib/format";
 
@@ -31,12 +31,17 @@ export function cancelDetailRequests(): void {
   detailSeq += 1;
 }
 
-async function runDetail(domain: DomainKey, item: unknown, seq: number): Promise<void> {
+async function runDetail(
+  domain: DomainKey,
+  item: unknown,
+  seq: number,
+  owner: DetailOwner
+): Promise<void> {
   const info = DOMAINS[domain];
   const current = () => seq === detailSeq;
 
   if (!bridgeReady()) {
-    failDetail(domain, "API bridge not ready yet. Please wait a moment and try again.");
+    failDetail(domain, "API bridge not ready yet. Please wait a moment and try again.", owner);
     return;
   }
 
@@ -50,13 +55,19 @@ async function runDetail(domain: DomainKey, item: unknown, seq: number): Promise
         reply = await pollDetail(domain, generation);
       } catch (error) {
         if (current()) {
-          failDetail(domain, "Failed to load " + info.detailNoun + " details: " + messageOf(error));
+          failDetail(
+            domain,
+            "Failed to load " + info.detailNoun + " details: " + messageOf(error),
+            owner
+          );
         }
         return;
       }
       if (!reply || reply.status === "done") break;
       if (reply.status === "error") {
-        if (current()) failDetail(domain, reply.error || `Failed to load ${info.detailNoun} details.`);
+        if (current()) {
+          failDetail(domain, reply.error || `Failed to load ${info.detailNoun} details.`, owner);
+        }
         return;
       }
       if (reply.status === "superseded") return;
@@ -64,16 +75,16 @@ async function runDetail(domain: DomainKey, item: unknown, seq: number): Promise
     }
     if (!current()) return;
     if (!reply || !reply.detail) {
-      failDetail(domain, `Failed to load ${info.detailNoun} details.`);
+      failDetail(domain, `Failed to load ${info.detailNoun} details.`, owner);
       return;
     }
 
     // Songs carry their artwork in the reply; everything else streams it.
     const art = reply.artDataUri ? { art: reply.artDataUri } : undefined;
-    finishDetail(domain, reply.detail, art);
+    finishDetail(domain, reply.detail, art, owner);
   } catch (error) {
     if (!current()) return;
-    failDetail(domain, "Failed to load " + info.detailNoun + " details: " + messageOf(error));
+    failDetail(domain, "Failed to load " + info.detailNoun + " details: " + messageOf(error), owner);
   }
 }
 
@@ -95,7 +106,14 @@ async function runDetailArt(domain: DomainKey, seq: number): Promise<void> {
 
 export function useDetail(domain: DomainKey): void {
   const view = useStore((state) => state.view);
-  const detail = useStore((state) => state.sessions[domain].detail);
+  const owner: DetailOwner = useStore((state) =>
+    state.view === "detail" && state.detailReturn === "home" ? "home" : "form"
+  );
+  const detail = useStore((state) =>
+    state.view === "detail" && state.detailReturn === "home"
+      ? state.home.detail
+      : state.sessions[domain].detail
+  );
   const identity = detail ? itemId(DOMAINS[domain], detail.item) : null;
   const nonce = detail?.nonce ?? 0;
   const status = detail?.status ?? "idle";
@@ -103,14 +121,14 @@ export function useDetail(domain: DomainKey): void {
   useEffect(() => {
     if (view !== "detail" || !detail || detail.status === "ready") return;
     const seq = ++detailSeq;
-    void runDetail(domain, detail.item, seq);
+    void runDetail(domain, detail.item, seq, owner);
     return () => {
       if (seq === detailSeq) detailSeq += 1;
     };
     // `detail.status` is deliberately not a dependency: a failed detail must
     // not retry itself in a loop, and a ready one is handled by the art effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [domain, view, identity, nonce]);
+  }, [domain, view, identity, nonce, owner]);
 
   useEffect(() => {
     if (view !== "detail" || !detail || detail.status !== "ready") return;
@@ -121,14 +139,21 @@ export function useDetail(domain: DomainKey): void {
       if (seq === detailSeq) detailSeq += 1;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [domain, view, identity, status]);
+  }, [domain, view, identity, status, owner]);
 }
 
-/** Route one detail-art event into the right slot of the right session. */
+/** Route one detail-art event into the right slot of the right owner. */
 export function recordDetailArt(
   domain: DomainKey,
   slot: string,
   dataUri: string
 ): void {
-  setDetailArt(domain, slot, dataUri);
+  const state = getState();
+  const owner: DetailOwner =
+    state.view === "detail" &&
+    state.detailReturn === "home" &&
+    state.home.detailForm === domain
+      ? "home"
+      : "form";
+  setDetailArt(domain, slot, dataUri, owner);
 }
