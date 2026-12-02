@@ -32,6 +32,39 @@ function themeLast(): Plugin {
 }
 
 /**
+ * The committed page is compared byte-for-byte by scripts/check-dist.mjs, so
+ * the build must not depend on the checkout's line endings. A CRLF checkout
+ * also leaves a stray `\r` where Vite removes the module-script line. Emit LF
+ * everywhere: on an LF checkout this is a no-op.
+ */
+function normalizeEol(): Plugin {
+  let outDir = "";
+  return {
+    name: "vangogh-normalize-eol",
+    apply: "build",
+    // Normalize before Vite strips the module-script line: a CRLF source leaves
+    // its `\r` behind and adds a blank line, so the emitted page would differ
+    // from an LF build.
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        return html.replace(/\r\n?/g, "\n");
+      },
+    },
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      const file = path.join(outDir, "index.html");
+      if (!fs.existsSync(file)) return;
+      const html = fs.readFileSync(file, "utf8");
+      const normalized = html.replace(/\r\n?/g, "\n");
+      if (normalized !== html) fs.writeFileSync(file, normalized);
+    },
+  };
+}
+
+/**
  * Dev-only: serve the repo's preview/ folder (fixtures + mock bridge) and
  * inject the two classic scripts before </head>, exactly like
  * preview/serve.js does for the built page.
@@ -82,7 +115,7 @@ export default defineConfig(({ mode }) => ({
   root: here,
   base: "./",
   publicDir: path.join(here, "public"),
-  plugins: [react(), tailwindcss(), themeLast(), previewBridge()],
+  plugins: [react(), tailwindcss(), themeLast(), normalizeEol(), previewBridge()],
   build: {
     // The shipped page is the committed build output the Java shells serve from
     // the classpath. `npm run build:staging` writes to frontend/dist instead.

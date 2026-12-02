@@ -217,7 +217,7 @@ node preview/check.js --page=frontend/dist     # a staging build instead
 `cd frontend && npm run verify` runs typecheck, lint, Vitest, a fresh build and
 then this gate against the shipped output.
 
-225 assertions across 24 groups: trending render, the sidebar (four form buttons,
+280 assertions across 30 groups: trending render, the sidebar (four form buttons,
 inert placeholder items, section labels, collapse and card reflow, and the
 active marker), the switcher across all four forms, search hit and miss, the AI
 toggle (off by default, `kind=recommend` when on, survives a form switch, empty
@@ -235,8 +235,9 @@ reader without leaving the detail), the profile screen, the Settings
 form (opens from the sidebar, paints
 the loaded config, fills the base URL from a preset, refuses a save with no key,
 saves and clears the field, keeps the stored key off the page and on a second
-blank-key save, toggles Reveal without reading the key, and fires no browse
-request), the themes (the Appearance chips come from the reply, Starry Night is
+blank-key save, toggles Reveal without reading the key, hides the header's
+search bar while the header cluster stays in place, brings the bar back on
+Escape, and fires no browse request), the themes (the Appearance chips come from the reply, Starry Night is
 pressed by default, picking Liquid Neon repaints shell + cards + AI toggle and
 saves exactly once, reopening shows it pressed, a stored theme is painted at
 launch, an unknown stored id falls back), the responsive ladder (each step's

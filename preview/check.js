@@ -1845,7 +1845,12 @@ const TESTS = [
                     .filter(b => b.getAttribute("aria-pressed") === "true")
                     .map(b => b.dataset.provider).join(","),
                 status: document.getElementById("settingsStatus").textContent,
-                statusError: document.getElementById("settingsStatus").classList.contains("is-error")
+                statusError: document.getElementById("settingsStatus").classList.contains("is-error"),
+                // The one header element Settings leaves out.
+                searchBar: !!document.querySelector(".app-header .search-bar"),
+                quickRight: Math.round(
+                    document.querySelector(".app-header").getBoundingClientRect().right
+                    - document.querySelector(".quick-actions").getBoundingClientRect().right)
             })`));
 
             const open = await view();
@@ -1959,6 +1964,12 @@ const TESTS = [
                 check("opening and saving fire no browse request",
                     afterSave.generation === before.generation,
                     before.generation + " → " + afterSave.generation),
+                check("Settings hides the search bar, the header cluster stays right",
+                    open.searchBar === false && open.quickRight > 0 && open.quickRight < 40,
+                    "bar " + open.searchBar + " / cluster gap " + open.quickRight + "px"),
+                check("leaving Settings puts the search bar back",
+                    closed.searchBar === true,
+                    "bar " + closed.searchBar),
                 check("Escape returns to the intact grid",
                     !closed.open && closed.navActive === false && closed.formActive === 1
                         && d.cards === gridBefore && d.title === "Trending Movies",
@@ -2205,6 +2216,19 @@ const TESTS = [
         path: "/movie-page/index.html",
         run: async (page) => {
             await page.settle();
+            // The header's search bar is the one thing Settings leaves out, so
+            // its AI toggle is measured on the browse page: before the page
+            // opens, and again after Escape (below) once the new skin is live.
+            const searchTokens = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                toggleColor: getComputedStyle(document.getElementById("aiToggle")).color,
+                overlap: (() => {
+                    const a = document.getElementById("aiToggle").getBoundingClientRect();
+                    const b = document.getElementById("searchBtn").getBoundingClientRect();
+                    return a.right > b.left + 1;   // 1px rounding guard
+                })()
+            })`));
+            const starrySearch = await searchTokens();
+
             await page.evaluate(`document.getElementById("settingsNav").click(); true`);
             await page.waitFor("window.__preview.stats().themeLoads > 0");
 
@@ -2220,13 +2244,7 @@ const TESTS = [
                 statusError: document.getElementById("themeStatus").classList.contains("is-error"),
                 header: getComputedStyle(document.querySelector(".app-header")).backgroundColor,
                 cardBorder: getComputedStyle(document.querySelector("#movieGrid .movie-card")).borderColor,
-                toggleColor: getComputedStyle(document.getElementById("aiToggle")).color,
-                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage,
-                overlap: (() => {
-                    const a = document.getElementById("aiToggle").getBoundingClientRect();
-                    const b = document.getElementById("searchBtn").getBoundingClientRect();
-                    return a.right > b.left + 1;   // 1px rounding guard
-                })()
+                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage
             })`));
 
             const starry = await view();
@@ -2247,8 +2265,13 @@ const TESTS = [
             // The controls transition their colours (0.2s), and a transition only
             // starts on the first style recalc — which is the read itself. Force
             // that recalc, then let the fade finish before comparing skins.
-            await page.evaluate(`getComputedStyle(document.getElementById("aiToggle")).color`);
+            await page.evaluate(`getComputedStyle(document.querySelector(".app-header")).backgroundColor`);
             await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 350))`);
+            // Back to the grid to read the repainted AI toggle, then in again for
+            // the reopening check.
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor(`document.getElementById("settingsView").classList.contains("hidden")`);
+            const neonSearch = await searchTokens();
             const neon = await view();
             const saved = await page.stats();
 
@@ -2281,12 +2304,13 @@ const TESTS = [
                     [neon.theme, neon.skin, "loaded " + skinLoaded, neon.header,
                         neon.cardBorder, neon.sky.slice(-46)].join(" / ")),
                 check("the AI toggle is styled by whichever theme is active",
-                    starry.toggleColor !== neon.toggleColor
-                        && neon.toggleColor === "rgb(0, 240, 255)",
-                    starry.toggleColor + " → " + neon.toggleColor),
+                    starrySearch.toggleColor !== neonSearch.toggleColor
+                        && neonSearch.toggleColor === "rgb(0, 240, 255)",
+                    starrySearch.toggleColor + " → " + neonSearch.toggleColor),
                 check("the AI toggle never sits under the Search button",
-                    !starry.overlap && !neon.overlap,
-                    "starry overlap " + starry.overlap + " / neon overlap " + neon.overlap),
+                    !starrySearch.overlap && !neonSearch.overlap,
+                    "starry overlap " + starrySearch.overlap + " / neon overlap "
+                        + neonSearch.overlap),
                 check("the pick is saved at once, exactly once",
                     saved.themeSaves === 1 && saved.theme === "liquidneon"
                         && !neon.statusError && /saved/i.test(neon.status),

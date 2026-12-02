@@ -172,7 +172,9 @@ Agent rules (commands, IPC constraints, style invariants, git workflow) live in
   load. Buttons without `data-domain` are inert shell chrome, except Settings.
   The header AI toggle (`#aiToggle`, `state.ai`) is opt-in and only changes the
   `kind` a search sends (`recommend` instead of `search`); it survives a form
-  switch.
+  switch. The header's search bar is left out on the Settings page — the one
+  destination with nothing to search — and remounts with the session's query
+  when you leave; the notification + profile cluster stays put either way.
 
 **Features pending**: the "Presentation build" items below that are not yet
 wired. Loading states shipped (skeleton cards while a fetch is in flight);

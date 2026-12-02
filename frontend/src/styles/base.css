@@ -273,12 +273,15 @@ body {
     box-shadow: 0 0 20px var(--accent-hover-a22);
 }
 
-/* Notification + profile cluster in the header's top-right corner (dummy) */
+/* Notification + profile cluster in the header's top-right corner (dummy).
+   margin-left:auto keeps it there when there is no search bar to take the space
+   (Settings); with the bar present it has nothing to push against. */
 .quick-actions {
     display: flex;
     align-items: center;
     gap: 10px;
     flex: 0 0 auto;
+    margin-left: auto;
 }
 
 .quick-actions .icon-btn.round {

@@ -16,12 +16,18 @@ interface HeaderProps {
  * clicks Search in the same task, and a controlled field would still be holding
  * the previous render's string. The store's query is mirrored into the field
  * when a load or a session restore changes it.
+ *
+ * Settings is the one destination with nothing to search, so the bar is left
+ * out there and the header keeps only the notification + profile cluster. The
+ * bar is conditional render, not CSS hiding: leaving Settings remounts the
+ * input, and `defaultValue` hands the session's query straight back.
  */
 export function Header({ domain }: HeaderProps) {
   const ai = useStore((state) => state.ai);
   const view = useStore((state) => state.view);
   const storedQuery = useStore((state) => state.sessions[domain].browse.query);
   const inputRef = useRef<HTMLInputElement>(null);
+  const showSearch = view !== "settings";
 
   useEffect(() => {
     if (inputRef.current && inputRef.current.value !== storedQuery) {
@@ -37,33 +43,35 @@ export function Header({ domain }: HeaderProps) {
 
   return (
     <header className="app-header">
-      <div className="search-bar">
-        <input
-          type="text"
-          id="searchInput"
-          className="search-input"
-          placeholder="Search movies, books, music, games…"
-          ref={inputRef}
-          defaultValue={storedQuery}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit();
-          }}
-        />
-        <button
-          type="button"
-          id="aiToggle"
-          className="ai-toggle"
-          aria-pressed={ai}
-          aria-label="AI recommendations"
-          title={ai ? "AI recommendations on" : "AI recommendations off"}
-          onClick={toggleAi}
-        >
-          AI
-        </button>
-        <button id="searchBtn" className="search-btn" onClick={submit}>
-          Search
-        </button>
-      </div>
+      {showSearch && (
+        <div className="search-bar">
+          <input
+            type="text"
+            id="searchInput"
+            className="search-input"
+            placeholder="Search movies, books, music, games…"
+            ref={inputRef}
+            defaultValue={storedQuery}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submit();
+            }}
+          />
+          <button
+            type="button"
+            id="aiToggle"
+            className="ai-toggle"
+            aria-pressed={ai}
+            aria-label="AI recommendations"
+            title={ai ? "AI recommendations on" : "AI recommendations off"}
+            onClick={toggleAi}
+          >
+            AI
+          </button>
+          <button id="searchBtn" className="search-btn" onClick={submit}>
+            Search
+          </button>
+        </div>
+      )}
 
       <div className="quick-actions">
         <button
