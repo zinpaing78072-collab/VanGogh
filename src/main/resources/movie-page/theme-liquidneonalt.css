@@ -102,15 +102,7 @@
    closer to the edge, so the AI toggle and the input's right padding follow it.
    (Base owns the bar; each theme places its own controls.) */
 .search-input {
-    padding: 12px 150px 12px 18px;
-}
-
-.search-btn {
-    right: 6px;
-}
-
-.ai-toggle {
-    right: 102px;
+    padding: 12px 16px;
 }
 
 /* Sidebar — smoked-glass rail with a lit cyan seam on the right. */
