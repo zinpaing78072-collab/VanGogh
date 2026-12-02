@@ -614,6 +614,51 @@ function altSkinTest(id, label, file) {
     };
 }
 
+// My Music has no artwork frame and no per-theme rules: its sheet reads the
+// role tokens, so each skin must repaint the dock and the play button through
+// --border and --accent alone.
+function myMusicSkinTest(id) {
+    return {
+        name: "my music: the " + id + " skin repaints the dock",
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="mymusic"]').click(); true`);
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            await page.evaluate(
+                `document.querySelector("#musicTrackList [data-track-id]").click(); true`);
+            await page.waitFor('document.getElementById("musicDock") !== null');
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const probe = document.createElement("div");
+                document.body.appendChild(probe);
+                probe.style.color = "var(--border)";
+                const border = getComputedStyle(probe).color;
+                probe.style.color = "var(--accent)";
+                const accent = getComputedStyle(probe).color;
+                probe.remove();
+                return {
+                    theme: document.documentElement.dataset.theme,
+                    border: border,
+                    accent: accent,
+                    dockBorder: getComputedStyle(document.getElementById("musicDock")).borderTopColor,
+                    playBg: getComputedStyle(document.getElementById("musicPlay")).backgroundColor
+                };
+            })())`));
+
+            return [
+                check("the page paints the skin under test", d.theme === id, d.theme),
+                check("the dock border is the skin's --border",
+                    d.dockBorder === d.border, d.dockBorder + " vs " + d.border),
+                check("the play button is the skin's --accent",
+                    d.playBg === d.accent, d.playBg + " vs " + d.accent)
+            ];
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -1742,6 +1787,237 @@ const TESTS = [
                     restored.sidebarWidth > 200 && restored.brandDisplay !== "none"
                         && restored.expanded === "true",
                     restored.sidebarWidth + "px, brand " + restored.brandDisplay)
+            ];
+        }
+    },
+
+    {
+        name: "my music: demo library, dock and transport",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const read = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const play = document.getElementById("musicPlay");
+                const seek = document.getElementById("musicSeek");
+                return {
+                    view: !document.getElementById("myMusicView").classList.contains("hidden"),
+                    browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                    navActive: document.querySelector('#sidebarNav [data-nav="mymusic"]')
+                        .classList.contains("active"),
+                    formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                    rows: document.querySelectorAll("#musicTrackList [data-track-id]").length,
+                    result: (document.querySelector(".mymusic-result") || {}).textContent || "",
+                    note: (document.querySelector(".mymusic-note") || {}).textContent || "",
+                    first: (document.querySelector("#musicTrackList .mymusic-row-name") || {})
+                        .textContent || "",
+                    dock: !!document.getElementById("musicDock"),
+                    dockTitle: (document.querySelector(".mymusic-dock-title") || {}).textContent || "",
+                    playing: play ? play.getAttribute("aria-pressed") : null,
+                    seconds: seek ? Number(seek.value) : -1,
+                    duration: seek ? Number(seek.max) : -1,
+                    activeRows: document.querySelectorAll(".mymusic-row.active").length,
+                    more: !!document.getElementById("musicMore"),
+                    overflow: Math.max(0,
+                        document.documentElement.scrollWidth - document.documentElement.clientWidth),
+                    dockFits: (() => {
+                        const dock = document.getElementById("musicDock");
+                        if (!dock) return true;
+                        const r = dock.getBoundingClientRect();
+                        return r.left >= -1 && r.right <= window.innerWidth + 1;
+                    })()
+                };
+            })())`));
+
+            await click('#sidebarNav [data-nav="mymusic"]');
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            const open = await read();
+
+            // A controlled range needs the native setter and both events; wait
+            // for the rendered clock, not the input's own value, so a no-op
+            // seek cannot pass.
+            const seekTo = async (value) => {
+                await page.evaluate(`(() => {
+                    const seek = document.getElementById("musicSeek");
+                    const setter = Object.getOwnPropertyDescriptor(
+                        HTMLInputElement.prototype, "value").set;
+                    setter.call(seek, ${JSON.stringify(String(value))});
+                    seek.dispatchEvent(new Event("input", { bubbles: true }));
+                    seek.dispatchEvent(new Event("change", { bubbles: true }));
+                    return true;
+                })()`);
+                const label = Math.floor(value / 60) + ":" + String(value % 60).padStart(2, "0");
+                await page.waitFor(
+                    `document.getElementById("musicCurrent").textContent === ${JSON.stringify(label)}`);
+            };
+
+            // Search narrows to one row; clearing restores the first page.
+            await page.evaluate(`(() => {
+                const input = document.getElementById("musicSearch");
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+                setter.call(input, "neon");
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#musicTrackList [data-track-id]").length === 1');
+            const searched = await read();
+
+            await page.evaluate(`(() => {
+                const input = document.getElementById("musicSearch");
+                const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+                setter.call(input, "");
+                input.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#musicTrackList [data-track-id]").length === 50');
+
+            // The album filter uses the same helper as the list's album column.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("musicAlbum");
+                select.value = "Afterimage";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#musicTrackList [data-track-id]").length === 12');
+            const album = await read();
+
+            await page.evaluate(`(() => {
+                const select = document.getElementById("musicAlbum");
+                select.value = "";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#musicTrackList [data-track-id]").length === 50');
+
+            // Sorting is a pure helper: longest first starts with Porch Light.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("musicSort");
+                select.value = "duration:desc";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelector("#musicTrackList .mymusic-row-name").textContent === "Porch Light"');
+            const sorted = await read();
+
+            await page.evaluate(`(() => {
+                const select = document.getElementById("musicSort");
+                select.value = "title:asc";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelector("#musicTrackList .mymusic-row-name").textContent === "Afterimage"');
+
+            // 50 rows, then the rest on demand.
+            await click("#musicMore");
+            await page.waitFor(
+                'document.querySelectorAll("#musicTrackList [data-track-id]").length === 60');
+            const loaded = await read();
+
+            // A row click loads the dock and starts the timer.
+            await click("#musicTrackList [data-track-id]");
+            await page.waitFor('document.getElementById("musicDock") !== null');
+            const started = await read();
+
+            await page.evaluate('new Promise((resolve) => setTimeout(resolve, 900))');
+            const ticking = await read();
+
+            // Pause holds the clock.
+            await click("#musicPlay");
+            const paused = await read();
+            await page.evaluate('new Promise((resolve) => setTimeout(resolve, 600))');
+            const held = await read();
+            await click("#musicPlay");
+
+            // Seek drives the same clock the audio element will drive.
+            await seekTo(60);
+            const sought = await read();
+
+            await click("#musicNext");
+            await page.waitFor(
+                'document.querySelector(".mymusic-dock-title").textContent !== "Afterimage"');
+            const next = await read();
+
+            await click("#musicPrevious");
+            await page.waitFor(
+                'document.querySelector(".mymusic-dock-title").textContent === "Afterimage"');
+            const previous = await read();
+
+            // Past three seconds, Previous restarts the loaded track.
+            await seekTo(60);
+            await click("#musicPrevious");
+            const restarted = await read();
+
+            // Narrow: no horizontal overflow and the dock stays inside.
+            await page.resize(640);
+            await page.waitFor(
+                'Math.round(document.getElementById("sidebar").getBoundingClientRect().width) < 100');
+            await page.evaluate('new Promise((resolve) => setTimeout(resolve, 300))');
+            const narrow = await read();
+            await page.resetViewport();
+
+            // Escape returns to the grid and hides the view.
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                'document.getElementById("myMusicView").classList.contains("hidden")');
+            const closed = await read();
+
+            return [
+                check("My Music opens from the sidebar and hides the grid",
+                    open.view && open.browseHidden && open.navActive && open.formActive === 0,
+                    open.view + " / " + open.browseHidden + " / " + open.formActive),
+                check("the demo note replaces an Import button",
+                    /demo tracks/i.test(open.note) && /Importing real files/i.test(open.note),
+                    open.note),
+                check("the first page paints 50 rows of 60",
+                    open.rows === 50 && open.result === "60 tracks" && open.more,
+                    open.rows + " rows / " + open.result),
+                check("search narrows the list in place",
+                    searched.rows === 1 && searched.result === "1 track"
+                        && searched.first === "Neon Rain",
+                    searched.rows + " / " + searched.result + " / " + searched.first),
+                check("the album filter shows that album's tracks",
+                    album.rows === 12 && album.result === "12 tracks",
+                    album.rows + " / " + album.result),
+                check("sorting by length puts the longest first",
+                    sorted.first === "Porch Light", sorted.first),
+                check("Load more paints the rest and disappears",
+                    loaded.rows === 60 && !loaded.more, loaded.rows + " / more " + loaded.more),
+                check("a row loads the dock, marks the row and starts the timer",
+                    started.dock && started.dockTitle === "Afterimage"
+                        && started.playing === "true" && started.activeRows === 1
+                        && started.duration > 0,
+                    started.dockTitle + " / " + started.playing + " / " + started.activeRows),
+                check("the timer advances the dock clock",
+                    ticking.seconds > started.seconds, started.seconds + " → " + ticking.seconds),
+                check("pause holds the clock",
+                    paused.playing === "false" && held.seconds === paused.seconds,
+                    paused.playing + " / " + paused.seconds + " → " + held.seconds),
+                check("seek moves the dock to that second",
+                    sought.seconds === 60 && sought.playing === "true", sought.seconds),
+                check("next loads the following row",
+                    next.dockTitle !== started.dockTitle, next.dockTitle),
+                check("previous returns to the row before it",
+                    previous.dockTitle === started.dockTitle, previous.dockTitle),
+                check("previous after three seconds restarts the track",
+                    restarted.dockTitle === started.dockTitle && restarted.seconds === 0,
+                    restarted.dockTitle + " / " + restarted.seconds),
+                check("the list and the dock fit a 640px viewport",
+                    narrow.overflow === 0 && narrow.dockFits && narrow.rows === 60,
+                    narrow.overflow + " / dock " + narrow.dockFits),
+                check("Escape returns to the grid, hides the view and pauses",
+                    !closed.view && !closed.browseHidden && !closed.navActive
+                        && closed.playing === "false",
+                    closed.view + " / " + closed.browseHidden + " / " + closed.playing)
             ];
         }
     },
@@ -3072,6 +3348,9 @@ const TESTS = [
             ];
         }
     },
+    myMusicSkinTest("starry"),
+    myMusicSkinTest("liquidneon"),
+    myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),
     altSkinTest("darkplatinumalt", "Dark Platinum Alt", "darkplatinum-alt.svg"),

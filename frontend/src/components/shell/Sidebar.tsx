@@ -14,6 +14,8 @@ interface SidebarProps {
   onLibrary: (favoritesOnly: boolean) => void;
   /** Favorites: the collections screen. */
   onFavorites: () => void;
+  /** My Music: the demo library and its dock. */
+  onMyMusic: () => void;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -57,6 +59,13 @@ const ICONS: Record<string, ReactNode> = {
   ),
   favorites: (
     <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.6 8.8-8.6a5.5 5.5 0 0 0 0-7.8z" />
+  ),
+  headphones: (
+    <>
+      <path d="M4 14v-2a8 8 0 0 1 16 0v2" />
+      <rect x="2.5" y="14" width="5" height="7" rx="2" />
+      <rect x="16.5" y="14" width="5" height="7" rx="2" />
+    </>
   ),
   settings: (
     <>
@@ -133,11 +142,13 @@ export function Sidebar({
   onSettings,
   onLibrary,
   onFavorites,
+  onMyMusic,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
   const onListsView = view === "lists";
   const onFavoritesView = view === "favorites" || view === "collection";
+  const onMyMusicView = view === "mymusic";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -189,7 +200,7 @@ export function Sidebar({
             icon={key}
             label={DOMAINS[key].label}
             collapsed={collapsed}
-            active={!onSettingsView && !onProfileView && !onListsView && !onFavoritesView && key === activeDomain}
+            active={!onSettingsView && !onProfileView && !onListsView && !onFavoritesView && !onMyMusicView && key === activeDomain}
             dataDomain={key}
             onClick={() => onSelect(key)}
           />
@@ -204,6 +215,14 @@ export function Sidebar({
           active={onListsView}
           dataNav="lists"
           onClick={() => onLibrary(false)}
+        />
+        <NavItem
+          icon="headphones"
+          label="My Music"
+          collapsed={collapsed}
+          active={onMyMusicView}
+          dataNav="mymusic"
+          onClick={onMyMusic}
         />
         <NavItem
           icon="favorites"

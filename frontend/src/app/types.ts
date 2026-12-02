@@ -20,7 +20,8 @@ export type DomainKey = "movie" | "music" | "book" | "game";
 
 /**
  * The global page view. "settings" and "profile" sit outside the sessions;
- * "favorites" is the collection screen and "collection" one shelf's page.
+ * "favorites" is the collection screen, "collection" one shelf's page, and
+ * "mymusic" the demo library with its own dock.
  */
 export type ViewKind =
   | "browse"
@@ -29,7 +30,8 @@ export type ViewKind =
   | "profile"
   | "lists"
   | "favorites"
-  | "collection";
+  | "collection"
+  | "mymusic";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 

@@ -4,10 +4,12 @@ import {
   closeCollection,
   closeFavorites,
   closeLibrary,
+  closeMyMusic,
   closeSettings,
   escapeProfile,
   openFavorites,
   openLibrary,
+  openMyMusic,
   openSettings,
 } from "./actions";
 import { switchDomain } from "./navigation";
@@ -26,6 +28,7 @@ import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
 import { FavoritesView } from "../components/library/FavoritesView";
 import { CollectionView } from "../components/library/CollectionView";
+import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -50,6 +53,7 @@ export function App() {
   useEscape(closeLibrary, view === "lists");
   useEscape(closeFavorites, view === "favorites");
   useEscape(closeCollection, view === "collection");
+  useEscape(closeMyMusic, view === "mymusic");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -79,6 +83,7 @@ export function App() {
           onSettings={openSettings}
           onLibrary={openLibrary}
           onFavorites={openFavorites}
+          onMyMusic={openMyMusic}
         />
 
         <div className="main-column">
@@ -91,6 +96,8 @@ export function App() {
           <FavoritesView hidden={view !== "favorites"} />
 
           <CollectionView hidden={view !== "collection"} />
+
+          <MyMusicView hidden={view !== "mymusic"} />
 
           <SettingsView hidden={view !== "settings"} />
 

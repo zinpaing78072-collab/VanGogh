@@ -39,6 +39,10 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
+- **My Music** — a demo library (60 tracks, five albums) with search, album and
+  sort filters, 50-row paging and a dock that runs a timer. No import and no
+  audio yet: the Java index and the loopback Range server are the next slices.
+  See `docs/prototypes/music_player/` for the review prototype.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
