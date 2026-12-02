@@ -9,6 +9,7 @@ import { BookCard } from "../cards/BookCard";
 import { MusicCard } from "../cards/MusicCard";
 import { PosterCard } from "../cards/PosterCard";
 import { retryHomeRow } from "../../hooks/useHome";
+import { useRailFlow } from "../../hooks/useRailFlow";
 
 interface HomeViewProps {
   hidden: boolean;
@@ -213,9 +214,11 @@ function RowCards({ form }: { form: DomainKey }) {
   }
 }
 
-function Row({ form }: { form: DomainKey }) {
+function Row({ form, index, paused }: { form: DomainKey; index: number; paused: boolean }) {
   const stale = useStore((state) => state.home.rows[form].stale);
   const hasItems = useStore((state) => state.home.rows[form].items.length > 0);
+  const ready = useStore((state) => state.home.rows[form].status === "ready");
+  const { railRef, copies, flowing } = useRailFlow(index, ready && hasItems, paused);
 
   return (
     <section className="home-row" data-form={form}>
@@ -234,16 +237,24 @@ function Row({ form }: { form: DomainKey }) {
         ) : null}
       </div>
       <div
-        className="home-rail"
+        ref={railRef}
+        className={cn("home-rail", flowing && "is-flowing")}
         data-rail={form}
         data-row-body={form}
         data-kind="card"
         aria-label={`${DOMAINS[form].label} picks`}
       >
         <div className="home-rail-track">
-          <div className="home-rail-set">
-            <RowCards form={form} />
-          </div>
+          {Array.from({ length: copies }, (_, copy) => (
+            <div
+              key={copy}
+              className="home-rail-set"
+              aria-hidden={copy > 0 || undefined}
+              inert={copy > 0 || undefined}
+            >
+              <RowCards form={form} />
+            </div>
+          ))}
         </div>
       </div>
     </section>
@@ -292,8 +303,8 @@ export function HomeView({ hidden }: HomeViewProps) {
         </header>
 
         <div className={cn("home-rows", busy && "is-busy")}>
-          {ORDER.map((form) => (
-            <Row key={form} form={form} />
+          {ORDER.map((form, index) => (
+            <Row key={form} form={form} index={index} paused={hidden} />
           ))}
         </div>
       </div>

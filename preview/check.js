@@ -420,7 +420,8 @@ class Page {
             if (!s || !s.homeLoads) return false;
             const view = document.getElementById("homeView");
             if (!view || view.classList.contains("hidden")) return false;
-            const cards = view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length;
+            const cards = view.querySelectorAll(
+                ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length;
             return cards > 0
                 && view.querySelectorAll(".skeleton-card").length === 0
                 && s.homeArtDone
@@ -710,7 +711,14 @@ const TESTS = [
         name: "home: four rails paint from the cached set",
         path: "/movie-page/index.html",
         run: async (page) => {
+            // The loop is motion: a still shelf is the reduced-motion answer, so
+            // pin the setting this test is about before the page reads it.
+            await page.send("Emulation.setEmulatedMedia", {
+                features: [{ name: "prefers-reduced-motion", value: "no-preference" }]
+            });
             await page.settleHome();
+            await page.waitFor(
+                `document.querySelector("#homeView .home-rail.is-flowing") !== null`, 2000);
 
             const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
                 const view = document.getElementById("homeView");
@@ -720,9 +728,29 @@ const TESTS = [
                     rows: rows.map((row) => ({
                         form: row.dataset.form,
                         title: (row.querySelector(".home-row-title") || {}).textContent || "",
-                        cards: row.querySelectorAll(".home-rail-card:not(.skeleton-card)").length,
-                        art: row.querySelectorAll(".rail-card-art .poster-img:not(.hidden)").length,
-                        placeholders: row.querySelectorAll(".rail-card-art .poster-placeholder:not(.hidden)").length
+                        cards: row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
+                        art: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-img:not(.hidden)").length,
+                        placeholders: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-placeholder:not(.hidden)").length,
+                        loop: (() => {
+                            const rail = row.querySelector(".home-rail");
+                            const set = rail && rail.querySelector(".home-rail-set");
+                            const track = rail && rail.querySelector(".home-rail-track");
+                            if (!set || !track) return { fits: true, sets: 0, flowing: false, copiesInert: true };
+                            const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+                            const period = set.getBoundingClientRect().width + gap;
+                            const sets = rail.querySelectorAll(".home-rail-set");
+                            return {
+                                fits: period <= rail.clientWidth + 1,
+                                sets: sets.length,
+                                flowing: rail.classList.contains("is-flowing"),
+                                copiesInert: [...sets].slice(1).every((copy) =>
+                                    copy.getAttribute("aria-hidden") === "true"
+                                    && copy.hasAttribute("inert"))
+                            };
+                        })()
                     })),
                     seeds: (view.querySelector(".home-seeds") || {}).textContent || "",
                     seeAll: view.textContent.indexOf("See all") !== -1,
@@ -731,6 +759,12 @@ const TESTS = [
                         .map((node) => node.dataset.domain || node.dataset.nav)
                 };
             })())`));
+
+            const flowBefore = Number(await page.evaluate(
+                `document.querySelector("#homeView .home-rail.is-flowing").scrollLeft`));
+            await sleep(400);
+            const flowAfter = Number(await page.evaluate(
+                `document.querySelector("#homeView .home-rail.is-flowing").scrollLeft`));
 
             const forms = d.rows.map((row) => row.form).join(",");
             const titles = d.rows.map((row) => row.title).join("|");
@@ -753,7 +787,17 @@ const TESTS = [
                 check("the header carries Surprise", d.surprise, d.surprise),
                 check("the sidebar starts with Home, then the four forms",
                     d.order.slice(0, 5).join(",") === "home,movie,music,book,game",
-                    d.order.join(","))
+                    d.order.join(",")),
+                check("an overflowing rail loops with inert copies",
+                    d.rows.every((row) => row.loop.fits
+                        ? row.loop.sets === 1 && !row.loop.flowing
+                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesInert),
+                    d.rows.map((row) => row.loop.sets + (row.loop.flowing ? " flow" : " still")).join(",")),
+                check("the launch rails are wide enough to flow",
+                    d.rows.some((row) => !row.loop.fits),
+                    d.rows.map((row) => (row.loop.fits ? "fits" : "overflows")).join(",")),
+                check("a flowing rail advances on its own",
+                    flowAfter !== flowBefore, flowBefore + " → " + flowAfter)
             ].concat(await shapeInvariants(page, "#homeView .home-rail"));
         }
     },
@@ -777,7 +821,8 @@ const TESTS = [
                 return {
                     titles: [...view.querySelectorAll(".home-row-title")].map((n) => n.textContent),
                     counts: [...view.querySelectorAll(".home-row")].map((row) =>
-                        row.querySelectorAll(".home-rail-card:not(.skeleton-card)").length),
+                        row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length),
                     empty: [...view.querySelectorAll(".home-row-state p")].map((n) => n.textContent),
                     seeds: !!view.querySelector(".home-seeds")
                 };
@@ -812,7 +857,8 @@ const TESTS = [
                 return {
                     visible: !view.classList.contains("hidden"),
                     notice: (view.querySelector(".home-notice") || {}).textContent || "",
-                    cards: view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length,
+                    cards: view.querySelectorAll(
+                        ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
                     busy: view.querySelectorAll(".skeleton-card").length
                 };
             })())`));
@@ -848,7 +894,8 @@ const TESTS = [
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 home: !document.getElementById("homeView").classList.contains("hidden"),
                 scroll: window.scrollY,
-                cards: document.querySelectorAll("#homeView .home-rail-card:not(.skeleton-card)").length
+                cards: document.querySelectorAll(
+                    "#homeView .home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length
             })`));
 
             return [

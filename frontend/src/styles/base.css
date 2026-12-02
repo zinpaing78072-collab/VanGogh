@@ -981,6 +981,15 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     flex: 0 0 auto;
 }
 
+/* A looping rail has no end: the right edge fades, so the cards running past
+ * the frame read as continuing rather than as a hard chop. The left edge is a
+ * normal scroller cut — at scrollLeft 0 there is nothing to fade into. */
+.home-rail.is-flowing {
+    --rail-fade: clamp(28px, 3.2vw, 58px);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+}
+
 .home-rail-set {
     display: flex;
     gap: 14px;
