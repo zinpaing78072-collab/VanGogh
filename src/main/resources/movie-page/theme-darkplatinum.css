@@ -125,15 +125,7 @@
 /* Search bar offsets — same control widths as Starry, so the AI toggle keeps
    clear of the Search button. */
 .search-input {
-    padding: 12px 148px 12px 18px;
-}
-
-.search-btn {
-    right: 10px;
-}
-
-.ai-toggle {
-    right: 104px;
+    padding: 12px 16px;
 }
 
 /* Without backdrop-filter the glass cannot frost, so panels become firmer

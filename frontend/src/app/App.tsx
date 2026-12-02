@@ -10,17 +10,19 @@ import {
   openLibrary,
   openSettings,
 } from "./actions";
-import { switchDomain } from "./navigation";
+import { switchDomain, switchHome } from "./navigation";
 import { useStore } from "./store";
 import { useArtwork } from "../hooks/useArtwork";
 import { useContent } from "../hooks/useContent";
 import { useDetail } from "../hooks/useDetail";
+import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
 import { Sidebar } from "../components/shell/Sidebar";
 import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
+import { HomeView } from "../components/home/HomeView";
 import { SettingsView } from "../components/settings/SettingsView";
 import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
@@ -35,11 +37,13 @@ import { cn } from "../lib/cn";
 export function App() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
+  const detailReturn = useStore((state) => state.detailReturn);
   const { collapsed, toggle } = useNarrowSidebar();
 
   useArtwork();
   useContent(domain);
   useDetail(domain);
+  useHome();
   // One library read per page load: a detail page's save buttons need to know
   // whether their record is already saved.
   useLibrary();
@@ -75,6 +79,8 @@ export function App() {
           onToggle={toggle}
           activeDomain={domain}
           view={view}
+          homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
+          onHome={switchHome}
           onSelect={switchDomain}
           onSettings={openSettings}
           onLibrary={openLibrary}
@@ -83,6 +89,8 @@ export function App() {
 
         <div className="main-column">
           <Header domain={domain} />
+
+          <HomeView hidden={view !== "home"} />
 
           <BrowseView hidden={view !== "browse"} />
 

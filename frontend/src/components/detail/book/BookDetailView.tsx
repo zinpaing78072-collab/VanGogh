@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Book, BookAuthor, BookDetail } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
@@ -582,7 +582,7 @@ function ReadyMarkup({ detail, art }: { detail: BookDetail; art: Record<string, 
 }
 
 export function BookDetailView() {
-  const detailState = useStore((state) => state.sessions.book.detail);
+  const detailState = useStore((state) => detailStateFor<BookDetail>(state, "book"));
   if (!detailState) return null;
 
   const book = (detailState.item ?? null) as Book | null;

@@ -1,5 +1,12 @@
-import { activateDomain, saveScroll } from "./actions";
-import { getState } from "./store";
+import {
+  activateDomain,
+  closeHomeDetail,
+  restoreHomeSet,
+  saveHomeDetailScroll,
+  saveHomeScroll,
+  saveScroll,
+} from "./actions";
+import { getState, setState } from "./store";
 import type { DomainKey, ViewKind } from "./types";
 import { loadContent, resumePosters } from "../hooks/useContent";
 
@@ -42,8 +49,13 @@ export function switchDomain(key: DomainKey): void {
   }
 
   // A content page saves its form's scroll; leaving an overlay must not
-  // overwrite the covered form's scroll with the overlay's 0.
-  if (isContentPage(state.view)) {
+  // overwrite the covered form's scroll with the overlay's 0. Home keeps its
+  // own scroll for the same reason.
+  if (state.view === "home") {
+    saveHomeScroll(window.scrollY);
+  } else if (state.view === "detail" && state.detailReturn === "home") {
+    saveHomeDetailScroll(window.scrollY);
+  } else if (isContentPage(state.view)) {
     saveScroll(state.activeDomain, window.scrollY);
   }
 
@@ -77,4 +89,45 @@ export function restoreScroll(y: number): void {
   requestAnimationFrame(() => {
     if (token === scrollToken) window.scrollTo(0, target);
   });
+}
+
+/**
+ * The sidebar's Home entry, in one place.
+ *
+ * From a Home detail it closes the detail (one level up); from a Home search it
+ * restores the cached set; from a tab it saves that tab's scroll and reopens
+ * Home — including a Home detail that was still open when the tab was clicked.
+ * On Home already showing the cached set, nothing happens.
+ */
+export function switchHome(): void {
+  const state = getState();
+
+  if (state.view === "detail" && state.detailReturn === "home") {
+    closeHomeDetail();
+    return;
+  }
+
+  if (state.view === "home") {
+    restoreHomeSet();
+    return;
+  }
+
+  if (state.view === "browse" || (state.view === "detail" && state.detailReturn !== "home")) {
+    saveScroll(state.activeDomain, window.scrollY);
+  }
+
+  const home = state.home;
+  if (home.detail && home.detailForm) {
+    setState((current) => ({
+      ...current,
+      view: "detail",
+      activeDomain: home.detailForm as DomainKey,
+      detailReturn: "home",
+    }));
+    restoreScroll(home.detailScrollY);
+    return;
+  }
+
+  setState((current) => ({ ...current, view: "home" }));
+  restoreScroll(home.scrollY);
 }

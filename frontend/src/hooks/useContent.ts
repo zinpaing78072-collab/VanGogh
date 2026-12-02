@@ -121,7 +121,12 @@ export function resumePosters(domain: DomainKey): void {
  */
 export function useContent(domain: DomainKey): void {
   useEffect(() => {
-    const session = getState().sessions[domain];
+    const state = getState();
+    // Home is the launch view: no form bootstraps on launch, or the default
+    // trending request would collide with the print's first form. The first
+    // form load happens when a tab is opened (switchDomain fires it).
+    if (state.view !== "browse") return;
+    const session = state.sessions[domain];
     if (session.view !== "detail" && session.browse.status === "idle") {
       void loadContent(domain, "trending", "");
     }

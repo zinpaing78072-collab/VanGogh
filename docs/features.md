@@ -23,6 +23,14 @@ contract.
 | Books | Open Library | Book Card (`year  Author · N pages`) | editions, subjects, author, archive sample |
 | Games | TheGamesDB | boxart grid | screenshots, platforms, related |
 
+- **Home is the front door.** The launch screen paints four rails — Movies,
+  Music, Books, Games — from a cached AI set in `~/.van-gogh/home.json`, falling
+  back to the shipped `home/sample-set.json`. A silent print runs after first
+  paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
+  nothing write); **Surprise** reveals the prepared set and starts the next
+  print. The header's search box fills all four rows at once. A Home card opens
+  its own detail, so the form tabs keep their sessions. See
+  `docs/superpowers/specs/2026-12-01-home-screen-design.md`.
 - **One query, four forms.** The sidebar switches form; each form keeps its own
   session (query, cards, artwork, open detail, scroll) in `app/store.ts`, so
   leaving and returning costs no IPC. A form with no cards loads trending.
@@ -47,8 +55,8 @@ contract.
 - **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. **Profile** keeps
   its identity in the session store and ships the hand-drawn page with Edit
   Profile and Change Password dialogs; password verification and OTP delivery are
-  a clearly labelled local mock until accounts land. Home, notifications, `Menu`
-  and `Library` are shell chrome.
+  a clearly labelled local mock until accounts land. Notifications, `Menu` and
+  `Library` are shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)

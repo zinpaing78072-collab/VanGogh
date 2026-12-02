@@ -65,6 +65,7 @@ const BOOKS: Book[] = [
 
 beforeEach(() => {
   resetStore();
+  setState((state) => ({ ...state, view: "browse" }));
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.mocked(saveLibraryItem).mockImplementation(async (draft) => ({
     status: "ok",

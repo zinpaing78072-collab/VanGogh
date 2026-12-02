@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { on } from "../bridge/bridge";
 import { DOMAINS, DOMAIN_KEYS } from "../bridge/domains";
-import { setBrowseArtwork } from "../app/actions";
+import { setBrowseArtwork, setHomeArt } from "../app/actions";
 import { recordDetailArt } from "./useDetail";
 import { recordLibraryArt } from "./useLibrary";
 
@@ -18,6 +18,9 @@ export function useArtwork(): void {
     DOMAIN_KEYS.forEach((key) => {
       on(DOMAINS[key].event, (payload) => {
         setBrowseArtwork(key, String(payload.id), payload.dataUri);
+        // The same poster event feeds a Home row when that item is on Home:
+        // setHomeArt drops keys the current rows do not contain.
+        setHomeArt(`${key}:${payload.id}`, payload.dataUri);
       });
 
       const detailEvent = DOMAINS[key].detailArtEvent;
@@ -31,6 +34,11 @@ export function useArtwork(): void {
     // My Lists streams its own artwork, keyed by `form:sourceId`.
     on("libraryArt", (payload) => {
       recordLibraryArt(String(payload.id), payload.dataUri);
+    });
+
+    // Home's cached set streams through its own queue.
+    on("homeArt", (payload) => {
+      setHomeArt(String(payload.id), payload.dataUri);
     });
   }, []);
 }

@@ -323,10 +323,30 @@
         { id: 4, name: "Long Haul", accent: "lime", blurb: "Games that eat the weekend." }
     ];
 
+    /* The cached Home set: four rows of resolved cards, the same shapes the
+     * content sources hand the page. The sample file ships one; the preview
+     * uses the fixtures so the rails match the grids. */
+    var homeSet = {
+        version: 1,
+        builtAt: "2026-12-01T10:00:00Z",
+        seeds: [
+            { form: "movie", title: "Inception", sub: "Christopher Nolan" },
+            { form: "music", title: "Anti-Hero", sub: "Taylor Swift" },
+            { form: "book", title: "Dune", sub: "Frank Herbert" }
+        ],
+        rows: {
+            movie: movies.slice(0, 6),
+            music: music.slice(0, 6),
+            book: books.slice(0, 6),
+            game: games.slice(0, 6)
+        }
+    };
+
     window.__previewFixtures = {
         movie: movies,
         library: library,
         collections: collections,
+        homeSet: homeSet,
         game: games,
         music: music,
         book: books,
