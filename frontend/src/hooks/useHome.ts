@@ -217,12 +217,18 @@ function drawSeeds(): HomeSeed[] {
   return seeds;
 }
 
-/** One free-text sentence the existing four `recommend` commands accept. */
+/**
+ * The query the four `recommend` requests carry. The prompt already frames it
+ * ("… someone who likes <query> should watch"), so this is just the seeds:
+ * title, creator and form, nothing else.
+ */
 function profileText(seeds: HomeSeed[]): string {
-  const bits = seeds.map(
-    (seed) => `${seed.title} by ${seed.sub} (${DOMAINS[seed.form].label})`
-  );
-  return `Recommend something in the spirit of ${bits.join("; ")}.`;
+  return seeds
+    .map((seed) => {
+      const label = DOMAINS[seed.form].label;
+      return seed.sub ? `${seed.title} by ${seed.sub} (${label})` : `${seed.title} (${label})`;
+    })
+    .join("; ");
 }
 
 async function waitForLibrary(): Promise<void> {

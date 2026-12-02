@@ -92,8 +92,13 @@ Classes: `vangogh.llm` (config, client, prompts, parser), `vangogh.recommend`
 owns the wire: one cached `OpenAIClient` per (baseUrl, key, timeout),
 `maxRetries(4)`, and the SDK's typed errors mapped onto `FetchError`. The prompt
 is pinned by `PromptFactoryTest` — format rules in the system message, then
-`List <N> <noun> titles related to: <query>`. The music noun is **song**, not
-album.
+`List <N> <noun> someone who likes <query> should <verb>:`, with the noun and
+verb per form (`movies … should watch`, `songs … should listen to`, `books …
+should read`, `video games … should play`). The music noun is **songs**, not
+albums. For `gpt-oss` models the client pins `reasoning_effort=low`: Groq's
+default high effort can spend the whole completion budget thinking and return
+an empty answer (`LLM payload unreadable`). Other models keep the provider
+default — on Groq's Qwen, `low` would enable reasoning that is off by default.
 
 ## Resolution rules (the non-obvious parts)
 
