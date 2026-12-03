@@ -642,6 +642,49 @@ function altSkinTest(id, label, file) {
     };
 }
 
+// My Music ships the exact standalone prototype UI scoped under .mymusic-proto.
+// Its sheet reads only role tokens, so each skin must repaint the dock and the
+// play button through --border-strong and --accent alone; nothing per-theme is added.
+function myMusicSkinTest(id) {
+    return {
+        name: "my music: the " + id + " skin repaints the dock",
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="mymusic"]').click(); true`);
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            await page.waitFor('document.getElementById("player-dock") !== null');
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const probe = document.createElement("div");
+                document.body.appendChild(probe);
+                probe.style.color = "var(--border-strong)";
+                const border = getComputedStyle(probe).color;
+                probe.style.color = "var(--accent)";
+                const accent = getComputedStyle(probe).color;
+                probe.remove();
+                return {
+                    theme: document.documentElement.dataset.theme,
+                    border: border,
+                    accent: accent,
+                    dockBorder: getComputedStyle(document.getElementById("player-dock")).borderTopColor,
+                    playBg: getComputedStyle(document.getElementById("play-btn")).backgroundColor
+                };
+            })())`));
+
+            return [
+                check("the page paints the skin under test", d.theme === id, d.theme),
+                check("the dock border is the skin's --border-strong",
+                    d.dockBorder === d.border, d.dockBorder + " vs " + d.border),
+                check("the play button is the skin's --accent",
+                    d.playBg === d.accent, d.playBg + " vs " + d.accent)
+            ];
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -1976,6 +2019,219 @@ const TESTS = [
                     restored.sidebarWidth > 200 && restored.brandDisplay !== "none"
                         && restored.expanded === "true",
                     restored.sidebarWidth + "px, brand " + restored.brandDisplay)
+            ];
+        }
+    },
+
+    {
+        name: "my music: dashboard, library and dock",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const clickText = (selector, text) => page.evaluate(`(() => {
+                const el = [...document.querySelectorAll(${JSON.stringify(selector)})]
+                    .find((node) => node.textContent.trim() === ${JSON.stringify(text)});
+                if (!el) throw new Error("missing: " + ${JSON.stringify(text)});
+                el.click();
+                return true;
+            })()`);
+
+            const read = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("myMusicView");
+                const dock = document.getElementById("player-dock");
+                const main = view.querySelector(".main-column");
+                const d = dock ? dock.getBoundingClientRect() : null;
+                const m = main ? main.getBoundingClientRect() : null;
+                const play = document.getElementById("play-btn");
+                return {
+                    view: !view.classList.contains("hidden"),
+                    browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                    navActive: document.querySelector('#sidebarNav [data-nav="mymusic"]')
+                        .classList.contains("active"),
+                    formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                    appHeader: !!document.querySelector(".app-header"),
+                    topbar: !!view.querySelector(".topbar"),
+                    brand: !!view.querySelector(".topbar-brand"),
+                    navItems: view.querySelectorAll(".topnav-item").length,
+                    nowNav: [...view.querySelectorAll(".topnav-item")]
+                        .filter((item) => item.textContent.trim() === "Now playing").length,
+                    playIcon: play ? play.querySelectorAll("svg").length : 0,
+                    playInk: play ? getComputedStyle(play).color : "",
+                    playFill: play ? getComputedStyle(play).backgroundColor : "",
+                    activeNav: (view.querySelector(".topnav-item.is-active") || {}).textContent || "",
+                    greeting: (view.querySelector("#dash-greeting") || {}).textContent || "",
+                    stats: (view.querySelector("#dash-stats") || {}).textContent || "",
+                    collections: view.querySelectorAll(".collection-card").length,
+                    collectionTracks: view.querySelectorAll(".collection-track").length,
+                    recent: view.querySelectorAll(".recent-row").length,
+                    deck: (view.querySelector("#dash-now-title") || {}).textContent || "",
+                    dockTitle: (document.getElementById("dock-title") || {}).textContent || "",
+                    playing: play ? play.getAttribute("aria-pressed") : null,
+                    seekMax: Number((document.getElementById("seek") || {}).max || 0),
+                    trackRows: view.querySelectorAll("#track-rows .track-row").length,
+                    filter: (view.querySelector("#filter-row .filter-chip") || {}).textContent || "",
+                    brokenArt: [...view.querySelectorAll("img")]
+                        .filter((img) => img.complete && img.naturalWidth === 0).length,
+                    dockInside: !!d && !!m
+                        && d.left >= m.left - 1 && d.right <= m.right + 1
+                        && d.bottom <= window.innerHeight + 1,
+                    overflow: Math.max(0,
+                        document.documentElement.scrollWidth - document.documentElement.clientWidth)
+                };
+            })())`));
+
+            await click('#sidebarNav [data-nav="mymusic"]');
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            const opened = await read();
+
+            // The dashboard is populated from the demo library, not left empty.
+            await click("#myMusicView .recent-row");
+            await page.waitFor('document.getElementById("seek").max > 0');
+            const started = await read();
+
+            // The dock is the only door to Now playing: the nav has no entry.
+            await click("#dock-track");
+            await page.waitFor(
+                '!document.getElementById("view-now").classList.contains("hidden")');
+            await page.waitFor(
+                '(() => { const c = document.getElementById("viz-canvas"); return !!c && c.width > 0; })()');
+            const stage = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const canvas = document.getElementById("viz-canvas");
+                return {
+                    now: !document.getElementById("view-now").classList.contains("hidden"),
+                    modes: document.querySelectorAll("#mode-tabs .mode-tab").length,
+                    canvas: !!canvas && canvas.width > 0,
+                    status: (document.getElementById("viz-status") || {}).textContent || ""
+                };
+            })())`));
+
+            // The queue exposes a drag handle, a centred play mark and a remove
+            // control on every row.
+            await clickText("#myMusicView .topnav-item", "Queue");
+            await page.waitFor('document.querySelectorAll("#queue-list .queue-row").length > 0');
+            const queueState = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const first = rows[0];
+                const ring = first ? first.querySelector(".queue-play") : null;
+                const glyph = ring ? ring.querySelector("svg") : null;
+                const centred = Boolean(ring && glyph) && (() => {
+                    const a = ring.getBoundingClientRect();
+                    const b = glyph.getBoundingClientRect();
+                    return Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) <= 1
+                        && Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) <= 1;
+                })();
+                return {
+                    rows: rows.length,
+                    grips: document.querySelectorAll("#queue-list .queue-grip").length,
+                    removes: document.querySelectorAll("#queue-list .queue-remove").length,
+                    centred
+                };
+            })())`));
+            const removedRow = await page.evaluate(`(() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const last = rows[rows.length - 1];
+                if (!last) return false;
+                last.querySelector(".queue-remove").click();
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#queue-list .queue-row").length === ' +
+                (queueState.rows - 1));
+            const queueAfter = JSON.parse(await page.evaluate(
+                'JSON.stringify({ rows: document.querySelectorAll("#queue-list .queue-row").length })'));
+
+            // All tracks pages 50 at a time like the prototype.
+            await clickText("#myMusicView .topnav-item", "All tracks");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length === 50');
+            const paged = await read();
+            await click("#load-more");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length === 60');
+            const loaded = await read();
+
+            // A collection card opens the list pre-filtered.
+            await clickText("#myMusicView .topnav-item", "Home");
+            await page.waitFor('document.querySelectorAll(".collection-card").length === 3');
+            await click("#myMusicView .collection-open");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length > 0');
+            const filtered = await read();
+
+            // Narrow: no horizontal overflow and the dock stays inside the
+            // content column instead of covering the app sidebar.
+            await page.resize(640);
+            await page.evaluate('new Promise((resolve) => setTimeout(resolve, 300))');
+            const narrow = await read();
+            await page.resetViewport();
+
+            // Escape closes the settings drawer before it closes My Music.
+            await click("#eq-btn");
+            await page.waitFor('document.getElementById("settings-drawer").hidden === false');
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor('document.getElementById("settings-drawer").hidden === true');
+            const afterDrawer = await read();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                'document.getElementById("myMusicView").classList.contains("hidden")');
+            const closed = await read();
+
+            return [
+                check("My Music opens from the sidebar and hides the grid",
+                    opened.view && opened.browseHidden && opened.navActive && opened.formActive === 0,
+                    opened.view + " / " + opened.browseHidden + " / " + opened.formActive),
+                check("the music page replaces the app header instead of stacking two bars",
+                    opened.topbar && !opened.appHeader && opened.navItems === 7,
+                    opened.topbar + " / header " + opened.appHeader + " / " + opened.navItems),
+                check("the top-bar wordmark waits for the sidebar to collapse",
+                    opened.brand === false && narrow.brand === true,
+                    opened.brand + " / " + narrow.brand),
+                check("the dashboard is populated from the demo library",
+                    opened.collections === 3 && opened.collectionTracks > 0 && opened.recent > 0
+                        && opened.stats.indexOf("tracks") !== -1 && opened.greeting !== "",
+                    opened.collections + " cards, " + opened.recent + " recent, " + opened.stats),
+                check("no artwork slot is a broken image",
+                    opened.brokenArt === 0 && narrow.brokenArt === 0,
+                    opened.brokenArt + " / " + narrow.brokenArt),
+                check("playing a recent row loads the dock",
+                    started.dockTitle !== "—" && started.playing === "true" && started.seekMax > 0,
+                    started.dockTitle + " / " + started.playing + " / " + started.seekMax),
+                check("the pause mark stays visible on the accent play button",
+                    started.playing === "true" && started.playInk !== started.playFill,
+                    started.playInk + " on " + started.playFill),
+                check("the dock track opens Now playing and mounts the stage",
+                    stage.now && stage.canvas && stage.modes === 6 && stage.status.length > 0,
+                    stage.now + " / canvas " + stage.canvas + " / " + stage.modes + " modes"),
+                check("the play mark survives playback and the nav drops Now playing",
+                    started.playIcon === 1 && opened.nowNav === 0,
+                    started.playIcon + " svg / " + opened.nowNav + " nav entry"),
+                check("queue rows carry a grip, a centred play mark and remove",
+                    queueState.rows > 0 && queueState.grips === queueState.rows
+                        && queueState.removes === queueState.rows && queueState.centred,
+                    queueState.rows + " rows / " + queueState.grips + " grips / "
+                        + queueState.removes + " removes / centred " + queueState.centred),
+                check("removing a queue row drops just that row",
+                    removedRow && queueAfter.rows === queueState.rows - 1,
+                    queueState.rows + " → " + queueAfter.rows),
+                check("All tracks pages 50 rows and Load more adds the rest",
+                    paged.trackRows === 50 && loaded.trackRows === 60,
+                    paged.trackRows + " then " + loaded.trackRows),
+                check("a collection card opens the list pre-filtered",
+                    filtered.activeNav === "All tracks" && filtered.filter.indexOf("Album") === 0,
+                    filtered.activeNav + " / " + filtered.filter),
+                check("no horizontal overflow and the dock stays inside",
+                    opened.overflow === 0 && opened.dockInside,
+                    opened.overflow + " / inside " + opened.dockInside),
+                check("the dashboard and dock fit a 640px viewport",
+                    narrow.overflow === 0 && narrow.dockInside,
+                    narrow.overflow + " / inside " + narrow.dockInside),
+                check("Escape closes the drawer first, then My Music",
+                    afterDrawer.view && afterDrawer.appHeader === false
+                        && !closed.view && !closed.browseHidden,
+                    afterDrawer.view + " / " + closed.view + " / " + closed.browseHidden)
             ];
         }
     },
@@ -3316,6 +3572,9 @@ const TESTS = [
             ];
         }
     },
+    myMusicSkinTest("starry"),
+    myMusicSkinTest("liquidneon"),
+    myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),
     altSkinTest("darkplatinumalt", "Dark Platinum Alt", "darkplatinum-alt.svg"),

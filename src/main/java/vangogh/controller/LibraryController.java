@@ -50,7 +50,12 @@ public class LibraryController {
     private final AtomicInteger artGeneration = new AtomicInteger();
 
     public LibraryController() {
-        this(new LibraryService(), new DefaultLibraryArtFetcher(),
+        this(new LibraryService());
+    }
+
+    /** Shares the app's already-open library (and its SQLite connection). */
+    public LibraryController(LibraryService library) {
+        this(library, new DefaultLibraryArtFetcher(),
                 Executors.newFixedThreadPool(IO_THREADS));
     }
 

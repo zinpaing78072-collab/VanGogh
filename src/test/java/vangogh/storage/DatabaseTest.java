@@ -81,6 +81,8 @@ class DatabaseTest {
             statement.execute("CREATE TABLE probe (id INTEGER)");
             statement.execute("PRAGMA user_version = 1");
         }
+        java.nio.file.Files.writeString(Path.of(old + "-wal"), "old wal");
+        java.nio.file.Files.writeString(Path.of(old + "-shm"), "old shm");
 
         Database rebuilt = Database.open(old);
         try {

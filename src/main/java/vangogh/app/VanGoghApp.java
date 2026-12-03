@@ -6,10 +6,13 @@ import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
 import vangogh.controller.HomeController;
 import vangogh.controller.LibraryController;
+import vangogh.controller.LocalMusicController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
 import vangogh.controller.SettingsController;
 import vangogh.controller.ThemeController;
+import vangogh.library.LibraryService;
+import vangogh.localmusic.LocalMusicService;
 import build.krema.core.Krema;
 
 /**
@@ -51,8 +54,11 @@ public class VanGoghApp {
         BookController bookController = new BookController(trendingCache);
         SettingsController settingsController = new SettingsController();
         ThemeController themeController = new ThemeController();
-        LibraryController libraryController = new LibraryController();
+        LibraryService libraryService = new LibraryService();
+        LibraryController libraryController = new LibraryController(libraryService);
         HomeController homeController = new HomeController();
+        LocalMusicService localMusicService = new LocalMusicService(libraryService.database());
+        LocalMusicController localMusicController = new LocalMusicController(localMusicService);
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -69,7 +75,8 @@ public class VanGoghApp {
                     homeController.setEventEmitter(events);
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
-                        settingsController, themeController, libraryController, homeController)
+                        settingsController, themeController, libraryController, homeController,
+                        localMusicController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal
@@ -78,6 +85,10 @@ public class VanGoghApp {
                 // thread, the only safe point for Cocoa calls from app code.
                 .plugin(new MacMenubarPlugin())
                 .run(); // blocks until the window closes
+
+        localMusicService.close();
+        // Closing the database checkpoints the WAL before the process exits.
+        libraryService.close();
 
         // Standard desktop-shell exit guarantee: when the window closes, the
         // JVM must die immediately. Our IO pools (MovieController's fixed pool,
