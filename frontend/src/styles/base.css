@@ -887,3 +887,226 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
         display: none;
     }
 }
+
+/* ------------------------------------------------------------------- home */
+
+/* The Home page: four horizontal rails, painted from the cached set. Layout
+   only — every colour below is a role token, so a theme decorates the rails
+   without a Home-specific sheet. */
+
+.home-page {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 26px 30px 120px;
+}
+
+.home-wrap { width: 100%; }
+
+.home-head { margin-bottom: 28px; }
+
+.home-title {
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+.home-seeds {
+    margin-top: 5px;
+    font-size: 13px;
+    color: var(--text-soft);
+    text-shadow: 0 1px 12px rgba(4, 8, 18, 0.7);
+}
+
+.home-built { color: var(--text-muted); }
+
+.home-q {
+    color: var(--text-soft);
+    font-weight: 500;
+}
+
+/* The Surprise disclosure lives under the seed line and never on launch. */
+.home-notice {
+    margin-top: 9px;
+    padding-left: 10px;
+    border-left: 2px solid var(--accent);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-soft);
+}
+
+.home-linkish {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-hover);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.home-row { margin-bottom: 30px; }
+
+.home-row-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.home-row-title {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    color: var(--text);
+    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+.home-rail {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    /* Room for the hover lift and glow: a scroll container clips at its padding
+     * box, so a shadow with nothing to fade into becomes a flat bar. */
+    padding: 8px 2px 16px;
+    scroll-behavior: auto;
+}
+
+.home-rail-track {
+    display: flex;
+    gap: 14px;
+    flex: 0 0 auto;
+}
+
+/* A looping rail has no end: the right edge fades, so the cards running past
+ * the frame read as continuing rather than as a hard chop. The left edge is a
+ * normal scroller cut — at scrollLeft 0 there is nothing to fade into. */
+.home-rail.is-flowing {
+    --rail-fade: clamp(28px, 3.2vw, 58px);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+}
+
+.home-rail-set {
+    display: flex;
+    gap: 14px;
+    flex: 0 0 auto;
+}
+
+.home-rail-set > .home-rail-card {
+    flex: 0 0 auto;
+    width: clamp(158px, 16vw, 202px);
+    /* .movie-card's 14px drop shadow is clipped a few pixels below the rail,
+       which reads as a dark bar under every poster. Keep the inset highlight. */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.home-rail-set > .home-rail-card:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 22px -14px rgba(4, 8, 18, 0.9);
+}
+
+/* The theme draws a scrollbar for every element; a flowing rail keeps its
+   drag but loses the bar. */
+.home-rail {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.home-rail::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+/* Row states — one line each, Retry on the error, never the whole page. */
+.home-row-state {
+    flex: 0 1 620px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-height: 92px;
+    padding: 18px 20px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+    color: var(--text-soft);
+}
+
+.home-row-state p {
+    font-size: 14px;
+    margin: 0;
+}
+
+.home-row-state.is-empty { border-style: solid; border-color: var(--border); }
+
+.home-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    padding: 7px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.home-retry:hover { border-color: var(--accent); color: var(--accent-hover); }
+.home-retry svg { width: 14px; height: 14px; }
+
+/* ---------------------------------------------------- header: Surprise */
+
+/* Three controls in the search bar: AI, Surprise, Search. Laid out in flow,
+   so no theme needs to reserve an absolute offset for a fourth control. */
+.search-bar { gap: 8px; }
+
+.search-bar .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 12px 16px;
+}
+
+.search-bar .ai-toggle,
+.search-bar .search-btn,
+.search-bar .surprise-btn {
+    position: static;
+    top: auto;
+    right: auto;
+    transform: none;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 42px;
+    white-space: nowrap;
+}
+
+.search-bar .ai-toggle { padding: 0 12px; }
+
+.surprise-btn {
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text-soft);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.surprise-btn:hover {
+    color: var(--accent-hover);
+    border-color: var(--accent);
+    background-color: var(--accent-a10);
+}
+
+.surprise-btn svg { width: 15px; height: 15px; }

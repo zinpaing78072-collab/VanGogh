@@ -95,7 +95,7 @@ class RecommendationServiceTest {
         assertEquals(3, result.get().size());
         assertEquals("Alpha", result.get().get(0).title());
         assertEquals(1, llm.calls);
-        assertTrue(llm.users.get(0).contains("List 5 movie titles related to: dreams"),
+        assertTrue(llm.users.get(0).contains("List 5 movies someone who likes dreams should watch"),
                 llm.users.get(0));
     }
 
@@ -235,7 +235,7 @@ class RecommendationServiceTest {
 
         service().recommend(Form.MUSIC, "rainy nights", resolves(movie(1, "Alpha")));
 
-        assertTrue(llm.users.get(0).contains("List 3 song titles related to: rainy nights"),
+        assertTrue(llm.users.get(0).contains("List 3 songs someone who likes rainy nights should listen to"),
                 llm.users.get(0));
     }
 }

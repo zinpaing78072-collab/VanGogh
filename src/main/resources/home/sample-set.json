@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "builtAt": "2026-12-01T09:00:00Z",
+  "seeds": [
+    {
+      "form": "movie",
+      "title": "Inception",
+      "sub": "Christopher Nolan"
+    },
+    {
+      "form": "music",
+      "title": "Anti-Hero",
+      "sub": "Taylor Swift"
+    },
+    {
+      "form": "book",
+      "title": "Piranesi",
+      "sub": "Susanna Clarke"
+    }
+  ],
+  "rows": {
+    "movie": [
+      {
+        "id": 27205,
+        "title": "Inception",
+        "year": 2010,
+        "rating": 8.4,
+        "genre": "Science Fiction",
+        "overview": "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/ljsZTbVsrQSqZgWeep2B1QiDKuh.jpg"
+      },
+      {
+        "id": 157336,
+        "title": "Interstellar",
+        "year": 2014,
+        "rating": 8.7,
+        "genre": "Adventure",
+        "overview": "Explorers travel through a wormhole in an attempt to ensure humanity's survival.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/yQvGrMoipbRoddT0ZR8tPoR7NfX.jpg"
+      },
+      {
+        "id": 155,
+        "title": "The Dark Knight",
+        "year": 2008,
+        "rating": 9.0,
+        "genre": "Action",
+        "overview": "Batman faces the Joker, a criminal mastermind who wants to plunge Gotham into chaos.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/qJ2tW6WMUDux911r6m7haRef0WH.jpg"
+      },
+      {
+        "id": 680,
+        "title": "Pulp Fiction",
+        "year": 1994,
+        "rating": 8.9,
+        "genre": "Crime",
+        "overview": "The lives of two mob hitmen, a boxer and a gangster's wife intertwine in four tales of violence and redemption.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/vQWk5YBFWF4bZaofAbv0tShwBvQ.jpg"
+      },
+      {
+        "id": 278,
+        "title": "The Shawshank Redemption",
+        "year": 1994,
+        "rating": 9.3,
+        "genre": "Drama",
+        "overview": "Two imprisoned men bond over a number of years, finding solace and eventual redemption.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/9cqNxx0GxF0bflZmeSMuL5tnGzr.jpg"
+      },
+      {
+        "id": 438631,
+        "title": "Dune",
+        "year": 2021,
+        "rating": 8.0,
+        "genre": "Science Fiction",
+        "overview": "A noble family becomes embroiled in a war for control of the desert planet Arrakis.",
+        "posterUrl": "https://image.tmdb.org/t/p/w500/v1tRXZ4JtD2Iv6fjkPvT4GiwslV.jpg"
+      }
+    ],
+    "music": [
+      {
+        "id": "8434253",
+        "title": "Anti-Hero",
+        "artist": "Taylor Swift",
+        "year": 2022,
+        "primaryType": "Pop",
+        "genre": "3:20",
+        "posterUrl": "https://images.genius.com/b0a4a333ab573ec339f47e0761dd804a.1000x1000x1.jpg"
+      },
+      {
+        "id": "5049949",
+        "title": "Blinding Lights",
+        "artist": "The Weeknd",
+        "year": 2019,
+        "primaryType": "Synth-pop",
+        "genre": "3:20",
+        "posterUrl": "https://images.genius.com/34c1c35ca27a735e6e5f18611acb1c16.1000x1000x1.png"
+      },
+      {
+        "id": "1063",
+        "title": "Bohemian Rhapsody",
+        "artist": "Queen",
+        "year": 1975,
+        "primaryType": "Rock",
+        "genre": "5:55",
+        "posterUrl": "https://images.genius.com/718de9d1fbcaae9f3c9b1bf483bfa8f1.1000x1000x1.png"
+      },
+      {
+        "id": "2905167",
+        "title": "Redbone",
+        "artist": "Childish Gambino",
+        "year": 2016,
+        "primaryType": "R&B",
+        "genre": "5:26",
+        "posterUrl": "https://images.genius.com/a8bd82fe1b5ae6861aea0c2b65b8b333.1000x1000x1.png"
+      },
+      {
+        "id": "294002",
+        "title": "Dreams",
+        "artist": "Fleetwood Mac",
+        "year": 1977,
+        "primaryType": "Rock",
+        "genre": "4:17",
+        "posterUrl": "https://images.genius.com/c1fca2e2ff61cccf02c6a94e564bdeb5.593x593x1.jpg"
+      },
+      {
+        "id": "1001",
+        "title": "Heroes",
+        "artist": "David Bowie",
+        "year": 1977,
+        "primaryType": "Rock",
+        "genre": "3:37",
+        "posterUrl": ""
+      }
+    ],
+    "book": [
+      {
+        "workKey": "OL893414W",
+        "title": "Dune",
+        "author": "Frank Herbert",
+        "year": 1965,
+        "rating": 4.2,
+        "subjects": "592 pages · Science fiction",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": "https://covers.openlibrary.org/b/id/11481354-L.jpg"
+      },
+      {
+        "workKey": "OL21745884W",
+        "title": "Project Hail Mary",
+        "author": "Andy Weir",
+        "year": 2021,
+        "rating": 4.4,
+        "subjects": "496 pages · Science fiction",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": "https://covers.openlibrary.org/b/id/11200092-L.jpg"
+      },
+      {
+        "workKey": "OL20883297W",
+        "title": "Klara and the Sun",
+        "author": "Kazuo Ishiguro",
+        "year": 2019,
+        "rating": 3.9,
+        "subjects": "334 pages · Literary fiction",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": "https://covers.openlibrary.org/b/id/10648686-L.jpg"
+      },
+      {
+        "workKey": "OL20893680W",
+        "title": "Piranesi",
+        "author": "Susanna Clarke",
+        "year": 2020,
+        "rating": 4.1,
+        "subjects": "272 pages · Fantasy",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": "https://covers.openlibrary.org/b/id/10226290-L.jpg"
+      },
+      {
+        "workKey": "OL262758W",
+        "title": "The Hobbit",
+        "author": "J.R.R. Tolkien",
+        "year": 1937,
+        "rating": 4.3,
+        "subjects": "Fantasy",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": ""
+      },
+      {
+        "workKey": "OL1168083W",
+        "title": "The Left Hand of Darkness",
+        "author": "Ursula K. Le Guin",
+        "year": 1969,
+        "rating": 4.1,
+        "subjects": "Science Fiction",
+        "firstSentence": "",
+        "pages": 0,
+        "editionCount": 0,
+        "coverUrl": ""
+      }
+    ],
+    "game": [
+      {
+        "id": 3310,
+        "game_title": "Elden Ring",
+        "release_date": "2022-01-01",
+        "ageRating": "",
+        "genre": "Action RPG",
+        "overview": "Rise, Tarnished, and be guided by grace to brandish the power of the Elden Ring.",
+        "posterUrl": "https://cdn.thegamesdb.net/images/original/boxart/front/3310-1.jpg"
+      },
+      {
+        "id": 7720,
+        "game_title": "Hollow Knight",
+        "release_date": "2017-01-01",
+        "ageRating": "",
+        "genre": "Metroidvania",
+        "overview": "Descend into Hallownest, a ruined insect kingdom, and uncover its secrets.",
+        "posterUrl": "https://cdn.thegamesdb.net/images/original/boxart/front/7720-1.jpg"
+      },
+      {
+        "id": 5502,
+        "game_title": "Stardew Valley",
+        "release_date": "2016-01-01",
+        "ageRating": "",
+        "genre": "Farming Sim",
+        "overview": "Inherit your grandfather's farm and build a new life in the valley.",
+        "posterUrl": "https://cdn.thegamesdb.net/images/original/boxart/front/5502-1.jpg"
+      },
+      {
+        "id": 1234,
+        "game_title": "Hades",
+        "release_date": "2020-01-01",
+        "ageRating": "",
+        "genre": "Roguelike",
+        "overview": "The prince of the underworld fights his way out, one run at a time.",
+        "posterUrl": ""
+      },
+      {
+        "id": 1235,
+        "game_title": "Celeste",
+        "release_date": "2018-01-01",
+        "ageRating": "",
+        "genre": "Platformer",
+        "overview": "A young woman climbs a mountain and argues with herself the whole way.",
+        "posterUrl": ""
+      },
+      {
+        "id": 1236,
+        "game_title": "Disco Elysium",
+        "release_date": "2019-01-01",
+        "ageRating": "",
+        "genre": "RPG",
+        "overview": "A detective with no memory investigates a murder in a broken city.",
+        "posterUrl": ""
+      }
+    ]
+  }
+}

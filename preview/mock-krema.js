@@ -109,7 +109,11 @@
     };
 
     var handlers = {};
+    // The last request overall, for stats() and the single-form browse checks.
     var active = { gen: 0, form: "movie", kind: "trending", query: "", refresh: false };
+    // One live request per form: Home fires four in parallel, and one form's
+    // load must not supersede another's.
+    var byForm = { movie: null, music: null, book: null, game: null };
     var polls = {};       // generation → data-poll ticks
     var delivered = {};   // generation → items a done reply handed over
     var artQueue = {};    // generation → remaining { id, dataUri }
@@ -305,26 +309,29 @@
     // ---------------------------------------------------------------- bridge
 
     function request(form, args) {
-        active = {
+        var next = {
             gen: active.gen + 1,
             form: form,
             kind: (args && args.kind) || "trending",
             query: (args && args.query) || "",
             refresh: !!(args && args.refresh)
         };
-        polls[active.gen] = 0;
-        emitted[active.gen] = 0;
-        artQueue[active.gen] = null;
-        status[active.gen] = "pending";
-        artDone[active.gen] = false;
-        console.log("[preview] " + form + " request gen=" + active.gen +
-            " kind=" + active.kind + " refresh=" + active.refresh + " scenario=" + scenario);
-        return active.gen;
+        active = next;
+        byForm[form] = next;
+        polls[next.gen] = 0;
+        emitted[next.gen] = 0;
+        artQueue[next.gen] = null;
+        status[next.gen] = "pending";
+        artDone[next.gen] = false;
+        console.log("[preview] " + form + " request gen=" + next.gen +
+            " kind=" + next.kind + " refresh=" + next.refresh + " scenario=" + scenario);
+        return next.gen;
     }
 
     function pollData(form, args) {
         var generation = args && args.generation;
-        if (generation !== active.gen) {
+        var current = byForm[form];
+        if (!current || generation !== current.gen) {
             return { status: "superseded" };
         }
 
@@ -334,7 +341,7 @@
             return { status: "pending" };
         }
 
-        if (scenario === "error" || (scenario === "errorafterfirst" && active.gen > 1)) {
+        if (scenario === "error" || (scenario === "errorafterfirst" && generation > 1)) {
             status[generation] = "error";
             return {
                 status: "error",
@@ -342,7 +349,7 @@
             };
         }
 
-        var items = scenario === "empty" ? [] : itemsFor(form, active.kind, active.query)
+        var items = scenario === "empty" ? [] : itemsFor(form, current.kind, current.query)
             .map(function (item) { return withArtUrl(form, item); });
         delivered[generation] = items;
         status[generation] = "done";
@@ -351,9 +358,10 @@
     }
 
     function pollArt(form) {
-        var generation = active.gen;
-        if (!delivered[generation] || scenario === "noposters") {
-            artDone[generation] = true;
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            if (generation) artDone[generation] = true;
             return -1;
         }
         if (artQueue[generation] === null) {
@@ -1117,6 +1125,68 @@
         artDone: true
     };
 
+    // ------------------------------------------------------------------ home
+
+    var home = {
+        set: fixtures.homeSet ? JSON.parse(JSON.stringify(fixtures.homeSet)) : null,
+        loads: 0,
+        saves: 0,
+        artQueue: [],
+        artEmitted: 0,
+        artDone: true
+    };
+
+    function cloneHomeSet(value) {
+        return value ? JSON.parse(JSON.stringify(value)) : null;
+    }
+
+    function loadHomeMock() {
+        home.loads += 1;
+        return cloneHomeSet(home.set);
+    }
+
+    function saveHomeMock(value) {
+        home.saves += 1;
+        home.set = cloneHomeSet(value);
+        return { status: "ok", error: null };
+    }
+
+    function buildHomeArtQueue(set) {
+        var entries = [];
+        ["movie", "music", "book", "game"].forEach(function (form) {
+            var row = (set && set.rows && set.rows[form]) || [];
+            row.forEach(function (item) {
+                var id = item[ID_FIELD[form]];
+                var uri = artFor(form, item);
+                if (id != null && uri) {
+                    entries.push({ id: form + ":" + id, dataUri: uri });
+                }
+            });
+        });
+        return entries;
+    }
+
+    function refreshHomeArtMock() {
+        home.artQueue = buildHomeArtQueue(home.set);
+        home.artEmitted = 0;
+        home.artDone = home.artQueue.length === 0;
+        return home.artDone ? -1 : home.artQueue.length;
+    }
+
+    function pollHomeArtMock() {
+        if (home.artDone) return -1;
+        // Two per drain call, like the form poster streams.
+        home.artQueue.splice(0, 2).forEach(function (entry) {
+            home.artEmitted += 1;
+            emit("homeArt", { id: entry.id, dataUri: entry.dataUri });
+        });
+        if (home.artQueue.length === 0) {
+            home.artDone = true;
+            return -1;
+        }
+        return home.artQueue.length;
+    }
+
     function cloneLibraryItem(item) {
         var copy = {};
         Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
@@ -1504,6 +1574,18 @@
             if (command === "setCollectionMember") {
                 return Promise.resolve(setCollectionMemberMock(args));
             }
+            if (command === "loadHomeSet") {
+                return Promise.resolve(loadHomeMock());
+            }
+            if (command === "saveHomeSet") {
+                return Promise.resolve(saveHomeMock(args));
+            }
+            if (command === "refreshHomeArt") {
+                return Promise.resolve(refreshHomeArtMock());
+            }
+            if (command === "pollHomeArt") {
+                return Promise.resolve(pollHomeArtMock());
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -1564,6 +1646,13 @@
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
+                homeLoads: home.loads,
+                homeSaves: home.saves,
+                homeArtEmitted: home.artEmitted,
+                homeArtDone: home.artDone,
+                homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
+                    return ((home.set.rows && home.set.rows[form]) || []).length;
+                }) : [],
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,

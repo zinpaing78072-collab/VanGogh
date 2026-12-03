@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Game, GameDetail, RelatedGame } from "../../../bridge/types";
 import { cn } from "../../../lib/cn";
@@ -786,7 +786,7 @@ function ErrorMarkup({ game, error }: { game: GameLike; error: string }) {
 }
 
 export function GameDetailView() {
-  const detailState = useStore((state) => state.sessions.game.detail);
+  const detailState = useStore((state) => detailStateFor<GameDetail>(state, "game"));
   if (!detailState) return null;
 
   const game = (detailState.item ?? null) as GameLike | null;

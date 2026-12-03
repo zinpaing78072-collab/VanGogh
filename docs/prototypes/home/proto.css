@@ -1,0 +1,453 @@
+/* Van Gogh — Home prototype harness.
+ *
+ * Throwaway chrome: the floating variant bar, the state chips, the harness
+ * toast and the gallery at index.html. None of this is a design candidate and
+ * none of it belongs in the shipped page.
+ */
+
+/* ------------------------------------------------------------ variant bar */
+
+.proto-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 14px;
+    z-index: 500;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: min(96vw, 1100px);
+    padding: 7px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background-color: rgba(7, 12, 20, 0.92);
+    -webkit-backdrop-filter: blur(16px) saturate(1.3);
+    backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 22px 60px -22px rgba(0, 0, 0, 0.95);
+    color: var(--text);
+    font-size: 12px;
+}
+
+.proto-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 50%;
+    background-color: transparent;
+    color: var(--text-soft);
+    cursor: pointer;
+}
+
+.proto-btn:hover { border-color: var(--accent); color: var(--accent-hover); }
+.proto-btn svg { width: 14px; height: 14px; }
+
+.proto-label {
+    min-width: 148px;
+    text-align: center;
+    color: var(--text-soft);
+    white-space: nowrap;
+}
+
+.proto-label b { color: var(--text); }
+
+.proto-sep {
+    width: 1px;
+    height: 20px;
+    background-color: rgba(255, 255, 255, 0.14);
+    flex: 0 0 auto;
+}
+
+.proto-print {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+
+.proto-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background-color: var(--success);
+}
+
+.proto-dot.is-printing {
+    background-color: var(--accent-hover);
+    animation: protoPulse 0.9s ease-in-out infinite;
+}
+
+@keyframes protoPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.25; }
+}
+
+.proto-chips {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    max-width: 460px;
+    scrollbar-width: none;
+}
+
+.proto-chips::-webkit-scrollbar { display: none; }
+
+.proto-chip {
+    padding: 4px 9px;
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--text-soft-dim);
+    font: inherit;
+    font-size: 10.5px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.proto-chip:hover { border-color: var(--border-strong); color: var(--text); }
+
+.proto-chip.active {
+    border-color: transparent;
+    background-color: var(--accent-hover);
+    color: var(--accent-ink);
+    font-weight: 700;
+}
+
+.proto-gallery {
+    padding: 0 10px;
+    color: var(--text-soft);
+    font-size: 11.5px;
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.proto-gallery:hover { color: var(--accent-hover); text-decoration: underline; }
+
+.proto-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 72px;
+    z-index: 510;
+    transform: translate(-50%, 8px);
+    max-width: min(90vw, 520px);
+    padding: 9px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background-color: rgba(7, 12, 20, 0.96);
+    color: var(--text-soft-strong);
+    font-size: 12px;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.proto-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+}
+
+/* ---------------------------------------------------------------- gallery */
+
+.proto-page {
+    width: 100%;
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 46px 30px 110px;
+}
+
+/* The gallery header sits on the Starry Night backdrop, so it gets a panel of
+ * its own; the variant cards below keep the open-canvas treatment. */
+.proto-hero {
+    padding: 26px 28px 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a70);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.proto-eyebrow {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--text-soft);
+}
+
+/* The gallery has no panel behind its header, so every line of page copy
+ * carries the same dark halo the Home titles use. */
+.proto-eyebrow,
+.proto-h1,
+.proto-lede,
+.proto-meta,
+.proto-h2 {
+    text-shadow: 0 2px 22px rgba(4, 8, 18, 0.9), 0 1px 3px rgba(4, 8, 18, 0.7);
+}
+
+.proto-h1 {
+    margin-top: 6px;
+    font-size: clamp(32px, 4.4vw, 48px);
+    font-weight: 700;
+    letter-spacing: -1.4px;
+    line-height: 1.05;
+    color: var(--text);
+}
+
+.proto-lede {
+    margin-top: 12px;
+    max-width: 68ch;
+    font-size: 15.5px;
+    line-height: 1.6;
+    color: var(--text-soft);
+}
+
+.proto-lede a { color: var(--accent-hover); }
+
+.proto-meta {
+    margin-top: 14px;
+    font-size: 12px;
+    color: var(--text-soft-dim);
+}
+
+.proto-meta code {
+    padding: 2px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background-color: var(--panel-inset);
+    font-size: 11px;
+    text-shadow: none;
+}
+
+.proto-h2 {
+    margin-top: 46px;
+    margin-bottom: 14px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--text-soft);
+}
+
+.proto-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 30px;
+}
+
+.proto-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a66);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.proto-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+}
+
+.proto-preview {
+    position: relative;
+    height: 168px;
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+    background-color: var(--panel-inset);
+    overflow: hidden;
+}
+
+.proto-preview::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 55%, var(--panel) 100%);
+    pointer-events: none;
+}
+
+.pw-row { display: flex; gap: 6px; margin-bottom: 9px; }
+
+.pw-block {
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background-color: var(--panel-hover);
+}
+
+.pw-title { width: 34%; height: 9px; margin-bottom: 12px; border-radius: 3px; background-color: var(--accent); opacity: 0.8; }
+.pw-line { display: block; height: 7px; border-radius: 3px; background-color: var(--border-strong); }
+
+.pw-rail .pw-block { width: 40px; height: 54px; flex: 0 0 auto; }
+.pw-rail .pw-row:nth-child(2) .pw-block:nth-child(2) { background-color: var(--accent-a26); border-color: var(--accent); }
+
+.pw-quad { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; height: 100%; }
+.pw-quad .pw-panel { border: 1px solid var(--border); border-radius: 4px; padding: 7px; }
+.pw-quad .pw-panel .pw-line { margin-bottom: 5px; }
+.pw-quad .pw-panel .pw-line:nth-child(2) { width: 72%; }
+.pw-quad .pw-panel .pw-line:nth-child(3) { width: 84%; }
+
+.pw-console { display: grid; grid-template-columns: 92px 1fr; gap: 10px; height: 100%; }
+.pw-console .pw-side { border: 1px solid var(--accent); border-radius: 4px; background-color: var(--accent-a10); }
+.pw-console .pw-line { margin-bottom: 10px; }
+.pw-console .pw-line:nth-child(odd) { width: 88%; }
+
+.pw-digest { display: grid; grid-template-columns: 1fr 78px; gap: 10px; height: 100%; }
+.pw-digest .pw-lead { display: grid; grid-template-columns: 40px 1fr; gap: 8px; margin-bottom: 10px; }
+.pw-digest .pw-lead .pw-block { height: 58px; flex: 0 0 40px; }
+.pw-digest .pw-lead .pw-copy { display: flex; flex-direction: column; gap: 5px; }
+.pw-digest .pw-lead .pw-copy .pw-line:nth-child(2) { width: 78%; }
+.pw-digest .pw-aside { border-left: 1px solid var(--border); padding-left: 8px; }
+
+.proto-card-body { padding: 16px 18px 18px; }
+
+.proto-kicker {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent-hover);
+}
+
+.proto-card h2 {
+    margin-top: 4px;
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -0.4px;
+    color: var(--text);
+}
+
+.proto-card p {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--text-soft);
+}
+
+.proto-open {
+    display: inline-block;
+    margin-top: 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-soft);
+}
+
+.proto-card:hover .proto-open { color: var(--accent-hover); }
+
+.proto-notes {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.proto-note {
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a66);
+}
+
+.proto-note h3 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.proto-note p {
+    margin-top: 5px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-soft);
+}
+
+.proto-note .proto-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 11px;
+}
+
+.proto-state-link {
+    padding: 4px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    color: var(--text-soft);
+    font-size: 10.5px;
+    text-decoration: none;
+}
+
+.proto-state-link:hover { border-color: var(--accent); color: var(--accent-hover); }
+
+.proto-table-wrap {
+    padding: 4px 14px 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a66);
+}
+
+.proto-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+}
+
+.proto-table th,
+.proto-table td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    color: var(--text-soft);
+}
+
+.proto-table tr:last-child td { border-bottom: 0; }
+
+.proto-table th {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.proto-table td:first-child { color: var(--text-soft); }
+.proto-table .yes { color: var(--success); }
+.proto-table .no { color: var(--text-soft-dim); }
+
+.proto-foot {
+    margin-top: 44px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    color: var(--text-soft);
+    text-shadow: 0 1px 12px rgba(4, 8, 18, 0.85);
+}
+
+/* ----------------------------------------------------------- gallery responsive */
+
+@media (max-width: 980px) {
+    .proto-grid { grid-template-columns: minmax(0, 1fr); }
+    .proto-notes { grid-template-columns: minmax(0, 1fr); }
+    .proto-chips { max-width: 240px; }
+    .proto-print { display: none; }
+}
+
+@media (max-width: 700px) {
+    .proto-page { padding: 30px 18px 110px; }
+    .proto-bar { bottom: 8px; max-width: 96vw; }
+    .proto-label { min-width: 110px; font-size: 11px; }
+    .proto-sep:nth-of-type(3) { display: none; }
+    .proto-table { font-size: 11.5px; }
+    .proto-table th:nth-child(4),
+    .proto-table td:nth-child(4) { display: none; }
+}

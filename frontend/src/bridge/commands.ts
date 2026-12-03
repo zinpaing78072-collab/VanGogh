@@ -6,12 +6,17 @@ import type {
   DataReply,
   DetailReply,
   Game,
+  HomeSaveReply,
+  HomeSeed,
+  HomeSet,
   LibraryDraft,
+  LibraryForm,
   LibraryReply,
   LocalImportReply,
   LocalImportStartReply,
   LocalMusicReply,
   LocalScanReply,
+  LlmSettingsReply,
   Movie,
   QueryKind,
   Song,
@@ -142,9 +147,7 @@ export function deleteLibraryItem(key: string): Promise<LibraryReply> {
   return invoke("removeLibraryItem", { key });
 }
 
-// -------------------------------------------------------------- collections
-
-/** Create (blank id) or update one collection; the reply is the whole page. */
+// -------------------------------------------------------------- collections/** Create (blank id) or update one collection; the reply is the whole page. */
 export function saveCollection(draft: {
   id: string;
   name: string;
@@ -214,4 +217,34 @@ export function finishLocalMusicImport(importId: string): Promise<LocalImportRep
 
 export function cancelLocalMusicImport(importId: string): Promise<void> {
   return invoke("cancelLocalMusicImport", { importId });
+}
+
+// ---------------------------------------------------------------------- home
+
+/** The cached launch set: the stored file, the shipped sample, or null. */
+export function loadHomeSet(): Promise<HomeSet | null> {
+  return invoke("loadHomeSet", {});
+}
+
+/** Arm the artwork queue for the loaded set; −1 when there is nothing to fetch. */
+export function refreshHomeArt(): Promise<number> {
+  return invoke("refreshHomeArt", {});
+}
+
+export function pollHomeArt(): Promise<number> {
+  return invoke("pollHomeArt", {});
+}
+
+/** Write a freshly printed set; the reply is `ok` or one error line. */
+export function saveHomeSet(set: {
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<LibraryForm, unknown[]>;
+}): Promise<HomeSaveReply> {
+  return invoke("saveHomeSet", set);
+}
+
+/** The Home print's key check; `hasApiKey` is all it reads. */
+export function loadLlmSettings(): Promise<LlmSettingsReply> {
+  return invoke("loadLlmSettings", {});
 }

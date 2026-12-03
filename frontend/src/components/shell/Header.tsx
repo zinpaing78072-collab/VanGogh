@@ -4,10 +4,12 @@ import {
   cancelProfileEdit,
   closeProfile,
   openProfile,
+  restoreHomeSet,
   startProfileEdit,
   toggleAi,
 } from "../../app/actions";
 import { loadContent } from "../../hooks/useContent";
+import { homeSearch, surprise } from "../../hooks/useHome";
 import { cn } from "../../lib/cn";
 import type { DomainKey } from "../../app/types";
 
@@ -26,8 +28,13 @@ interface HeaderProps {
 export function Header({ domain }: HeaderProps) {
   const ai = useStore((state) => state.ai);
   const view = useStore((state) => state.view);
+  const detailReturn = useStore((state) => state.detailReturn);
   const profile = useStore((state) => state.profile);
-  const storedQuery = useStore((state) => state.sessions[domain].browse.query);
+  // On Home the box mirrors Home's query; on a tab it mirrors that form's.
+  const onHome = view === "home" || (view === "detail" && detailReturn === "home");
+  const storedQuery = useStore((state) =>
+    onHome ? state.home.query : state.sessions[state.activeDomain].browse.query
+  );
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -39,6 +46,13 @@ export function Header({ domain }: HeaderProps) {
   const submit = () => {
     const term = (inputRef.current?.value ?? "").trim();
     const kind = term === "" ? "trending" : ai ? "recommend" : "search";
+    if (onHome) {
+      // One query, four rows. A blank submit restores the cached set and
+      // fires nothing, so the box is also Home's "reset" control.
+      if (term === "") restoreHomeSet();
+      else homeSearch(term, kind);
+      return;
+    }
     // An empty box is the explicit "show me trending now" action: it bypasses
     // the cached snapshot. A typed search never touches the snapshot.
     void loadContent(domain, kind, term, term === "");
@@ -68,6 +82,26 @@ export function Header({ domain }: HeaderProps) {
           onClick={toggleAi}
         >
           AI
+        </button>
+        <button
+          type="button"
+          id="surpriseBtn"
+          className="surprise-btn"
+          title="Draw a new set from three random saved items"
+          onClick={() => void surprise()}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+          </svg>
+          Surprise
         </button>
         <button id="searchBtn" className="search-btn" onClick={submit}>
           Search

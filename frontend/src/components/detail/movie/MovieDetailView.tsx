@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Movie, MovieDetail, SimilarMovie } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
@@ -576,7 +576,7 @@ function ReadyMarkup({
 }
 
 export function MovieDetailView() {
-  const detailState = useStore((state) => state.sessions.movie.detail);
+  const detailState = useStore((state) => detailStateFor<MovieDetail>(state, "movie"));
   if (!detailState) return null;
 
   const movie = (detailState.item ?? null) as Movie | null;

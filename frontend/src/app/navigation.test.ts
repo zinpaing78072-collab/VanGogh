@@ -56,6 +56,7 @@ function seedSettled(domain: DomainKey, kind: "trending" | "search" = "trending"
 describe("domain switching", () => {
   it("refreshes the active form's trending grid on a second click", () => {
     seedSettled("movie");
+    setState((state) => ({ ...state, view: "browse" }));
 
     switchDomain("movie");
 

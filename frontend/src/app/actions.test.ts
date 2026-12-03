@@ -34,10 +34,10 @@ import { getState, resetStore } from "./store";
 beforeEach(() => resetStore());
 
 describe("session switching", () => {
-  it("starts on the movie form with every session idle", () => {
+  it("starts on Home with every session idle", () => {
     const state = getState();
     expect(state.activeDomain).toBe("movie");
-    expect(state.view).toBe("browse");
+    expect(state.view).toBe("home");
     expect(state.ai).toBe(false);
     expect(Object.values(state.sessions).map((session) => session.browse.status)).toEqual([
       "idle",
@@ -69,6 +69,7 @@ describe("session switching", () => {
   });
 
   it("ignores a click on the form already showing", () => {
+    activateDomain("movie");
     const before = getState();
     activateDomain("movie");
     expect(getState()).toBe(before);
@@ -270,6 +271,7 @@ describe("settings round-trip", () => {
   });
 
   it("returns to the grid when opened over browse", () => {
+    activateDomain("movie");
     openSettings();
     closeSettings();
     expect(getState().view).toBe("browse");
@@ -294,12 +296,14 @@ describe("profile round-trip", () => {
   });
 
   it("returns to the grid when opened over browse", () => {
+    activateDomain("movie");
     openProfile();
     closeProfile();
     expect(getState().view).toBe("browse");
   });
 
   it("keeps the editor local and cancels it on Escape first", () => {
+    activateDomain("movie");
     openProfile();
     startProfileEdit();
     expect(getState().profile.editing).toBe(true);
@@ -313,6 +317,7 @@ describe("profile round-trip", () => {
   });
 
   it("unwinds the password dialog before the editor and the page", () => {
+    activateDomain("movie");
     openProfile();
     startProfileEdit();
     openProfilePassword();
@@ -370,6 +375,7 @@ describe("profile round-trip", () => {
   });
 
   it("closes both dialogs when leaving the page", () => {
+    activateDomain("movie");
     openProfile();
     startProfileEdit();
     openProfilePassword();

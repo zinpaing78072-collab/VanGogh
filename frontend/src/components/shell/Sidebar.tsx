@@ -8,6 +8,9 @@ interface SidebarProps {
   onToggle: () => void;
   activeDomain: DomainKey;
   view: ViewKind;
+  /** Home is the visible page (including one of its details). */
+  homeActive: boolean;
+  onHome: () => void;
   onSelect: (domain: DomainKey) => void;
   onSettings: () => void;
   /** My Lists: the queue, with its own star filter. */
@@ -138,6 +141,8 @@ export function Sidebar({
   onToggle,
   activeDomain,
   view,
+  homeActive,
+  onHome,
   onSelect,
   onSettings,
   onLibrary,
@@ -192,15 +197,30 @@ export function Sidebar({
       <nav className="sidebar-nav" id="sidebarNav" aria-label="Main navigation">
         <p className="nav-label">Menu</p>
 
-        <NavItem icon="home" label="Home" collapsed={collapsed} inert dataNav="home" />
+        <NavItem
+          icon="home"
+          label="Home"
+          collapsed={collapsed}
+          active={homeActive}
+          dataNav="home"
+          onClick={onHome}
+        />
 
-        {(["music", "movie", "book", "game"] as DomainKey[]).map((key) => (
+        {(["movie", "music", "book", "game"] as DomainKey[]).map((key) => (
           <NavItem
             key={key}
             icon={key}
             label={DOMAINS[key].label}
             collapsed={collapsed}
-            active={!onSettingsView && !onProfileView && !onListsView && !onFavoritesView && !onMyMusicView && key === activeDomain}
+            active={
+              !homeActive &&
+              !onSettingsView &&
+              !onProfileView &&
+              !onListsView &&
+              !onFavoritesView &&
+              !onMyMusicView &&
+              key === activeDomain
+            }
             dataDomain={key}
             onClick={() => onSelect(key)}
           />

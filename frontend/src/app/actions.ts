@@ -1,4 +1,5 @@
 import { DOMAINS } from "../bridge/domains";
+import type { HomeSet } from "../bridge/types";
 import { itemKey } from "../lib/library";
 import { getState, setState } from "./store";
 import type {
@@ -8,6 +9,7 @@ import type {
   Collection,
   DetailState,
   DomainKey,
+  HomeRowState,
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
@@ -56,6 +58,41 @@ export function patchDetail(
     const detail = patch(session.detail as DetailState<never> | null) as AnySession["detail"];
     return detail === session.detail ? session : ({ ...session, detail } as AnySession);
   });
+}
+
+/**
+ * Which slot a detail lives in. A Home card owns `home.detail`, never the
+ * form's session slot: opening a Home card must not clobber what the tab had
+ * open, and coming back to Home reopens its own detail.
+ */
+export type DetailOwner = "form" | "home";
+
+function patchDetailOwner(
+  state: AppState,
+  key: DomainKey,
+  owner: DetailOwner,
+  patch: (detail: DetailState<never> | null) => DetailState<never> | null
+): AppState {
+  if (owner === "form") return patchDetail(state, key, patch);
+  const detail = patch(state.home.detail as DetailState<never> | null) as DetailState<unknown> | null;
+  return detail === state.home.detail ? state : { ...state, home: { ...state.home, detail } };
+}
+
+/** The slot a form's visible detail reads: Home's own or the tab's. */
+export function detailStateFor<D>(state: AppState, key: DomainKey): DetailState<D> | null {
+  const fromHome =
+    state.view === "detail" &&
+    state.detailReturn === "home" &&
+    state.home.detailForm === key;
+  return (fromHome ? state.home.detail : state.sessions[key].detail) as DetailState<D> | null;
+}
+
+export function patchHome(
+  state: AppState,
+  patch: (home: AppState["home"]) => AppState["home"]
+): AppState {
+  const home = patch(state.home);
+  return home === state.home ? state : { ...state, home };
 }
 
 export function browseTitle(key: DomainKey, kind: QueryKind): string {
@@ -233,10 +270,11 @@ export function openDetail(key: DomainKey, item: unknown): void {
 export function finishDetail(
   key: DomainKey,
   detail: unknown,
-  art?: Record<string, string>
+  art?: Record<string, string>,
+  owner: DetailOwner = "form"
 ): void {
   setState((state) =>
-    patchDetail(state, key, (current) => ({
+    patchDetailOwner(state, key, owner, (current) => ({
       status: "ready",
       nonce: current?.nonce ?? 0,
       item: current?.item ?? null,
@@ -247,9 +285,13 @@ export function finishDetail(
   );
 }
 
-export function failDetail(key: DomainKey, error: string): void {
+export function failDetail(
+  key: DomainKey,
+  error: string,
+  owner: DetailOwner = "form"
+): void {
   setState((state) =>
-    patchDetail(state, key, (current) => ({
+    patchDetailOwner(state, key, owner, (current) => ({
       status: "error",
       nonce: current?.nonce ?? 0,
       item: current?.item ?? null,
@@ -260,10 +302,15 @@ export function failDetail(key: DomainKey, error: string): void {
   );
 }
 
-export function setDetailArt(key: DomainKey, slot: string, dataUri: string): void {
+export function setDetailArt(
+  key: DomainKey,
+  slot: string,
+  dataUri: string,
+  owner: DetailOwner = "form"
+): void {
   if (!dataUri) return;
   setState((state) =>
-    patchDetail(state, key, (current) => {
+    patchDetailOwner(state, key, owner, (current) => {
       if (!current || current.art[slot] === dataUri) return current;
       return { ...current, art: { ...current.art, [slot]: dataUri } };
     })
@@ -273,6 +320,10 @@ export function setDetailArt(key: DomainKey, slot: string, dataUri: string): voi
 export function backToBrowse(key: DomainKey): void {
   const state = getState();
   const target = state.detailReturn;
+  if (target === "home") {
+    closeHomeDetail();
+    return;
+  }
   setState((current) => ({
     ...current,
     // A detail opened from a list returns to that list, not the grid.
@@ -608,6 +659,254 @@ export function escapeProfile(): void {
 
 export function toggleAi(): void {
   setState((state) => ({ ...state, ai: !state.ai }));
+}
+
+// --------------------------------------------------------------------- home
+
+/** A blank set row is a row that has not loaded yet. */
+function homeRow(status: HomeRowState["status"], items: unknown[] = []): HomeRowState {
+  return { status, items, error: null, stale: false };
+}
+
+export function startHomeLoad(): void {
+  setState((state) =>
+    patchHome(state, (home) =>
+      home.status === "loading" ? home : { ...home, status: "loading", error: null }
+    )
+  );
+}
+
+/** The set is ready: paint its four rows and keep a copy for restores. */
+export function finishHomeSet(set: HomeSet): void {
+  const rows = set.rows;
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      status: "ready",
+      error: null,
+      builtAt: set.builtAt ?? "",
+      seeds: set.seeds ?? [],
+      setRows: {
+        movie: rows.movie ?? [],
+        music: rows.music ?? [],
+        book: rows.book ?? [],
+        game: rows.game ?? [],
+      },
+      rows: {
+        movie: homeRow("ready", rows.movie ?? []),
+        music: homeRow("ready", rows.music ?? []),
+        book: homeRow("ready", rows.book ?? []),
+        game: homeRow("ready", rows.game ?? []),
+      },
+      art: {},
+      mode: "set",
+      query: "",
+      kind: "trending",
+      notice: "",
+      busy: false,
+      detail: null,
+      detailForm: null,
+    }))
+  );
+}
+
+export function failHomeSet(error: string): void {
+  setState((state) =>
+    patchHome(state, (home) => ({ ...home, status: "error", error }))
+  );
+}
+
+/** Blank submit / Home click: back to the cached set, firing nothing. */
+export function restoreHomeSet(): void {
+  setState((state) => {
+    if (state.home.mode === "set" && state.home.status === "ready") {
+      return state.view === "home" ? state : { ...state, view: "home" };
+    }
+    return {
+      ...state,
+      view: "home",
+      home: {
+        ...state.home,
+        mode: "set",
+        query: "",
+        kind: "trending",
+        notice: "",
+        busy: false,
+        detail: null,
+        detailForm: null,
+        rows: {
+          movie: homeRow("ready", state.home.setRows.movie),
+          music: homeRow("ready", state.home.setRows.music),
+          book: homeRow("ready", state.home.setRows.book),
+          game: homeRow("ready", state.home.setRows.game),
+        },
+      },
+    };
+  });
+}
+
+/** A Home search: four independent loads, all cleared to skeletons at once. */
+export function startHomeSearch(query: string, kind: QueryKind): void {
+  setState((state) => ({
+    ...state,
+    view: "home",
+    home: {
+      ...state.home,
+      mode: "search",
+      query,
+      kind,
+      notice: "",
+      busy: false,
+      detail: null,
+      detailForm: null,
+      rows: {
+        movie: homeRow("loading"),
+        music: homeRow("loading"),
+        book: homeRow("loading"),
+        game: homeRow("loading"),
+      },
+    },
+  }));
+}
+
+export function startHomeRow(key: DomainKey): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: {
+        ...home.rows,
+        // Keep the cards the row already had: a superseded load restores them
+        // instead of blanking the shelf.
+        [key]: { ...homeRow("loading"), items: home.rows[key].items },
+      },
+    }))
+  );
+}
+
+export function finishHomeRow(key: DomainKey, items: unknown[]): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: {
+        ...home.rows,
+        [key]: homeRow("ready", items),
+      },
+    }))
+  );
+}
+
+export function failHomeRow(key: DomainKey, error: string): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: { ...home.rows, [key]: { status: "error", items: [], error, stale: false } },
+    }))
+  );
+}
+
+/**
+ * A newer request for the same form won. That is not an error: the row keeps
+ * what it had and offers Retry.
+ */
+export function staleHomeRow(key: DomainKey): void {
+  setState((state) =>
+    patchHome(state, (home) => {
+      const row = home.rows[key];
+      return {
+        ...home,
+        rows: {
+          ...home.rows,
+          [key]: {
+            ...row,
+            status: row.items.length ? "ready" : "empty",
+            stale: true,
+            error: null,
+          },
+        },
+      };
+    })
+  );
+}
+
+export function setHomeNotice(notice: string): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.notice === notice ? home : { ...home, notice }))
+  );
+}
+
+export function setHomeBusy(busy: boolean): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.busy === busy ? home : { ...home, busy }))
+  );
+}
+
+export function setHomeArt(key: string, dataUri: string): void {
+  if (!dataUri) return;
+  setState((state) => {
+    if (state.home.art[key] === dataUri) return state;
+    const form = key.slice(0, key.indexOf(":")) as DomainKey;
+    const id = key.slice(key.indexOf(":") + 1);
+    const rows = state.home.rows[form];
+    if (!rows) return state;
+    const known = rows.items.some((item) => {
+      const record = item as Record<string, unknown>;
+      return String(record.id ?? record.workKey ?? "") === id;
+    });
+    if (!known) return state;
+    return patchHome(state, (home) => ({
+      ...home,
+      art: { ...home.art, [key]: dataUri },
+    }));
+  });
+}
+
+export function saveHomeScroll(scrollY: number): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.scrollY === scrollY ? home : { ...home, scrollY }))
+  );
+}
+
+export function saveHomeDetailScroll(scrollY: number): void {
+  setState((state) =>
+    patchHome(state, (home) =>
+      home.detailScrollY === scrollY ? home : { ...home, detailScrollY: scrollY }
+    )
+  );
+}
+
+/** Open a Home card in Home's own detail slot. The tabs stay untouched. */
+export function openHomeDetail(key: DomainKey, item: unknown): void {
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+  setState((state) => ({
+    ...state,
+    activeDomain: key,
+    view: "detail",
+    detailReturn: "home",
+    home: {
+      ...state.home,
+      scrollY: scroll,
+      detailForm: key,
+      detail: {
+        status: "loading",
+        nonce: (state.home.detail?.nonce ?? 0) + 1,
+        item,
+        detail: null,
+        art: {},
+        error: null,
+      },
+    },
+  }));
+}
+
+/** Back/Escape from a Home detail: one level up, at Home's scroll. */
+export function closeHomeDetail(): void {
+  const y = getState().home.scrollY;
+  setState((state) => ({
+    ...state,
+    view: "home",
+    home: { ...state.home, detail: null, detailForm: null },
+  }));
+  restorePageScroll(y);
 }
 
 /** Current session snapshot, for hooks that need the active form's data. */

@@ -4,6 +4,7 @@ import type {
   Collection,
   Game,
   GameDetail,
+  HomeSeed,
   LibraryForm,
   LibraryItem,
   LibraryStatus,
@@ -14,16 +15,18 @@ import type {
   QueryKind,
 } from "../bridge/types";
 
-export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus, Collection };
+export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus, Collection, HomeSeed };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
 
 /**
  * The global page view. "settings" and "profile" sit outside the sessions;
  * "favorites" is the collection screen, "collection" one shelf's page, and
- * "mymusic" the demo library with its own dock.
+ * "mymusic" the demo library with its own dock. "home" is the launch screen;
+ * its rows and detail are their own slice.
  */
 export type ViewKind =
+  | "home"
   | "browse"
   | "detail"
   | "settings"
@@ -106,8 +109,7 @@ export interface ProfileFields {
   photo: string | null;
 }
 
-/** The queue's two filter axes; "all" is the unfiltered end of each. */
-export type LibraryStatusFilter = "all" | LibraryStatus;
+/** The queue's two filter axes; "all" is the unfiltered end of each. */export type LibraryStatusFilter = "all" | LibraryStatus;
 export type LibraryFormFilter = "all" | LibraryForm;
 
 /**
@@ -128,6 +130,48 @@ export interface LibraryState {
   favoritesOnly: boolean;
 }
 
+/** One Home rail: its own status, cards and error line. */
+export interface HomeRowState {
+  status: Status;
+  items: unknown[];
+  error: string | null;
+  /**
+   * A superseded load is not an error: the row keeps the cards it had and
+   * offers Retry, because a newer request for the same form won.
+   */
+  stale: boolean;
+}
+
+/**
+ * The Home slice: the cached set, the current search rows, their artwork, and
+ * a detail slot of its own (never `sessions[form].detail`).
+ */
+export interface HomeState {
+  /** The set read: idle → loading → ready | error. */
+  status: Status;
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<DomainKey, HomeRowState>;
+  /** The cached set's rows, kept while a search replaces `rows`. */
+  setRows: Record<DomainKey, unknown[]>;
+  /** `form:id` → data URI, filled by the homeArt and per-form poster drains. */
+  art: Record<string, string>;
+  /** The last search's query and kind; blank/trending means the cached set. */
+  query: string;
+  kind: QueryKind;
+  mode: "set" | "search";
+  /** One line under the seed line: why Surprise could not make a set. */
+  notice: string;
+  /** A Surprise press is waiting on the print in flight. */
+  busy: boolean;
+  error: string | null;
+  /** Home's own scroll, restored after a detail or a tab round-trip. */
+  scrollY: number;
+  detailScrollY: number;
+  detail: DetailState<unknown> | null;
+  detailForm: DomainKey | null;
+}
+
 export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
@@ -138,7 +182,7 @@ export interface AppState {
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
   /** Where a detail was opened from, so Back returns there. */
-  detailReturn: "browse" | "lists" | "favorites" | "collection";
+  detailReturn: "home" | "browse" | "lists" | "favorites" | "collection";
   /** The collection page's shelf; null opens a new draft. */
   collectionId: number | null;
   /** Where the collection page was opened from (Favorites). */
@@ -148,4 +192,5 @@ export interface AppState {
   collectionScroll: number;
   profile: ProfileState;
   library: LibraryState;
+  home: HomeState;
 }
