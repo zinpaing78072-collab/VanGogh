@@ -1,46 +1,68 @@
-import { useState } from "react";
 import { formatTime } from "../../lib/format";
 import { EMPTY_COVER, coverSrc } from "./covers";
+import {
+  MutedIcon,
+  NextIcon,
+  PauseIcon,
+  PlayIcon,
+  PrevIcon,
+  RepeatIcon,
+  RepeatOneIcon,
+  ShuffleIcon,
+  StopIcon,
+  VolumeIcon,
+} from "./playerIcons";
 import { myMusicPlayer, useMyMusicPlayer } from "./transport";
 
 /**
  * The player bar, rendered only inside My Music.
  *
- * Playback is still a timer, not audio: the dock says so in its title text and
- * the volume/speed controls are stored UI only until the audio engine lands.
- * The transport itself (play, previous, next, seek, shuffle, repeat) is real,
- * and the queue view reads the same store, so the whole page agrees on what is
- * playing.
+ * Playback is a real Howler source for imported files; demo rows keep the
+ * silent clock so the page has something to exercise before an import. The dock
+ * and the queue read the same store, so the whole page agrees on what is
+ * playing. The track block opens Now playing, where the visualizer lives.
  */
-export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function PlayerDock({
+  onOpenSettings,
+  onOpenNow,
+}: {
+  onOpenSettings: () => void;
+  onOpenNow: () => void;
+}) {
   const player = useMyMusicPlayer();
   const track = player.track;
   const duration = Math.max(0, Math.round(player.duration));
   const seconds = Math.min(duration, Math.max(0, Math.round(player.seconds)));
-  const [volume, setVolume] = useState(80);
-  const [rate, setRate] = useState("1");
+  const volume = Math.round(player.volume * 100);
+  const rate = String(player.rate);
+  const art = track ? track.cover || coverSrc(track.album) : EMPTY_COVER;
 
   const repeatLabel =
     player.repeat === "off" ? "Repeat off" : player.repeat === "all" ? "Repeat all" : "Repeat one";
 
   return (
-    <footer className="player-dock" id="player-dock" aria-label="Demo player">
-      <div className="dock-track">
-        <img
-          id="dock-art"
-          src={track ? coverSrc(track.album) : EMPTY_COVER}
-          alt=""
-          aria-hidden="true"
-        />
-        <div className="dock-track-text">
-          <div className="dock-title" id="dock-title">
+    <footer className="player-dock" id="player-dock" aria-label="Player">
+      <button
+        type="button"
+        className="dock-track"
+        id="dock-track"
+        title="Open Now playing"
+        onClick={onOpenNow}
+      >
+        <img id="dock-art" src={art} alt="" aria-hidden="true" />
+        <span className="dock-track-text">
+          <span className="dock-title" id="dock-title">
             {track ? track.title : "—"}
-          </div>
-          <div className="dock-artist" id="dock-artist" title="Demo timer — no audio decoder yet">
-            {track ? `${track.artist} · Demo` : "Demo library"}
-          </div>
-        </div>
-      </div>
+          </span>
+          <span
+            className="dock-artist"
+            id="dock-artist"
+            title={track?.demo ? "Demo row — no audio file behind it" : "Playing from your local library"}
+          >
+            {track ? `${track.artist} · ${track.demo ? "Demo" : "Local file"}` : "Local library"}
+          </span>
+        </span>
+      </button>
 
       <div className="dock-center">
         <div className="transport">
@@ -53,7 +75,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             disabled={!track}
             onClick={() => myMusicPlayer.previous()}
           >
-            |◀
+            <PrevIcon />
           </button>
           <button
             type="button"
@@ -65,7 +87,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             disabled={!track}
             onClick={() => myMusicPlayer.toggle()}
           >
-            {player.playing ? "❚❚" : "▶"}
+            {player.playing ? <PauseIcon /> : <PlayIcon />}
           </button>
           <button
             type="button"
@@ -79,7 +101,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
               myMusicPlayer.pause();
             }}
           >
-            ■
+            <StopIcon />
           </button>
           <button
             type="button"
@@ -90,7 +112,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             disabled={!track}
             onClick={() => myMusicPlayer.next()}
           >
-            ▶|
+            <NextIcon />
           </button>
           <span className="transport-sep" aria-hidden="true" />
           <button
@@ -102,7 +124,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             title="Shuffle"
             onClick={() => myMusicPlayer.toggleShuffle()}
           >
-            ⤨
+            <ShuffleIcon />
           </button>
           <button
             type="button"
@@ -113,7 +135,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             title={repeatLabel}
             onClick={() => myMusicPlayer.cycleRepeat()}
           >
-            {player.repeat === "one" ? "↻1" : "↻"}
+            {player.repeat === "one" ? <RepeatOneIcon /> : <RepeatIcon />}
           </button>
         </div>
 
@@ -135,7 +157,18 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
       </div>
 
       <div className="dock-right">
-        <label className="vol-control" title="Volume arrives with the audio engine">
+        <button
+          type="button"
+          className="icon-btn"
+          id="mute-btn"
+          aria-label={player.muted ? "Unmute" : "Mute"}
+          aria-pressed={player.muted}
+          title={player.muted ? "Unmute" : "Mute"}
+          onClick={() => myMusicPlayer.toggleMute()}
+        >
+          {player.muted ? <MutedIcon /> : <VolumeIcon />}
+        </button>
+        <label className="vol-control" title="Volume">
           Vol
           <input
             type="range"
@@ -144,7 +177,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             max={100}
             value={volume}
             aria-label="Volume"
-            onChange={(event) => setVolume(Number(event.target.value))}
+            onChange={(event) => myMusicPlayer.setVolume(Number(event.target.value) / 100)}
           />
         </label>
         <label className="rate-control">
@@ -153,7 +186,7 @@ export function PlayerDock({ onOpenSettings }: { onOpenSettings: () => void }) {
             id="rate"
             aria-label="Playback speed"
             value={rate}
-            onChange={(event) => setRate(event.target.value)}
+            onChange={(event) => myMusicPlayer.setRate(Number(event.target.value))}
           >
             <option value="0.5">0.5×</option>
             <option value="0.75">0.75×</option>

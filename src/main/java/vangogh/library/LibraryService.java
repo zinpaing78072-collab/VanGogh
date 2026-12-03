@@ -72,6 +72,14 @@ public final class LibraryService implements AutoCloseable {
         this(Database.open(dbPath), seed);
     }
 
+    /**
+     * The one SQLite connection this process owns. Sibling local-only features
+     * (the music index) share it rather than opening a second connection.
+     */
+    public Database database() {
+        return database;
+    }
+
     private LibraryService(Database database, boolean seed) {
         this.database = database;
         this.items = new ItemRepository(database);

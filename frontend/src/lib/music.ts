@@ -3,10 +3,10 @@ import { formatTime } from "./format";
 /**
  * One row of My Music.
  *
- * The shape is the seam for the Java index: a real import fills `path` and
- * `demo: false`; the v1 demo library leaves `path` empty and marks every row
- * `demo: true`. Nothing in the view may assume a file exists, because nothing
- * can be imported yet.
+ * The shape is the seam for the Java index: a real import fills `path`, `src`
+ * and `demo: false`; the bundled demo library leaves both empty and marks every
+ * row `demo: true`. Nothing in the view may assume a file still exists, because
+ * an indexed row can outlive the file on disk.
  */
 export interface Track {
   id: string;
@@ -17,10 +17,18 @@ export interface Track {
   year: number;
   /** Length in whole seconds. */
   duration: number;
-  /** Absolute file path; empty until the index can import real files. */
+  /** Absolute file path from `local_song`; empty for demo rows. */
   path: string;
+  /** Playable URL (the loopback media server); empty for demo rows. */
+  src?: string;
   /** A demo row has no audio file behind it yet. */
   demo: boolean;
+  /** Embedded cover as a blob URL; absent when the file has no artwork. */
+  cover?: string | null;
+  /** The album artist tag when it differs from the track artist. */
+  albumArtist?: string;
+  /** The track number tag; 0 when unknown. */
+  trackNo?: number;
 }
 
 export type TrackSortKey = "title" | "artist" | "album" | "duration";

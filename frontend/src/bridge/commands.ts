@@ -8,6 +8,10 @@ import type {
   Game,
   LibraryDraft,
   LibraryReply,
+  LocalImportReply,
+  LocalImportStartReply,
+  LocalMusicReply,
+  LocalScanReply,
   Movie,
   QueryKind,
   Song,
@@ -162,4 +166,52 @@ export function setCollectionMember(args: {
   member: boolean;
 }): Promise<LibraryReply> {
   return invoke("setCollectionMember", args);
+}
+
+// ----------------------------------------------------------------- local music
+
+/** The native folder picker; null when the user cancels. */
+export function chooseMusicFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a music folder" });
+}
+
+export function loadLocalMusic(): Promise<LocalMusicReply> {
+  return invoke("loadLocalMusic", {});
+}
+
+/** Starts the recursive scan; the reply is the poll generation. */
+export function requestLocalMusicScan(path: string): Promise<number> {
+  return invoke("requestLocalMusicScan", { path });
+}
+
+export function pollLocalMusicScan(generation: number): Promise<LocalScanReply> {
+  return invoke("pollLocalMusicScan", { generation });
+}
+
+export function removeLocalSong(uri: string): Promise<LocalMusicReply> {
+  return invoke("removeLocalSong", { uri });
+}
+
+export function clearLocalMusic(): Promise<LocalMusicReply> {
+  return invoke("clearLocalMusic", {});
+}
+
+/** Dropped files are uploaded in chunks because the webview has no file path. */
+export function beginLocalMusicImport(name: string): Promise<LocalImportStartReply> {
+  return invoke("beginLocalMusicImport", { name });
+}
+
+export function appendLocalMusicImport(
+  importId: string,
+  data: string
+): Promise<LocalImportReply> {
+  return invoke("appendLocalMusicImport", { importId, data });
+}
+
+export function finishLocalMusicImport(importId: string): Promise<LocalImportReply> {
+  return invoke("finishLocalMusicImport", { importId });
+}
+
+export function cancelLocalMusicImport(importId: string): Promise<void> {
+  return invoke("cancelLocalMusicImport", { importId });
 }

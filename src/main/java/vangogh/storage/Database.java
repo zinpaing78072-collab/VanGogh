@@ -46,7 +46,7 @@ import static vangogh.db.Tables.USER;
 public final class Database implements AutoCloseable {
 
     static final long LOCAL_USER_ID = 1L;
-    private static final int SCHEMA_VERSION = 2;
+    private static final int SCHEMA_VERSION = 4;
     private static final String SCHEMA_RESOURCE = "/db/schema.sql";
 
     private final Connection connection;
@@ -99,9 +99,46 @@ public final class Database implements AutoCloseable {
 
     private static void backupOutdated(Path target, int version) throws IOException {
         Path backup = target.resolveSibling(target.getFileName() + ".v" + version + ".bak");
-        Files.move(target, backup, StandardCopyOption.REPLACE_EXISTING);
-        Files.deleteIfExists(Path.of(target + "-wal"));
-        Files.deleteIfExists(Path.of(target + "-shm"));
+        IOException lastError = null;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
+                lastError = null;
+                break;
+            } catch (IOException error) {
+                lastError = error;
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted while backing up outdated database", interrupted);
+                }
+            }
+        }
+        if (lastError != null) {
+            throw lastError;
+        }
+        lastError = null;
+        for (int attempt = 0; attempt < 20; attempt++) {
+            try {
+                Files.deleteIfExists(target);
+                Files.deleteIfExists(Path.of(target + "-wal"));
+                Files.deleteIfExists(Path.of(target + "-shm"));
+                lastError = null;
+                break;
+            } catch (IOException error) {
+                lastError = error;
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("interrupted while backing up outdated database", interrupted);
+                }
+            }
+        }
+        if (lastError != null) {
+            throw lastError;
+        }
     }
 
     /** Reads through the shared connection, serialized with writers. */
@@ -136,6 +173,9 @@ public final class Database implements AutoCloseable {
     public void close() {
         lock.lock();
         try {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+            }
             connection.close();
         } catch (Exception ignored) {
             // Closing is best-effort; the process is ending or the file is gone.

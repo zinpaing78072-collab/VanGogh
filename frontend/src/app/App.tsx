@@ -100,7 +100,7 @@ export function App() {
 
           <CollectionView hidden={view !== "collection"} />
 
-          <MyMusicView hidden={view !== "mymusic"} />
+          <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
 
           <SettingsView hidden={view !== "settings"} />
 

@@ -1,4 +1,11 @@
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+} from "react";
+import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import {
   filterTracks,
@@ -10,8 +17,28 @@ import {
 } from "../../lib/music";
 import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
+import {
+  clearLocalFiles,
+  filesFromDataTransfer,
+  folderName,
+  folderOf,
+  importDroppedFiles,
+  importMusicFolder,
+  removeLocalFile,
+  useLocalLibrary,
+} from "./localLibrary";
 import { PlayerDock } from "./PlayerDock";
 import { myMusicPlayer, usePlayerValue } from "./transport";
+import { CloseIcon, GripIcon, PauseIcon, PlayIcon } from "./playerIcons";
+import { VisualizerStage } from "./visualizer/VisualizerStage";
+import {
+  EQ_BANDS,
+  EQ_PRESETS,
+  setEqBand,
+  setEqEnabled,
+  setEqPreset,
+  useEqualizer,
+} from "./equalizer";
 
 type MusicView =
   | "home"
@@ -48,7 +75,6 @@ const NAV: { id: MusicView; label: string }[] = [
   { id: "genres", label: "Genres" },
   { id: "folders", label: "Folders" },
   { id: "queue", label: "Queue" },
-  { id: "now", label: "Now playing" },
 ];
 
 const PAGE = 50;
@@ -92,31 +118,44 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-const ALBUM_GROUPS = groupTracks(DEMO_TRACKS, (track) => track.album);
-const ARTIST_GROUPS = groupTracks(DEMO_TRACKS, (track) => track.artist);
-const GENRE_GROUPS = groupTracks(DEMO_TRACKS, (track) => track.genre);
-const TOP_COLLECTIONS = ALBUM_GROUPS.slice(0, 3);
-const RECENT = [...DEMO_TRACKS].slice(-8).reverse();
-const TRACK_BY_ID = new Map(DEMO_TRACKS.map((track) => [track.id, track]));
-const LIBRARY_STATS =
-  plural(DEMO_TRACKS.length, "track") +
-  " · " +
-  plural(ALBUM_GROUPS.length, "album") +
-  " · " +
-  plural(ARTIST_GROUPS.length, "artist") +
-  " · 1 folder";
-const FOLDER_PATH = "Bundled demo library · no files on disk";
+/** The avatar fallback used everywhere the signed-in user is shown. */
+function initialsOf(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2);
+  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "U";
+}
+
+/** A demo row has no path, so it belongs to the bundled fallback folder. */
+function trackFolder(track: Track): string {
+  return track.demo ? "Bundled demo library" : folderOf(track.path);
+}
+
+/** Embedded art when the tags carry it, otherwise the generated album cover. */
+function artOf(track: Track | undefined): string {
+  if (!track) return EMPTY_COVER;
+  return track.cover || coverSrc(track.album);
+}
+
+/** The extension label shown under the Now playing title. */
+function formatOf(track: Track): string {
+  if (track.demo) return "Demo";
+  const name = track.path.split(/[\\/]/).pop() ?? track.path;
+  const dot = name.lastIndexOf(".");
+  return dot < 0 ? "File" : name.slice(dot + 1).toUpperCase();
+}
 
 /**
- * My Music — the demo library, its dashboard and its dock.
+ * My Music — the local library, its dashboard and its dock.
  *
- * v1 is deliberately IPC-free: the rows are `demoTracks.ts`, playback is the
- * timer in `transport.ts`, and nothing here claims a file can be imported.
+ * Java owns the index (`local_song`) and the loopback media server; this view
+ * imports folders and dropped files, reads tags with music-metadata, and plays
+ * the files through the Howler transport. The bundled demo rows are a fallback
+ * only: they appear when the index is empty so the page never looks broken.
  * Every screen renders inside this one section, so the page never spills into
  * the shell: no custom sidebar, no app-wide stylesheet, and hiding the section
  * leaves the rest of VanGogh exactly as it was.
  */
-export function MyMusicView({ hidden }: { hidden: boolean }) {
+export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
+  const profile = useStore((state) => state.profile);
   const [tab, setTab] = useState<MusicView>("home");
   const [query, setQuery] = useState("");
   const [sortValue, setSortValue] = useState(SORTS[0]?.value ?? "title:asc");
@@ -127,6 +166,14 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
   const [notiOpen, setNotiOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const [dropActive, setDropActive] = useState(false);
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [dropIndex, setDropIndex] = useState<number | null>(null);
+  // WebKit can fire the first `dragover` before React commits the drag-start
+  // state, so the row that started the drag is tracked in a ref as well.
+  const dragFrom = useRef<number | null>(null);
+  const local = useLocalLibrary();
+  const eq = useEqualizer();
 
   // A hidden page must not keep the app's Escape handler hostage or resurrect a
   // drawer from a previous visit. Adjust during render (the React-documented
@@ -146,19 +193,50 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
   const playing = usePlayerValue((player) => player.playing);
   const queue = usePlayerValue((player) => player.queue);
   const queueIndex = usePlayerValue((player) => player.queueIndex);
-  const current = currentId ? TRACK_BY_ID.get(currentId) ?? null : null;
+  const playerError = usePlayerValue((player) => player.error);
+
+  // The index is the source of truth; demo rows are the empty-library fallback.
+  const tracks = local.tracks.length > 0 ? local.tracks : DEMO_TRACKS;
+  const groups = useMemo(
+    () => ({
+      album: groupTracks(tracks, (track) => track.album),
+      artist: groupTracks(tracks, (track) => track.artist),
+      genre: groupTracks(tracks, (track) => track.genre),
+      folder: groupTracks(tracks, trackFolder),
+    }),
+    [tracks]
+  );
+  const trackById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
+  const topCollections = groups.album.slice(0, 3);
+  const recent = useMemo(() => [...tracks].slice(-8).reverse(), [tracks]);
+
+  const libraryStats = useMemo(() => {
+    const folders = new Set(tracks.map(trackFolder)).size;
+    return (
+      plural(tracks.length, "track") +
+      " · " +
+      plural(groups.album.length, "album") +
+      " · " +
+      plural(groups.artist.length, "artist") +
+      " · " +
+      plural(folders, "folder")
+    );
+  }, [tracks, groups]);
+
+  const current = currentId ? trackById.get(currentId) ?? null : null;
 
   const sort = SORTS.find((option) => option.value === sortValue) ?? (SORTS[0] as SortOption);
-
-  let matched = filterTracks(DEMO_TRACKS, query);
-  if (filter) {
-    matched = matched.filter((track) => {
-      if (filter.kind === "album") return track.album === filter.value;
-      if (filter.kind === "artist") return track.artist === filter.value;
-      return track.genre === filter.value;
-    });
-  }
-  const sorted = sortTracks(matched, sort.key, sort.direction);
+  const sorted = useMemo(() => {
+    let matched = filterTracks(tracks, query);
+    if (filter) {
+      matched = matched.filter((track) => {
+        if (filter.kind === "album") return track.album === filter.value;
+        if (filter.kind === "artist") return track.artist === filter.value;
+        return track.genre === filter.value;
+      });
+    }
+    return sortTracks(matched, sort.key, sort.direction);
+  }, [tracks, query, filter, sort.key, sort.direction]);
   const visible = sorted.slice(0, limit);
 
   // The dock lives only in this view, so hiding it must not leave a hidden
@@ -173,6 +251,27 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
     const timer = window.setTimeout(() => setToast(""), 2800);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // A decode/open failure is the only thing the transport cannot show in the
+  // dock itself, so surface it once. Adjusting during render is the React-
+  // documented alternative to an effect that immediately calls setState.
+  const [lastError, setLastError] = useState<string | null>(null);
+  if (playerError && playerError !== lastError) {
+    setLastError(playerError);
+    setToast(playerError);
+  }
+
+  // A drop outside the + panel must not make the webview navigate to the file.
+  useEffect(() => {
+    if (hidden) return;
+    const prevent = (event: DragEvent) => event.preventDefault();
+    window.addEventListener("dragover", prevent);
+    window.addEventListener("drop", prevent);
+    return () => {
+      window.removeEventListener("dragover", prevent);
+      window.removeEventListener("drop", prevent);
+    };
+  }, [hidden]);
 
   // Overlays close before the page does. The app's Escape hook listens on the
   // document, so a capture-phase listener here can stop it while one is open.
@@ -210,12 +309,45 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
   };
 
   const shufflePlay = () => {
-    play(shuffleTracks(DEMO_TRACKS), 0);
-    setToast("Shuffled " + plural(DEMO_TRACKS.length, "track"));
+    play(shuffleTracks(tracks), 0);
+    setToast("Shuffled " + plural(tracks.length, "track"));
   };
 
   const notify = (message: string) => {
     setToast(message);
+  };
+
+  const openFolder = async () => {
+    notify("Choose a music folder…");
+    await importMusicFolder();
+  };
+
+  const dropFiles = async (event: ReactDragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setDropActive(false);
+    const files = await filesFromDataTransfer(event.dataTransfer);
+    if (files.length === 0) {
+      notify("Drop audio files or a folder in this panel.");
+      return;
+    }
+    notify(`Importing ${plural(files.length, "file")}…`);
+    await importDroppedFiles(files);
+  };
+
+  const removeTrack = async (track: Track) => {
+    if (track.demo || !track.path) return;
+    await removeLocalFile(track.path);
+    notify(`Removed ${track.title}`);
+  };
+
+  const clearLibrary = async () => {
+    if (!window.confirm("Remove every track from the local index? Files on disk are untouched.")) {
+      return;
+    }
+    await clearLocalFiles();
+    myMusicPlayer.clearQueue();
+    notify("Local library cleared. Demo rows are back.");
   };
 
   const changeQuery = (value: string) => {
@@ -260,18 +392,22 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
     >
       <div className="app-shell">
         <header className="topbar">
-          <button
-            type="button"
-            className="topbar-brand"
-            title="Music home"
-            onClick={() => go("home")}
-          >
-            <span className="brand-mark" aria-hidden="true">
-              ◈
-            </span>
-            <span className="brand-word">VAN GOGH</span>
-            <span className="brand-tag">MUSIC</span>
-          </button>
+          {/* The expanded sidebar already carries the wordmark, so the music
+              top bar only repeats it once the rail has collapsed to icons. */}
+          {collapsed && (
+            <button
+              type="button"
+              className="topbar-brand"
+              title="Music home"
+              onClick={() => go("home")}
+            >
+              <span className="brand-mark" aria-hidden="true">
+                ◈
+              </span>
+              <span className="brand-word">VAN GOGH</span>
+              <span className="brand-tag">MUSIC</span>
+            </button>
+          )}
 
           <nav className="topnav" id="topnav" aria-label="Music library">
             {NAV.map((item) => (
@@ -323,34 +459,50 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                     </button>
                   </header>
                   <div
-                    className="add-dropzone"
+                    className={cn("add-dropzone", dropActive && "is-over")}
                     tabIndex={0}
                     role="button"
                     aria-label="Import music"
-                    onClick={() => notify("File import arrives with the music index.")}
+                    onClick={() => void openFolder()}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        notify("File import arrives with the music index.");
+                        void openFolder();
                       }
                     }}
+                    onDragEnter={(event) => {
+                      event.preventDefault();
+                      setDropActive(true);
+                    }}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setDropActive(true);
+                    }}
+                    onDragLeave={() => setDropActive(false)}
+                    onDrop={(event) => void dropFiles(event)}
                   >
                     <span className="dropzone-icon" aria-hidden="true">
                       ⇣
                     </span>
                     <strong>Drop audio files or folders here</strong>
-                    <span>Import arrives with the music index. The demo library is local.</span>
+                    <span>
+                      Files are copied into the app&apos;s music folder and indexed in local_song.
+                    </span>
                   </div>
                   <button
                     type="button"
                     className="btn primary popover-wide"
-                    onClick={() => notify("File import arrives with the music index.")}
+                    onClick={() => void openFolder()}
                   >
                     Open folder…
                   </button>
-                  <p className="popover-note">
-                    The demo library ships with the app. Real scanning, tags and cover art arrive
-                    with the music index slice.
+                  <p className="popover-note" role="status" aria-live="polite">
+                    {local.error
+                      ? local.error
+                      : local.progress ||
+                        (local.tracks.length > 0
+                          ? `Indexed ${plural(local.tracks.length, "track")} in local_song.`
+                          : "No files indexed yet. Demo rows stand in until you add music.")}
                   </p>
                 </div>
               )}
@@ -397,18 +549,23 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                     <div className="noti-item is-unread">
                       <span className="noti-dot" aria-hidden="true" />
                       <div className="noti-main">
-                        <strong>Demo library ready</strong>
-                        <span>{LIBRARY_STATS}</span>
+                        <strong>
+                          {local.tracks.length > 0 ? "Local library indexed" : "Demo library ready"}
+                        </strong>
+                        <span>{libraryStats}</span>
                       </div>
                       <span className="noti-time">now</span>
                     </div>
                     <div className="noti-item">
                       <span className="noti-dot" aria-hidden="true" />
                       <div className="noti-main">
-                        <strong>Import arrives next</strong>
-                        <span>Folder scanning and tags are the next music slice.</span>
+                        <strong>Add music with +</strong>
+                        <span>
+                          Folders are scanned once; dropped files are copied into the app and saved
+                          to local_song.
+                        </span>
                       </div>
-                      <span className="noti-time">soon</span>
+                      <span className="noti-time">tip</span>
                     </div>
                   </div>
                 </div>
@@ -425,8 +582,14 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                 aria-expanded={userOpen}
                 onClick={toggleUser}
               >
-                <span className="avatar">AS</span>
-                <span className="avatar-name">Guest listener</span>
+                <span className="avatar">
+                  {profile.photo ? (
+                    <img src={profile.photo} alt="" />
+                  ) : (
+                    initialsOf(profile.name)
+                  )}
+                </span>
+                <span className="avatar-name">{profile.name}</span>
                 <span className="avatar-caret" aria-hidden="true">
                   ▾
                 </span>
@@ -439,10 +602,16 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                   aria-label="Account menu"
                 >
                   <div className="user-card">
-                    <span className="avatar avatar-lg">AS</span>
+                    <span className="avatar avatar-lg">
+                      {profile.photo ? (
+                        <img src={profile.photo} alt="" />
+                      ) : (
+                        initialsOf(profile.name)
+                      )}
+                    </span>
                     <div>
-                      <strong>Guest listener</strong>
-                      <span>Local demo library · no account</span>
+                      <strong>{profile.name}</strong>
+                      <span>@{profile.username}</span>
                     </div>
                   </div>
                   <button
@@ -462,10 +631,10 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                     role="menuitem"
                     onClick={() => {
                       closePopovers();
-                      notify("Import and export arrive with the music index.");
+                      void clearLibrary();
                     }}
                   >
-                    <span aria-hidden="true">⇩</span> Export library JSON
+                    <span aria-hidden="true">⌫</span> Clear local library
                   </button>
                 </div>
               )}
@@ -483,7 +652,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                     {greeting()}
                   </h1>
                   <p className="dash-sub" id="dash-stats">
-                    {LIBRARY_STATS}
+                    {libraryStats}
                   </p>
                 </div>
                 <div className="dash-head-actions">
@@ -501,7 +670,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                 <span>Albums and folders with the most tracks</span>
               </div>
               <div className="dash-collections" id="dash-collections">
-                {TOP_COLLECTIONS.map((group) => (
+                {topCollections.map((group) => (
                   <article className="collection-card panel" key={group.key}>
                     <button
                       type="button"
@@ -509,7 +678,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                       aria-label={`Open ${group.key}`}
                       onClick={() => showTracks({ kind: "album", value: group.key })}
                     >
-                      <img className="collection-cover" src={coverSrc(group.key)} alt="" />
+                      <img className="collection-cover" src={artOf(group.tracks[0])} alt="" />
                       <span className="collection-meta">
                         <span className="collection-kicker">
                           ALBUM · {plural(group.tracks.length, "track").toUpperCase()}
@@ -530,7 +699,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                             <span className="ct-index">{index + 1}</span>
                             <span className="ct-name">{track.title}</span>
                             <span className="ct-play" aria-hidden="true">
-                              ▶
+                              <PlayIcon />
                             </span>
                           </button>
                         </li>
@@ -552,22 +721,22 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                     </button>
                   </header>
                   <div className="recent-list" id="dash-recent">
-                    {RECENT.map((track, index) => (
+                    {recent.map((track, index) => (
                       <div
                         key={track.id}
                         className="recent-row"
                         role="button"
                         tabIndex={0}
-                        onClick={() => play(RECENT, index)}
+                        onClick={() => play(recent, index)}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
                             event.preventDefault();
-                            play(RECENT, index);
+                            play(recent, index);
                           }
                         }}
                       >
                         <span className="recent-index">{String(index + 1).padStart(2, "0")}</span>
-                        <img className="recent-cover" src={coverSrc(track.album)} alt="" />
+                        <img className="recent-cover" src={artOf(track)} alt="" />
                         <div className="recent-main">
                           <div className="recent-name">{track.title}</div>
                           <div className="recent-artist">
@@ -575,7 +744,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                           </div>
                         </div>
                         <span className="recent-play" aria-hidden="true">
-                          ▶
+                          {track.id === currentId && playing ? <PauseIcon /> : <PlayIcon />}
                         </span>
                       </div>
                     ))}
@@ -595,7 +764,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                   <div className="dash-now-body">
                     <img
                       id="dash-now-art"
-                      src={current ? coverSrc(current.album) : EMPTY_COVER}
+                      src={current ? artOf(current) : EMPTY_COVER}
                       alt=""
                     />
                     <div className="dash-now-meta">
@@ -607,7 +776,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                         type="button"
                         className="btn primary"
                         id="dash-play"
-                        onClick={() => (current ? myMusicPlayer.toggle() : play(DEMO_TRACKS, 0))}
+                        onClick={() => (current ? myMusicPlayer.toggle() : play(tracks, 0))}
                       >
                         {current && playing ? "Pause" : "Play"}
                       </button>
@@ -647,14 +816,24 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                   <div className="eyebrow">LIBRARY</div>
                   <h1>All tracks</h1>
                   <p id="track-count-label">
-                    {sorted.length === DEMO_TRACKS.length
+                    {sorted.length === tracks.length
                       ? plural(sorted.length, "track") + " in your library"
                       : sorted.length.toLocaleString() +
                         " of " +
-                        DEMO_TRACKS.length.toLocaleString() +
+                        tracks.length.toLocaleString() +
                         " tracks match"}
                   </p>
                 </div>
+                <button
+                  type="button"
+                  className="btn danger"
+                  id="clear-tracks"
+                  title="Remove every indexed path; files stay on disk"
+                  disabled={local.tracks.length === 0}
+                  onClick={() => void clearLibrary()}
+                >
+                  Clear all
+                </button>
               </header>
 
               <div className="library-head">
@@ -720,6 +899,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                       track={track}
                       current={track.id === currentId}
                       onPlay={() => play(sorted, sorted.indexOf(track))}
+                      onRemove={track.demo ? undefined : () => void removeTrack(track)}
                     />
                   ))}
                   {visible.length === 0 && (
@@ -744,7 +924,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
             <CollectionView
               kind={tab}
               groups={
-                tab === "albums" ? ALBUM_GROUPS : tab === "artists" ? ARTIST_GROUPS : GENRE_GROUPS
+                tab === "albums" ? groups.album : tab === "artists" ? groups.artist : groups.genre
               }
               onOpen={(value) => showTracks({ kind: tab === "albums" ? "album" : tab === "artists" ? "artist" : "genre", value })}
               onPlay={(group) => play(group.tracks, 0)}
@@ -757,29 +937,38 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                 <div>
                   <div className="eyebrow">COLLECTION</div>
                   <h1>Folders</h1>
-                  <p id="folders-count">1 folder · {plural(DEMO_TRACKS.length, "track")}</p>
+                  <p id="folders-count">
+                    {plural(groups.folder.length, "folder")} · {plural(tracks.length, "track")}
+                  </p>
                 </div>
               </header>
               <div className="folder-list" id="folders-list">
-                <article className="folder-card panel">
-                  <span className="folder-icon" aria-hidden="true">
-                    ⌁
-                  </span>
-                  <div className="folder-main">
-                    <div className="folder-name">Demo library</div>
-                    <div className="folder-path">{FOLDER_PATH}</div>
-                  </div>
-                  <span className="folder-count">{plural(DEMO_TRACKS.length, "track")}</span>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Play the demo library"
-                    title="Play the demo library"
-                    onClick={() => play(DEMO_TRACKS, 0)}
-                  >
-                    ▶
-                  </button>
-                </article>
+                {groups.folder.map((group) => {
+                  const first = group.tracks[0];
+                  const label = first?.demo ? "Bundled demo library" : folderName(group.key);
+                  const path = first?.demo ? "No files on disk · demo rows" : group.key;
+                  return (
+                    <article className="folder-card panel" key={group.key}>
+                      <span className="folder-icon" aria-hidden="true">
+                        ⌁
+                      </span>
+                      <div className="folder-main">
+                        <div className="folder-name">{label || "Music folder"}</div>
+                        <div className="folder-path">{path}</div>
+                      </div>
+                      <span className="folder-count">{plural(group.tracks.length, "track")}</span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`Play ${label || "folder"}`}
+                        title={`Play ${label || "folder"}`}
+                        onClick={() => play(group.tracks, 0)}
+                      >
+                        <PlayIcon />
+                      </button>
+                    </article>
+                  );
+                })}
               </div>
             </section>
           )}
@@ -792,7 +981,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                   <h1>Queue</h1>
                   <p id="queue-count">
                     {queue.length > 0
-                      ? plural(queue.length, "track") + " in the play queue"
+                      ? plural(queue.length, "track") + " in the play queue · drag to reorder"
                       : "The queue is empty. Play a track to start."}
                   </p>
                 </div>
@@ -802,19 +991,64 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                   {queue.map((track, index) => (
                     <div
                       key={`${track.id}-${index}`}
-                      className={cn("queue-row", index === queueIndex && "is-current")}
+                      className={cn(
+                        "queue-row",
+                        index === queueIndex && "is-current",
+                        dragIndex === index && "is-dragging",
+                        dropIndex === index && dragIndex !== null && dragIndex !== index && "is-drop-target"
+                      )}
                       role="button"
                       tabIndex={0}
+                      draggable
+                      onDragStart={(event) => {
+                        dragFrom.current = index;
+                        setDragIndex(index);
+                        event.dataTransfer.effectAllowed = "move";
+                        event.dataTransfer.setData("text/plain", String(index));
+                      }}
+                      onDragOver={(event) => {
+                        if (dragFrom.current === null) return;
+                        // WebKit only marks the row as a drop target when the
+                        // dragover is cancelled before the first paint.
+                        event.preventDefault();
+                        event.stopPropagation();
+                        event.dataTransfer.dropEffect = "move";
+                        if (dropIndex !== index) setDropIndex(index);
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        const from = dragFrom.current;
+                        dragFrom.current = null;
+                        if (from !== null) myMusicPlayer.moveInQueue(from, index);
+                        setDragIndex(null);
+                        setDropIndex(null);
+                      }}
+                      onDragEnd={() => {
+                        dragFrom.current = null;
+                        setDragIndex(null);
+                        setDropIndex(null);
+                      }}
                       onClick={() => play(queue, index)}
                       onKeyDown={(event) => {
+                        if (event.target !== event.currentTarget) return;
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault();
                           play(queue, index);
                         }
                       }}
                     >
+                      <span className="queue-grip" aria-hidden="true">
+                        <GripIcon />
+                      </span>
                       <span className="queue-index">{String(index + 1).padStart(2, "0")}</span>
-                      <img className="queue-cover" src={coverSrc(track.album)} alt="" loading="lazy" />
+                      <img
+                        className="queue-cover"
+                        src={artOf(track)}
+                        alt=""
+                        loading="lazy"
+                        draggable={false}
+                      />
                       <div className="queue-main">
                         <div className="queue-name">{track.title}</div>
                         <div className="queue-artist">
@@ -822,8 +1056,21 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                         </div>
                       </div>
                       <span className="queue-play" aria-hidden="true">
-                        {index === queueIndex && playing ? "❚❚" : "▶"}
+                        {index === queueIndex && playing ? <PauseIcon /> : <PlayIcon />}
                       </span>
+                      <button
+                        type="button"
+                        className="queue-remove"
+                        aria-label={`Remove ${track.title} from the queue`}
+                        title="Remove from queue"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          myMusicPlayer.removeFromQueue(index);
+                        }}
+                        onKeyDown={(event) => event.stopPropagation()}
+                      >
+                        <CloseIcon />
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -839,18 +1086,18 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                 <div>
                   <div className="eyebrow">PLAYER</div>
                   <h1>Now playing</h1>
-                  <p>Artwork, metadata and the demo transport.</p>
+                  <p>Artwork, tags and the local transport.</p>
                 </div>
               </header>
               <div className="now-grid">
                 <article className="now-card panel">
                   <div className="cover-frame">
-                    <img id="now-art" src={current ? coverSrc(current.album) : EMPTY_COVER} alt="" />
+                    <img id="now-art" src={current ? artOf(current) : EMPTY_COVER} alt="" />
                     <span className="cover-corner" aria-hidden="true" />
                   </div>
                   <div className="now-meta">
                     <div className="eyebrow" id="now-source">
-                      {current ? "DEMO SIGNAL" : "NO TRACK"}
+                      {current ? (current.demo ? "DEMO SIGNAL" : "LOCAL FILE") : "NO TRACK"}
                     </div>
                     <h2 id="now-title">{current ? current.title : "Nothing loaded"}</h2>
                     <div className="now-artist" id="now-artist">
@@ -871,29 +1118,20 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
                       </div>
                       <div>
                         <dt>Format</dt>
-                        <dd id="now-format">{current ? "Demo timer" : "—"}</dd>
+                        <dd id="now-format">{current ? formatOf(current) : "—"}</dd>
                       </div>
                     </dl>
                   </div>
                 </article>
-                <section className="stage panel" id="stage">
-                  <div className="stage-head">
-                    <div className="eyebrow">VISUALIZER</div>
-                    <span className="viz-status">Needs decoded audio</span>
-                  </div>
-                  <div className="viz-wrap">
-                    <p className="empty-row">
-                      The visualizer needs decoded audio.
-                      <br />
-                      The demo player is a timer, not a decoder.
-                    </p>
-                  </div>
-                </section>
+                <VisualizerStage track={current} active={!hidden} />
               </div>
             </section>
           )}
 
-          <PlayerDock onOpenSettings={() => setDrawer(true)} />
+          <PlayerDock
+            onOpenSettings={() => setDrawer(true)}
+            onOpenNow={() => go("now")}
+          />
         </main>
       </div>
 
@@ -907,7 +1145,7 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
         <header className="drawer-head">
           <div>
             <div className="eyebrow">PLAYER SETTINGS</div>
-            <h2>Demo controls</h2>
+            <h2>Player controls</h2>
           </div>
           <button
             type="button"
@@ -923,28 +1161,75 @@ export function MyMusicView({ hidden }: { hidden: boolean }) {
           <div className="section-line">
             <h3>Equalizer</h3>
             <label className="switch">
-              <input type="checkbox" id="eq-enabled" disabled /> Enabled
+              <input
+                type="checkbox"
+                id="eq-enabled"
+                checked={eq.enabled}
+                onChange={(event) => setEqEnabled(event.target.checked)}
+              />{" "}
+              Enabled
             </label>
           </div>
-          <p className="drawer-note">The equalizer arrives with the audio engine; it is not wired.</p>
           <label className="field">
             Preset
-            <select id="eq-preset" disabled>
-              <option>Flat</option>
-              <option>Bass</option>
-              <option>Vocal</option>
-              <option>Treble</option>
-              <option>LateNight</option>
+            <select
+              id="eq-preset"
+              value={eq.preset}
+              onChange={(event) => setEqPreset(event.target.value)}
+            >
+              {Object.keys(EQ_PRESETS).map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+              {eq.preset === "Custom" && <option value="Custom">Custom</option>}
             </select>
           </label>
+          <div className="eq-sliders">
+            {EQ_BANDS.map((frequency, index) => (
+              <label className="eq-band" key={frequency}>
+                <span>{frequency >= 1000 ? `${frequency / 1000}k` : frequency}</span>
+                <input
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={eq.gains[index] ?? 0}
+                  aria-label={`${frequency} Hz gain`}
+                  onChange={(event) => setEqBand(index, Number(event.target.value))}
+                />
+                <output>{(eq.gains[index] ?? 0) > 0 ? "+" : ""}{eq.gains[index] ?? 0} dB</output>
+              </label>
+            ))}
+          </div>
+          <p className="drawer-note">
+            Streaming formats (FLAC, WMA) play outside the Web Audio graph, so band changes may not
+            be audible there.
+          </p>
         </section>
 
         <section className="drawer-section">
           <h3>Library</h3>
           <p className="drawer-note">
-            The demo library ships with the app: {LIBRARY_STATS}. Import, export and clearing arrive
-            with the music index.
+            {local.tracks.length > 0
+              ? `${plural(local.tracks.length, "track")} indexed in local_song.`
+              : "No files indexed yet: the bundled demo rows stand in."}{" "}
+            Scanned folders are indexed once; dropped files are copied into the app&apos;s music
+            folder. Clearing the library removes index rows, not files on disk.
           </p>
+          <div className="shortcuts">
+            <button type="button" className="btn" onClick={() => void openFolder()}>
+              Import folder…
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => void clearLibrary()}
+              disabled={local.tracks.length === 0}
+            >
+              Clear library
+            </button>
+          </div>
         </section>
 
         <section className="drawer-section">
@@ -971,10 +1256,12 @@ function TrackRow({
   track,
   current,
   onPlay,
+  onRemove,
 }: {
   track: Track;
   current: boolean;
   onPlay: () => void;
+  onRemove?: () => void;
 }) {
   return (
     <div
@@ -990,13 +1277,16 @@ function TrackRow({
         }
       }}
     >
-      <img src={coverSrc(track.album)} alt="" loading="lazy" />
+      <img src={artOf(track)} alt="" loading="lazy" />
       <div>
         <div className="track-name">{track.title}</div>
         <div className="track-artist">
           {track.artist} ·{" "}
-          <span className="track-tag demo" title="No audio file behind this row yet">
-            demo
+          <span
+            className={cn("track-tag", track.demo ? "demo" : "file")}
+            title={track.demo ? "No audio file behind this row yet" : track.path}
+          >
+            {track.demo ? "demo" : "file"}
           </span>
         </div>
       </div>
@@ -1004,10 +1294,25 @@ function TrackRow({
       <div className="track-meta track-genre">{track.genre}</div>
       <div className="track-meta track-year">{track.year}</div>
       <div className="track-meta track-added">{formatDuration(track.duration)}</div>
-      <span className="icon-btn" aria-hidden="true">
-        ▶
+      <span className="icon-btn row-play" aria-hidden="true">
+        <PlayIcon />
       </span>
-      <span className="row-menu" aria-hidden="true" />
+      {onRemove ? (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={`Remove ${track.title} from the library`}
+          title="Remove from library (file stays on disk)"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+        >
+          ×
+        </button>
+      ) : (
+        <span className="row-menu" aria-hidden="true" />
+      )}
     </div>
   );
 }
@@ -1034,7 +1339,11 @@ function CollectionView({
           <div className="eyebrow">COLLECTION</div>
           <h1>{title}</h1>
           <p>
-            {plural(groups.length, noun)} · {plural(DEMO_TRACKS.length, "track")}
+            {plural(groups.length, noun)} ·{" "}
+            {plural(
+              groups.reduce((total, group) => total + group.tracks.length, 0),
+              "track"
+            )}
           </p>
         </div>
       </header>
@@ -1063,7 +1372,7 @@ function CollectionView({
               }}
             >
               <div className="group-cover">
-                <img src={coverSrc(group.key)} alt="" loading="lazy" />
+                <img src={artOf(group.tracks[0])} alt="" loading="lazy" />
                 <button
                   type="button"
                   className="group-play"
@@ -1073,7 +1382,7 @@ function CollectionView({
                     onPlay(group);
                   }}
                 >
-                  ▶
+                  <PlayIcon />
                 </button>
               </div>
               <div className="group-name">{group.key}</div>

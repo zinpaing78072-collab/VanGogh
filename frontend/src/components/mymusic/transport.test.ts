@@ -134,3 +134,98 @@ describe("player store", () => {
     expect(store.snapshot().playing).toBe(true);
   });
 });
+
+describe("queue editing", () => {
+  const ids = (store: ReturnType<typeof createPlayerStore>): string =>
+    store
+      .snapshot()
+      .queue.map((item) => item.id)
+      .join(",");
+
+  it("removes an earlier row without touching the current track", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10), track("b", 10), track("c", 10)], 2);
+
+    store.removeFromQueue(0);
+
+    expect(ids(store)).toBe("b,c");
+    expect(store.snapshot()).toMatchObject({
+      track: { id: "c" },
+      queueIndex: 1,
+      playing: true,
+    });
+  });
+
+  it("advances to the next row when the current one is removed", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10), track("b", 10), track("c", 10)], 1);
+
+    store.removeFromQueue(1);
+
+    expect(ids(store)).toBe("a,c");
+    expect(store.snapshot()).toMatchObject({
+      track: { id: "c" },
+      queueIndex: 1,
+      playing: true,
+    });
+  });
+
+  it("clears playback when the last row is removed", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10)], 0);
+
+    store.removeFromQueue(0);
+
+    expect(ids(store)).toBe("");
+    expect(store.snapshot()).toMatchObject({
+      track: null,
+      queueIndex: -1,
+      playing: false,
+      queueLength: 0,
+    });
+  });
+
+  it("moves a row and keeps the current index pointing at the same track", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10), track("b", 10), track("c", 10)], 2);
+
+    store.moveInQueue(0, 2);
+
+    expect(ids(store)).toBe("b,c,a");
+    expect(store.snapshot()).toMatchObject({ track: { id: "c" }, queueIndex: 1 });
+
+    store.moveInQueue(2, 0);
+
+    expect(ids(store)).toBe("a,b,c");
+    expect(store.snapshot()).toMatchObject({ track: { id: "c" }, queueIndex: 2 });
+  });
+
+  it("clamps a move to the queue bounds and ignores an empty drag", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10), track("b", 10)], 0);
+
+    store.moveInQueue(0, 99);
+    expect(ids(store)).toBe("b,a");
+
+    store.moveInQueue(1, 1);
+    expect(ids(store)).toBe("b,a");
+
+    store.moveInQueue(9, 0);
+    expect(ids(store)).toBe("b,a");
+  });
+
+  it("clears the queue and stops playback", () => {
+    const store = createPlayerStore(createTimerTransport());
+    store.playQueue([track("a", 10), track("b", 10)], 0);
+
+    store.clearQueue();
+
+    expect(ids(store)).toBe("");
+    expect(store.snapshot()).toMatchObject({
+      track: null,
+      playing: false,
+      queueIndex: -1,
+      queueLength: 0,
+    });
+  });
+});

@@ -1820,7 +1820,13 @@ const TESTS = [
                     formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
                     appHeader: !!document.querySelector(".app-header"),
                     topbar: !!view.querySelector(".topbar"),
+                    brand: !!view.querySelector(".topbar-brand"),
                     navItems: view.querySelectorAll(".topnav-item").length,
+                    nowNav: [...view.querySelectorAll(".topnav-item")]
+                        .filter((item) => item.textContent.trim() === "Now playing").length,
+                    playIcon: play ? play.querySelectorAll("svg").length : 0,
+                    playInk: play ? getComputedStyle(play).color : "",
+                    playFill: play ? getComputedStyle(play).backgroundColor : "",
                     activeNav: (view.querySelector(".topnav-item.is-active") || {}).textContent || "",
                     greeting: (view.querySelector("#dash-greeting") || {}).textContent || "",
                     stats: (view.querySelector("#dash-stats") || {}).textContent || "",
@@ -1853,6 +1859,57 @@ const TESTS = [
             await page.waitFor('document.getElementById("seek").max > 0');
             const started = await read();
 
+            // The dock is the only door to Now playing: the nav has no entry.
+            await click("#dock-track");
+            await page.waitFor(
+                '!document.getElementById("view-now").classList.contains("hidden")');
+            await page.waitFor(
+                '(() => { const c = document.getElementById("viz-canvas"); return !!c && c.width > 0; })()');
+            const stage = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const canvas = document.getElementById("viz-canvas");
+                return {
+                    now: !document.getElementById("view-now").classList.contains("hidden"),
+                    modes: document.querySelectorAll("#mode-tabs .mode-tab").length,
+                    canvas: !!canvas && canvas.width > 0,
+                    status: (document.getElementById("viz-status") || {}).textContent || ""
+                };
+            })())`));
+
+            // The queue exposes a drag handle, a centred play mark and a remove
+            // control on every row.
+            await clickText("#myMusicView .topnav-item", "Queue");
+            await page.waitFor('document.querySelectorAll("#queue-list .queue-row").length > 0');
+            const queueState = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const first = rows[0];
+                const ring = first ? first.querySelector(".queue-play") : null;
+                const glyph = ring ? ring.querySelector("svg") : null;
+                const centred = Boolean(ring && glyph) && (() => {
+                    const a = ring.getBoundingClientRect();
+                    const b = glyph.getBoundingClientRect();
+                    return Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) <= 1
+                        && Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) <= 1;
+                })();
+                return {
+                    rows: rows.length,
+                    grips: document.querySelectorAll("#queue-list .queue-grip").length,
+                    removes: document.querySelectorAll("#queue-list .queue-remove").length,
+                    centred
+                };
+            })())`));
+            const removedRow = await page.evaluate(`(() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const last = rows[rows.length - 1];
+                if (!last) return false;
+                last.querySelector(".queue-remove").click();
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#queue-list .queue-row").length === ' +
+                (queueState.rows - 1));
+            const queueAfter = JSON.parse(await page.evaluate(
+                'JSON.stringify({ rows: document.querySelectorAll("#queue-list .queue-row").length })'));
+
             // All tracks pages 50 at a time like the prototype.
             await clickText("#myMusicView .topnav-item", "All tracks");
             await page.waitFor('document.querySelectorAll("#track-rows .track-row").length === 50');
@@ -1862,7 +1919,7 @@ const TESTS = [
             const loaded = await read();
 
             // A collection card opens the list pre-filtered.
-            await click("#myMusicView .topbar-brand");
+            await clickText("#myMusicView .topnav-item", "Home");
             await page.waitFor('document.querySelectorAll(".collection-card").length === 3');
             await click("#myMusicView .collection-open");
             await page.waitFor('document.querySelectorAll("#track-rows .track-row").length > 0');
@@ -1893,8 +1950,11 @@ const TESTS = [
                     opened.view && opened.browseHidden && opened.navActive && opened.formActive === 0,
                     opened.view + " / " + opened.browseHidden + " / " + opened.formActive),
                 check("the music page replaces the app header instead of stacking two bars",
-                    opened.topbar && !opened.appHeader && opened.navItems === 8,
+                    opened.topbar && !opened.appHeader && opened.navItems === 7,
                     opened.topbar + " / header " + opened.appHeader + " / " + opened.navItems),
+                check("the top-bar wordmark waits for the sidebar to collapse",
+                    opened.brand === false && narrow.brand === true,
+                    opened.brand + " / " + narrow.brand),
                 check("the dashboard is populated from the demo library",
                     opened.collections === 3 && opened.collectionTracks > 0 && opened.recent > 0
                         && opened.stats.indexOf("tracks") !== -1 && opened.greeting !== "",
@@ -1905,6 +1965,23 @@ const TESTS = [
                 check("playing a recent row loads the dock",
                     started.dockTitle !== "—" && started.playing === "true" && started.seekMax > 0,
                     started.dockTitle + " / " + started.playing + " / " + started.seekMax),
+                check("the pause mark stays visible on the accent play button",
+                    started.playing === "true" && started.playInk !== started.playFill,
+                    started.playInk + " on " + started.playFill),
+                check("the dock track opens Now playing and mounts the stage",
+                    stage.now && stage.canvas && stage.modes === 6 && stage.status.length > 0,
+                    stage.now + " / canvas " + stage.canvas + " / " + stage.modes + " modes"),
+                check("the play mark survives playback and the nav drops Now playing",
+                    started.playIcon === 1 && opened.nowNav === 0,
+                    started.playIcon + " svg / " + opened.nowNav + " nav entry"),
+                check("queue rows carry a grip, a centred play mark and remove",
+                    queueState.rows > 0 && queueState.grips === queueState.rows
+                        && queueState.removes === queueState.rows && queueState.centred,
+                    queueState.rows + " rows / " + queueState.grips + " grips / "
+                        + queueState.removes + " removes / centred " + queueState.centred),
+                check("removing a queue row drops just that row",
+                    removedRow && queueAfter.rows === queueState.rows - 1,
+                    queueState.rows + " → " + queueAfter.rows),
                 check("All tracks pages 50 rows and Load more adds the rest",
                     paged.trackRows === 50 && loaded.trackRows === 60,
                     paged.trackRows + " then " + loaded.trackRows),

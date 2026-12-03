@@ -387,6 +387,40 @@ export interface ThemeReply {
   themes: ThemeChoice[];
 }
 
+/** vangogh/controller/LocalMusicController.java LocalMusicReply */
+export interface LocalMusicReply {
+  status: string;
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the media server failed. */
+  baseUrl: string;
+  /** Absolute paths indexed in `local_song`. */
+  songs: string[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalScanReply */
+export interface LocalScanReply {
+  generation: number;
+  status: DrainStatus;
+  error: string | null;
+  folder: string;
+  scanned: number;
+  added: number;
+}
+
+/** vangogh/controller/LocalMusicController.java LocalImportStartReply */
+export interface LocalImportStartReply {
+  status: string;
+  error: string | null;
+  importId: string | null;
+}
+
+/** vangogh/controller/LocalMusicController.java LocalImportReply */
+export interface LocalImportReply {
+  status: string;
+  error: string | null;
+  uri: string | null;
+}
+
 // --------------------------------------------------------------------- events
 
 /** Artwork drain events (browse grids and the detail streams). */
@@ -466,6 +500,26 @@ export interface CommandMap {
   setCollectionMember: {
     args: { collectionId: number; key: string; member: boolean };
     reply: LibraryReply;
+  };
+
+  // local music
+  loadLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
+  requestLocalMusicScan: { args: { path: string }; reply: number };
+  pollLocalMusicScan: { args: { generation: number }; reply: LocalScanReply };
+  removeLocalSong: { args: { uri: string }; reply: LocalMusicReply };
+  clearLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
+  beginLocalMusicImport: { args: { name: string }; reply: LocalImportStartReply };
+  appendLocalMusicImport: {
+    args: { importId: string; data: string };
+    reply: LocalImportReply;
+  };
+  finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
+  cancelLocalMusicImport: { args: { importId: string }; reply: void };
+
+  // Krema's built-in native dialogs (registered by krema-core, not by us).
+  "dialog:selectFolder": {
+    args: { title?: string; defaultPath?: string };
+    reply: string | null;
   };
 }
 
