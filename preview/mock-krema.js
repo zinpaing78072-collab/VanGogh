@@ -6,7 +6,7 @@
  * invoke() + on().
  *
  * Implements the real contracts, not simplified ones:
- *   invoke("request<Form>", { kind, query })  → generation (kicks off a fetch)
+ *   invoke("request<Form>", { kind, query, refresh })  → generation (kicks off a fetch)
  *   invoke("poll<Form>Data", { generation })  → { status, items?, error? }
  *   invoke("poll<Form>Art", {})               → remaining posters, −1 when done
  *   invoke("requestSongDetail", { id })       → song-detail generation
@@ -29,6 +29,9 @@
  *   invoke("pollLibraryArt", {})              → remaining images, −1 when done
  *   invoke("saveLibraryItem", { …item })      → the whole library
  *   invoke("removeLibraryItem", { key })      → the whole library
+ *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
+ *   invoke("deleteCollection", { id })        → the whole page
+ *   invoke("setCollectionMember", { … })      → the whole page
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("gameDetailArt", handler)              → { payload: { slot, dataUri }, timestamp }
@@ -39,11 +42,12 @@
  * point: those states are otherwise impossible to inspect on demand.
  *
  * Scenarios, via ?scenario=:
- *   (none)      trending results, ~3 polls of skeleton, artwork streams in
- *   slow        40 pending polls (~4s of skeletons)
- *   empty       a done reply with zero items (the empty state)
- *   error       an error reply (the red error state)
- *   noposters   done, artwork never arrives (every card shows its placeholder)
+ *   (none)          trending results, ~3 polls of skeleton, artwork streams in
+ *   slow            40 pending polls (~4s of skeletons)
+ *   empty           a done reply with zero items (the empty state)
+ *   error           an error reply (the red error state)
+ *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
+ *   noposters       done, artwork never arrives (every card shows its placeholder)
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -105,7 +109,11 @@
     };
 
     var handlers = {};
-    var active = { gen: 0, form: "movie", kind: "trending", query: "" };
+    // The last request overall, for stats() and the single-form browse checks.
+    var active = { gen: 0, form: "movie", kind: "trending", query: "", refresh: false };
+    // One live request per form: Home fires four in parallel, and one form's
+    // load must not supersede another's.
+    var byForm = { movie: null, music: null, book: null, game: null };
     var polls = {};       // generation → data-poll ticks
     var delivered = {};   // generation → items a done reply handed over
     var artQueue = {};    // generation → remaining { id, dataUri }
@@ -174,13 +182,16 @@
     };
     var LLM_CONFIG_PATH = "~/.van-gogh/llm.conf";
 
-    // Theme: one stored id, and the same two-row registry ThemeConfig.KNOWN
-    // holds in Java — the page renders its chips from this reply, so the mock
-    // must not invent a third list either.
+    // Theme: one stored id, and the same registry ThemeConfig.KNOWN holds in
+    // Java — one row per skin. The page renders its chips from this reply, so
+    // the mock must not invent a second list either.
     var THEMES = [
         { id: "starry", label: "Starry Night" },
         { id: "liquidneon", label: "Liquid Neon" },
-        { id: "darkplatinum", label: "Dark Platinum" }
+        { id: "darkplatinum", label: "Dark Platinum" },
+        { id: "starryalt", label: "Starry Night Alt" },
+        { id: "liquidneonalt", label: "Liquid Neon Alt" },
+        { id: "darkplatinumalt", label: "Dark Platinum Alt" }
     ];
     var theme = {
         id: new URLSearchParams(location.search).get("theme") || "starry",
@@ -298,25 +309,29 @@
     // ---------------------------------------------------------------- bridge
 
     function request(form, args) {
-        active = {
+        var next = {
             gen: active.gen + 1,
             form: form,
             kind: (args && args.kind) || "trending",
-            query: (args && args.query) || ""
+            query: (args && args.query) || "",
+            refresh: !!(args && args.refresh)
         };
-        polls[active.gen] = 0;
-        emitted[active.gen] = 0;
-        artQueue[active.gen] = null;
-        status[active.gen] = "pending";
-        artDone[active.gen] = false;
-        console.log("[preview] " + form + " request gen=" + active.gen +
-            " kind=" + active.kind + " scenario=" + scenario);
-        return active.gen;
+        active = next;
+        byForm[form] = next;
+        polls[next.gen] = 0;
+        emitted[next.gen] = 0;
+        artQueue[next.gen] = null;
+        status[next.gen] = "pending";
+        artDone[next.gen] = false;
+        console.log("[preview] " + form + " request gen=" + next.gen +
+            " kind=" + next.kind + " refresh=" + next.refresh + " scenario=" + scenario);
+        return next.gen;
     }
 
     function pollData(form, args) {
         var generation = args && args.generation;
-        if (generation !== active.gen) {
+        var current = byForm[form];
+        if (!current || generation !== current.gen) {
             return { status: "superseded" };
         }
 
@@ -326,12 +341,15 @@
             return { status: "pending" };
         }
 
-        if (scenario === "error") {
+        if (scenario === "error" || (scenario === "errorafterfirst" && generation > 1)) {
             status[generation] = "error";
-            return { status: "error", error: "Simulated fetch failure (scenario=error)." };
+            return {
+                status: "error",
+                error: "Simulated fetch failure (scenario=" + scenario + ")."
+            };
         }
 
-        var items = scenario === "empty" ? [] : itemsFor(form, active.kind, active.query)
+        var items = scenario === "empty" ? [] : itemsFor(form, current.kind, current.query)
             .map(function (item) { return withArtUrl(form, item); });
         delivered[generation] = items;
         status[generation] = "done";
@@ -340,9 +358,10 @@
     }
 
     function pollArt(form) {
-        var generation = active.gen;
-        if (!delivered[generation] || scenario === "noposters") {
-            artDone[generation] = true;
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            if (generation) artDone[generation] = true;
             return -1;
         }
         if (artQueue[generation] === null) {
@@ -1094,13 +1113,79 @@
 
     var library = {
         items: (fixtures.library || []).map(cloneLibraryItem),
+        collections: (fixtures.collections || []).map(cloneCollection),
         loads: 0,
         saves: 0,
         removes: 0,
+        collectionSaves: 0,
+        collectionDeletes: 0,
+        memberWrites: 0,
         artQueue: null,
         artEmitted: 0,
         artDone: true
     };
+
+    // ------------------------------------------------------------------ home
+
+    var home = {
+        set: fixtures.homeSet ? JSON.parse(JSON.stringify(fixtures.homeSet)) : null,
+        loads: 0,
+        saves: 0,
+        artQueue: [],
+        artEmitted: 0,
+        artDone: true
+    };
+
+    function cloneHomeSet(value) {
+        return value ? JSON.parse(JSON.stringify(value)) : null;
+    }
+
+    function loadHomeMock() {
+        home.loads += 1;
+        return cloneHomeSet(home.set);
+    }
+
+    function saveHomeMock(value) {
+        home.saves += 1;
+        home.set = cloneHomeSet(value);
+        return { status: "ok", error: null };
+    }
+
+    function buildHomeArtQueue(set) {
+        var entries = [];
+        ["movie", "music", "book", "game"].forEach(function (form) {
+            var row = (set && set.rows && set.rows[form]) || [];
+            row.forEach(function (item) {
+                var id = item[ID_FIELD[form]];
+                var uri = artFor(form, item);
+                if (id != null && uri) {
+                    entries.push({ id: form + ":" + id, dataUri: uri });
+                }
+            });
+        });
+        return entries;
+    }
+
+    function refreshHomeArtMock() {
+        home.artQueue = buildHomeArtQueue(home.set);
+        home.artEmitted = 0;
+        home.artDone = home.artQueue.length === 0;
+        return home.artDone ? -1 : home.artQueue.length;
+    }
+
+    function pollHomeArtMock() {
+        if (home.artDone) return -1;
+        // Two per drain call, like the form poster streams.
+        home.artQueue.splice(0, 2).forEach(function (entry) {
+            home.artEmitted += 1;
+            emit("homeArt", { id: entry.id, dataUri: entry.dataUri });
+        });
+        if (home.artQueue.length === 0) {
+            home.artDone = true;
+            return -1;
+        }
+        return home.artQueue.length;
+    }
 
     function cloneLibraryItem(item) {
         var copy = {};
@@ -1112,13 +1197,48 @@
         return item.form + ":" + item.id;
     }
 
+    function cloneCollection(collection) {
+        var copy = {};
+        Object.keys(collection).forEach(function (key) {
+            copy[key] = Array.isArray(collection[key]) ? collection[key].slice() : collection[key];
+        });
+        return copy;
+    }
+
+    /** Mock saved-row ids are the item's position + 1, so memberIds stay coherent. */
+    function memberIdsOf(collectionId) {
+        var ids = [];
+        library.items.forEach(function (item, index) {
+            if ((item.collectionIds || []).indexOf(collectionId) >= 0) {
+                ids.push(index + 1);
+            }
+        });
+        return ids;
+    }
+
     function libraryArtFor(item) {
         var square = item.form === "music";
         return svgCover(item.title, 300, square ? 300 : 450, hueOf(libraryKeyOf(item)));
     }
 
     function libraryReply() {
-        return { status: "ok", error: null, items: library.items.map(cloneLibraryItem) };
+        return {
+            status: "ok",
+            error: null,
+            items: library.items.map(cloneLibraryItem),
+            collections: library.collections.map(function (collection) {
+                var copy = cloneCollection(collection);
+                copy.memberIds = memberIdsOf(collection.id);
+                return copy;
+            })
+        };
+    }
+
+    function libraryError(message) {
+        var reply = libraryReply();
+        reply.status = "error";
+        reply.error = message;
+        return reply;
     }
 
     function loadLibraryMock() {
@@ -1157,6 +1277,12 @@
         if (!args.id) {
             return { status: "error", error: "Cannot save an item without an id.", items: library.items.map(cloneLibraryItem) };
         }
+        var previous = null;
+        library.items.forEach(function (item) {
+            if (libraryKeyOf(item) === (args.form || "movie") + ":" + String(args.id)) {
+                previous = item;
+            }
+        });
         var saved = {
             id: String(args.id),
             form: args.form || "movie",
@@ -1172,7 +1298,15 @@
             status: args.status || "want",
             progress: Number(args.progress) || 0,
             note: args.note || "",
-            savedAt: args.savedAt || new Date().toISOString()
+            savedAt: args.savedAt || new Date().toISOString(),
+            // Membership is derived from `saved`, never from the card: the real
+            // save path keeps the shelves a favorite already belongs to, and
+            // un-starring drops them all.
+            collectionIds: args.favorite
+                ? (Array.isArray(args.collectionIds)
+                    ? args.collectionIds.slice()
+                    : (previous ? (previous.collectionIds || []).slice() : []))
+                : []
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -1198,6 +1332,87 @@
         });
         library.removes += 1;
         console.log("[preview] library removed: " + key);
+        return libraryReply();
+    }
+
+    // -------------------------------------------------------------- collections
+
+    function saveCollectionMock(args) {
+        args = args || {};
+        var name = String(args.name || "").trim();
+        var accent = args.accent || "violet";
+        if (!name) {
+            return libraryError("name: A collection needs a name.");
+        }
+        if (["pink", "violet", "cyan", "lime"].indexOf(accent) < 0) {
+            return libraryError("accent: Unknown collection colour.");
+        }
+        var id = Number(args.id) || 0;
+        var taken = library.collections.some(function (collection) {
+            return collection.id !== id && collection.name === name;
+        });
+        if (taken) {
+            return libraryError("name: That name is already taken.");
+        }
+        var blurb = String(args.blurb || "").trim();
+        if (id) {
+            var shelf = library.collections.filter(function (collection) {
+                return collection.id === id;
+            })[0];
+            if (!shelf) {
+                return libraryError("collection: That collection is gone.");
+            }
+            shelf.name = name;
+            shelf.accent = accent;
+            shelf.blurb = blurb;
+        } else {
+            id = library.collections.reduce(function (max, collection) {
+                return Math.max(max, collection.id);
+            }, 0) + 1;
+            library.collections.push({ id: id, name: name, accent: accent, blurb: blurb });
+        }
+        library.collectionSaves += 1;
+        console.log("[preview] collection saved: " + name);
+        return libraryReply();
+    }
+
+    function deleteCollectionMock(args) {
+        var id = Number(args && args.id);
+        library.collections = library.collections.filter(function (collection) {
+            return collection.id !== id;
+        });
+        library.items.forEach(function (item) {
+            item.collectionIds = (item.collectionIds || []).filter(function (held) {
+                return held !== id;
+            });
+        });
+        library.collectionDeletes += 1;
+        console.log("[preview] collection deleted: " + id);
+        return libraryReply();
+    }
+
+    function setCollectionMemberMock(args) {
+        args = args || {};
+        var id = Number(args.collectionId);
+        var key = args.key;
+        var member = !!args.member;
+        var item = library.items.filter(function (row) {
+            return libraryKeyOf(row) === key;
+        })[0];
+        if (!item) {
+            return libraryError("key: That item is not in My Lists.");
+        }
+        if (!item.favorite) {
+            return libraryError("key: Only favorites can join a collection.");
+        }
+        var held = item.collectionIds || [];
+        if (member && held.indexOf(id) < 0) {
+            item.collectionIds = held.concat([id]);
+        } else if (!member) {
+            item.collectionIds = held.filter(function (other) { return other !== id; });
+        }
+        library.memberWrites += 1;
+        console.log("[preview] collection member: " + key + " -> " + id + " = " + member);
         return libraryReply();
     }
 
@@ -1350,6 +1565,27 @@
             if (command === "removeLibraryItem") {
                 return Promise.resolve(removeLibraryMock(args));
             }
+            if (command === "saveCollection") {
+                return Promise.resolve(saveCollectionMock(args));
+            }
+            if (command === "deleteCollection") {
+                return Promise.resolve(deleteCollectionMock(args));
+            }
+            if (command === "setCollectionMember") {
+                return Promise.resolve(setCollectionMemberMock(args));
+            }
+            if (command === "loadHomeSet") {
+                return Promise.resolve(loadHomeMock());
+            }
+            if (command === "saveHomeSet") {
+                return Promise.resolve(saveHomeMock(args));
+            }
+            if (command === "refreshHomeArt") {
+                return Promise.resolve(refreshHomeArtMock());
+            }
+            if (command === "pollHomeArt") {
+                return Promise.resolve(pollHomeArtMock());
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -1376,6 +1612,7 @@
                 form: active.form,
                 kind: active.kind,
                 query: active.query,
+                refresh: active.refresh,
                 generation: g,
                 status: status[g] || "idle",
                 dataPolls: polls[g] || 0,
@@ -1403,9 +1640,19 @@
                 libraryLoads: library.loads,
                 librarySaves: library.saves,
                 libraryRemoves: library.removes,
+                collectionSaves: library.collectionSaves,
+                collectionDeletes: library.collectionDeletes,
+                collectionMemberWrites: library.memberWrites,
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
+                homeLoads: home.loads,
+                homeSaves: home.saves,
+                homeArtEmitted: home.artEmitted,
+                homeArtDone: home.artDone,
+                homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
+                    return ((home.set.rows && home.set.rows[form]) || []).length;
+                }) : [],
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,

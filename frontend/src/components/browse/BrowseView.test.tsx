@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { failBrowse, finishBrowse, startBrowse } from "../../app/actions";
+import { failBrowse, failRefresh, finishBrowse, startBrowse } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
 import type { Book, Game, Movie } from "../../bridge/types";
 import { saveLibraryItem, deleteLibraryItem } from "../../bridge/commands";
@@ -65,10 +65,12 @@ const BOOKS: Book[] = [
 
 beforeEach(() => {
   resetStore();
+  setState((state) => ({ ...state, view: "browse" }));
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.mocked(saveLibraryItem).mockImplementation(async (draft) => ({
     status: "ok",
     error: null,
+    collections: [],
     items: [
       {
         id: String(draft.id),
@@ -86,10 +88,11 @@ beforeEach(() => {
         progress: draft.progress ?? 0,
         note: draft.note ?? "",
         savedAt: "2026-11-29T00:00:00Z",
+        collectionIds: draft.collectionIds ?? [],
       },
     ],
   }));
-  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, items: [] });
+  vi.mocked(deleteLibraryItem).mockResolvedValue({ status: "ok", error: null, collections: [], items: [] });
 });
 
 afterEach(() => {
@@ -129,6 +132,16 @@ describe("BrowseView", () => {
 
     expect(screen.getByText("network down")).toBeTruthy();
     expect(container.querySelectorAll(".movie-card")).toHaveLength(0);
+  });
+
+  it("keeps the cards under the banner when a refresh fails", () => {
+    finishBrowse("movie", MOVIES);
+    failRefresh("movie", "refresh failed");
+    const { container } = render(<BrowseView hidden={false} />);
+
+    expect(screen.getByText("refresh failed")).toBeTruthy();
+    expect(container.querySelectorAll("#movieGrid .movie-card")).toHaveLength(2);
+    expect(screen.getByText("Inception")).toBeTruthy();
   });
 
   it("names the empty state after the form", () => {
@@ -228,7 +241,7 @@ describe("BrowseView", () => {
     expect(deleteLibraryItem).toHaveBeenCalledWith("movie:603");
 
     // The older save reply must not resurrect the row.
-    pending.resolve({ status: "ok", error: null, items: [] });
+    pending.resolve({ status: "ok", error: null, collections: [], items: [] });
     await waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("false"));
   });
 

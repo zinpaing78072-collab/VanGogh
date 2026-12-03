@@ -16,8 +16,9 @@
     "test": "vitest run",
     "check": "node ../preview/check.js",
     "check:dist": "node ../scripts/check-dist.mjs",
+    "check:themes": "node ../scripts/check-themes.mjs",
     "prepare": "git config core.hooksPath .githooks || true",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run build && npm run check",
+    "verify": "npm run check:themes && npm run typecheck && npm run lint && npm run test && npm run build && npm run check",
     "build:staging": "vite build --outDir dist",
     "check:staging": "npm run build:staging && node ../preview/check.js --page=frontend/dist"
   },

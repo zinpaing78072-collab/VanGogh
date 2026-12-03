@@ -1,19 +1,22 @@
 import type { ReactNode } from "react";
 import { cn } from "../../lib/cn";
-import type { DomainKey } from "../../app/types";
+import type { DomainKey, ViewKind } from "../../app/types";
 import { DOMAINS } from "../../bridge/domains";
 
 interface SidebarProps {
   collapsed: boolean;
   onToggle: () => void;
   activeDomain: DomainKey;
-  view: "browse" | "detail" | "settings" | "profile" | "lists";
-  /** True while My Lists is open with the Favorites filter on. */
-  favoritesOnly: boolean;
+  view: ViewKind;
+  /** Home is the visible page (including one of its details). */
+  homeActive: boolean;
+  onHome: () => void;
   onSelect: (domain: DomainKey) => void;
   onSettings: () => void;
-  /** My Lists and Favorites are one destination with two filters. */
+  /** My Lists: the queue, with its own star filter. */
   onLibrary: (favoritesOnly: boolean) => void;
+  /** Favorites: the collections screen. */
+  onFavorites: () => void;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -129,14 +132,17 @@ export function Sidebar({
   onToggle,
   activeDomain,
   view,
-  favoritesOnly,
+  homeActive,
+  onHome,
   onSelect,
   onSettings,
   onLibrary,
+  onFavorites,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
   const onListsView = view === "lists";
+  const onFavoritesView = view === "favorites" || view === "collection";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -180,15 +186,29 @@ export function Sidebar({
       <nav className="sidebar-nav" id="sidebarNav" aria-label="Main navigation">
         <p className="nav-label">Menu</p>
 
-        <NavItem icon="home" label="Home" collapsed={collapsed} inert dataNav="home" />
+        <NavItem
+          icon="home"
+          label="Home"
+          collapsed={collapsed}
+          active={homeActive}
+          dataNav="home"
+          onClick={onHome}
+        />
 
-        {(["music", "movie", "book", "game"] as DomainKey[]).map((key) => (
+        {(["movie", "music", "book", "game"] as DomainKey[]).map((key) => (
           <NavItem
             key={key}
             icon={key}
             label={DOMAINS[key].label}
             collapsed={collapsed}
-            active={!onSettingsView && !onProfileView && !onListsView && key === activeDomain}
+            active={
+              !homeActive &&
+              !onSettingsView &&
+              !onProfileView &&
+              !onListsView &&
+              !onFavoritesView &&
+              key === activeDomain
+            }
             dataDomain={key}
             onClick={() => onSelect(key)}
           />
@@ -200,7 +220,7 @@ export function Sidebar({
           icon="lists"
           label="My Lists"
           collapsed={collapsed}
-          active={onListsView && !favoritesOnly}
+          active={onListsView}
           dataNav="lists"
           onClick={() => onLibrary(false)}
         />
@@ -208,9 +228,9 @@ export function Sidebar({
           icon="favorites"
           label="Favorites"
           collapsed={collapsed}
-          active={onListsView && favoritesOnly}
+          active={onFavoritesView}
           dataNav="favorites"
-          onClick={() => onLibrary(true)}
+          onClick={onFavorites}
         />
       </nav>
 

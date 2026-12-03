@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="en" data-design="starry">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>VanGogh · Music Player Prototype</title>
+  <link rel="stylesheet" href="./src/styles/main.css">
+  <link rel="stylesheet" href="./src/styles/player.css">
+  <link rel="stylesheet" href="./src/styles/visualizer.css">
+</head>
+<body>
+  <div class="sky" aria-hidden="true"></div>
+  <div class="veil" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <button class="topbar-brand" data-view="home" title="Music home">
+        <span class="brand-mark">◈</span>
+        <span class="brand-word">VAN GOGH</span>
+        <span class="brand-tag">MUSIC</span>
+      </button>
+
+      <nav class="topnav" id="topnav" aria-label="Music library">
+        <button class="topnav-item is-active" data-view="home">Home</button>
+        <button class="topnav-item" data-view="tracks">All tracks</button>
+        <button class="topnav-item" data-view="albums">Albums</button>
+        <button class="topnav-item" data-view="artists">Artists</button>
+        <button class="topnav-item" data-view="genres">Genres</button>
+        <button class="topnav-item" data-view="folders">Folders</button>
+        <button class="topnav-item" data-view="queue">Queue</button>
+        <button class="topnav-item" data-view="now">Now playing</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <div class="menu-anchor">
+          <button class="icon-btn add-btn" id="add-toggle" aria-label="Add music" aria-haspopup="dialog" aria-expanded="false" title="Add music">＋</button>
+          <div class="popover add-popover" id="add-popover" role="dialog" aria-label="Add music" hidden>
+            <header class="popover-head">
+              <div><div class="eyebrow">ADD MUSIC</div><h2>Open a folder or drop files</h2></div>
+              <button class="icon-btn" id="close-add" aria-label="Close add panel">×</button>
+            </header>
+            <div class="add-dropzone" id="add-dropzone" tabindex="0" role="button" aria-label="Drop audio files or folders here, or press Enter to open a folder">
+              <span class="dropzone-icon" aria-hidden="true">⇣</span>
+              <strong>Drop audio files or folders here</strong>
+              <span>Nested folders are scanned. Nothing leaves this device.</span>
+            </div>
+            <button class="btn primary popover-wide" id="open-folder">Open folder…</button>
+            <p class="popover-note">Only this panel accepts drops, so the rest of the page stays clickable. You can also click the drop area to pick a folder.</p>
+          </div>
+        </div>
+
+        <div class="menu-anchor">
+          <button class="icon-btn noti-btn" id="noti-btn" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" title="Notifications">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6.5 9a5.5 5.5 0 0 1 11 0v3.2l1.6 2.6a.8.8 0 0 1-.7 1.2H5.6a.8.8 0 0 1-.7-1.2L6.5 12.2V9Z"/>
+              <path d="M10 19a2.2 2.2 0 0 0 4 0"/>
+            </svg>
+            <span class="badge" id="noti-count" hidden>0</span>
+          </button>
+          <div class="popover noti-popover" id="noti-popover" role="dialog" aria-label="Notifications" hidden>
+            <header class="popover-head">
+              <div><div class="eyebrow">ACTIVITY</div><h2>Notifications</h2></div>
+              <button class="icon-btn" id="close-noti" aria-label="Close notifications">×</button>
+            </header>
+            <div class="noti-list" id="noti-list"></div>
+            <button class="btn ghost popover-wide" id="noti-clear">Mark all as read</button>
+          </div>
+        </div>
+
+        <div class="menu-anchor">
+          <button class="avatar-btn" id="user-btn" aria-label="Account menu" aria-haspopup="menu" aria-expanded="false">
+            <span class="avatar">AS</span>
+            <span class="avatar-name">Guest listener</span>
+            <span class="avatar-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="popover user-popover" id="user-popover" role="menu" hidden>
+            <div class="user-card">
+              <span class="avatar avatar-lg">AS</span>
+              <div><strong>Guest listener</strong><span>Local library · no account</span></div>
+            </div>
+            <button class="menu-row" id="open-settings" role="menuitem"><span aria-hidden="true">⚙</span> Settings</button>
+            <button class="menu-row" id="export-json-menu" role="menuitem"><span aria-hidden="true">⇩</span> Export library JSON</button>
+            <button class="menu-row" id="import-json-menu" role="menuitem"><span aria-hidden="true">⇧</span> Import library JSON</button>
+            <button class="menu-row danger" id="clear-library-menu" role="menuitem"><span aria-hidden="true">×</span> Clear library</button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-column">
+      <section class="view view-home" id="view-home">
+        <header class="dash-head">
+          <div>
+            <div class="eyebrow">YOUR LIBRARY</div>
+            <h1 class="dash-greeting" id="dash-greeting">Good evening</h1>
+            <p class="dash-sub" id="dash-stats">Loading your music…</p>
+          </div>
+          <div class="dash-head-actions">
+            <button class="btn" data-view="tracks">View all tracks</button>
+            <button class="btn primary" id="dash-shuffle">Shuffle play</button>
+          </div>
+        </header>
+
+        <div class="section-line dash-section-head">
+          <h2>Top collections</h2>
+          <span>Albums and folders with the most tracks</span>
+        </div>
+        <div class="dash-collections" id="dash-collections"></div>
+
+        <div class="dash-body">
+          <section class="panel dash-panel">
+            <header class="panel-head">
+              <div><div class="eyebrow">RECENT</div><h2>Recently added</h2></div>
+              <button class="text-btn" data-view="tracks">See all</button>
+            </header>
+            <div class="recent-list" id="dash-recent"></div>
+          </section>
+
+          <section class="panel dash-now">
+            <header class="panel-head">
+              <div><div class="eyebrow">NOW PLAYING</div><h2>On the deck</h2></div>
+              <button class="text-btn" data-view="now">Open player</button>
+            </header>
+            <div class="dash-now-body">
+              <img id="dash-now-art" alt="Current cover">
+              <div class="dash-now-meta">
+                <strong id="dash-now-title">Nothing loaded</strong>
+                <span id="dash-now-artist">Add music to begin</span>
+                <button class="btn primary" id="dash-play">Play</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div class="browse-row" id="browse-row">
+          <span class="browse-label">BROWSE</span>
+          <button class="browse-chip" data-view="tracks"><span aria-hidden="true">☰</span> All tracks</button>
+          <button class="browse-chip" data-view="albums"><span aria-hidden="true">▤</span> Albums</button>
+          <button class="browse-chip" data-view="artists"><span aria-hidden="true">◉</span> Artists</button>
+          <button class="browse-chip" data-view="genres"><span aria-hidden="true">◈</span> Genres</button>
+          <button class="browse-chip" data-view="folders"><span aria-hidden="true">⌁</span> Folders</button>
+          <button class="browse-chip" data-view="queue"><span aria-hidden="true">≡</span> Queue</button>
+        </div>
+      </section>
+
+      <section class="view view-tracks" id="view-tracks" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">LIBRARY</div><h1>All tracks</h1><p id="track-count-label">—</p></div>
+          <div class="library-tools">
+            <button class="btn" id="restore-demos">Restore demo tracks</button>
+            <button class="btn danger" id="clear-library">Clear library</button>
+          </div>
+        </header>
+
+        <div class="library-head">
+          <label class="search"><span aria-hidden="true">⌕</span><input id="library-search" type="search" placeholder="Search title, artist, album, genre, path…"></label>
+          <div class="library-tools">
+            <label class="mini-select">Sort
+              <select id="sort-by" aria-label="Sort tracks by">
+                <option value="date-added">Date added</option>
+                <option value="name">Name</option>
+                <option value="artist">Artist</option>
+                <option value="album">Album</option>
+                <option value="genre">Genre</option>
+                <option value="year">Year</option>
+                <option value="path">File path</option>
+                <option value="size">File size</option>
+              </select>
+            </label>
+            <button class="icon-btn sort-dir" id="sort-dir" aria-label="Sort descending" title="Sort descending">↓</button>
+          </div>
+        </div>
+
+        <div class="filter-row" id="filter-row" hidden></div>
+
+        <div class="track-table" id="track-table">
+          <div class="track-header">
+            <span></span><span>Track</span><span>Album</span><span>Genre</span><span>Year</span><span>Added</span><span></span><span></span>
+          </div>
+          <div id="track-rows"></div>
+          <div class="track-more" id="track-more" hidden>
+            <span id="track-more-label"></span>
+            <button class="btn" id="load-more">Load more</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="view view-collection" id="view-albums" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">COLLECTION</div><h1>Albums</h1><p id="albums-count">—</p></div>
+        </header>
+        <div class="collection-grid" id="albums-grid"></div>
+      </section>
+
+      <section class="view view-collection" id="view-artists" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">COLLECTION</div><h1>Artists</h1><p id="artists-count">—</p></div>
+        </header>
+        <div class="collection-grid" id="artists-grid"></div>
+      </section>
+
+      <section class="view view-collection" id="view-genres" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">COLLECTION</div><h1>Genres</h1><p id="genres-count">—</p></div>
+        </header>
+        <div class="collection-grid" id="genres-grid"></div>
+      </section>
+
+      <section class="view view-collection" id="view-folders" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">COLLECTION</div><h1>Folders</h1><p id="folders-count">—</p></div>
+        </header>
+        <div class="folder-list" id="folders-list"></div>
+      </section>
+
+      <section class="view view-queue" id="view-queue" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">UP NEXT</div><h1>Queue</h1><p id="queue-count">—</p></div>
+        </header>
+        <div class="queue-list panel" id="queue-list"></div>
+        <div class="queue-more" id="queue-more" hidden>
+          <span id="queue-more-label"></span>
+          <button class="btn" id="queue-load-more">Load more</button>
+        </div>
+      </section>
+
+      <section class="view view-now" id="view-now" hidden>
+        <header class="view-head">
+          <div><div class="eyebrow">PLAYER</div><h1>Now playing</h1><p>Live analysis, artwork and visualizers.</p></div>
+        </header>
+        <div class="now-grid">
+          <article class="now-card panel">
+            <div class="cover-frame">
+              <img id="now-art" alt="Album cover">
+              <span class="cover-corner"></span>
+            </div>
+            <div class="now-meta">
+              <div class="eyebrow" id="now-source">DEMO SIGNAL</div>
+              <h2 id="now-title">—</h2>
+              <div class="now-artist" id="now-artist">—</div>
+              <dl class="meta-grid">
+                <div><dt>Album</dt><dd id="now-album">—</dd></div>
+                <div><dt>Genre</dt><dd id="now-genre">—</dd></div>
+                <div><dt>Year</dt><dd id="now-year">—</dd></div>
+                <div><dt>Format</dt><dd id="now-format">—</dd></div>
+              </dl>
+            </div>
+          </article>
+
+          <section class="stage panel" id="stage">
+            <div class="stage-head">
+              <div class="mode-tabs" id="mode-tabs" role="group" aria-label="Visualizer mode"></div>
+              <div class="stage-tools">
+                <label class="mini-select">Preset <select id="preset-select"></select></label>
+                <label class="switch"><input type="checkbox" id="hud-toggle" checked> HUD</label>
+                <button class="icon-btn" id="fullscreen-btn" aria-label="Fullscreen visualizer" title="Fullscreen visualizer (F)">⛶</button>
+              </div>
+            </div>
+            <div class="viz-wrap" id="viz-wrap" data-mode="spectrum">
+              <canvas id="viz-canvas" aria-label="Audio visualizer"></canvas>
+              <div class="wavesurfer-host" id="wavesurfer-host"></div>
+              <div class="three-host" id="three-host"></div>
+              <div class="viz-hud" id="viz-hud">
+                <span class="hud-label">VISUALIZER</span>
+                <span class="hud-value" id="hud-mode">SPECTRUM</span>
+                <span class="hud-meter"><i id="hud-bar"></i></span>
+                <span class="hud-readout" id="hud-readout">B 0 · M 0 · T 0</span>
+              </div>
+            </div>
+            <div class="viz-foot">
+              <span id="viz-status">Web Audio ready</span>
+              <span class="kbd-hint">F fullscreen · V cycle visualizer · Space play/pause</span>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <footer class="player-dock" id="player-dock">
+        <div class="dock-track">
+          <img id="dock-art" alt="Album cover">
+          <div class="dock-track-text">
+            <div class="dock-title" id="dock-title">—</div>
+            <div class="dock-artist" id="dock-artist">—</div>
+          </div>
+        </div>
+
+        <div class="dock-center">
+          <div class="transport">
+            <button class="icon-btn" id="prev-btn" aria-label="Previous track" title="Previous (,)">|◀</button>
+            <button class="icon-btn play-btn" id="play-btn" aria-label="Play" title="Play/pause (Space)">▶</button>
+            <button class="icon-btn" id="stop-btn" aria-label="Stop" title="Stop (.)">■</button>
+            <button class="icon-btn" id="next-btn" aria-label="Next track" title="Next (.)">▶|</button>
+            <span class="transport-sep"></span>
+            <button class="icon-btn" id="shuffle-btn" aria-label="Shuffle" aria-pressed="false" title="Shuffle (S)">⤨</button>
+            <button class="icon-btn" id="repeat-btn" aria-label="Repeat" title="Repeat (R)">↻</button>
+          </div>
+          <div class="seek-row">
+            <span id="time-current">0:00</span>
+            <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+            <span id="time-total">0:00</span>
+          </div>
+        </div>
+
+        <div class="dock-right">
+          <label class="vol-control">Vol <input type="range" id="volume" min="0" max="100" value="80" aria-label="Volume"></label>
+          <label class="rate-control">Speed
+            <select id="rate" aria-label="Playback speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+          </label>
+          <button class="btn ghost" id="eq-btn" aria-expanded="false">EQ</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="drawer" id="settings-drawer" hidden>
+    <header class="drawer-head">
+      <div><div class="eyebrow">PROTOTYPE SETTINGS</div><h2>Player controls</h2></div>
+      <button class="icon-btn" id="close-settings" aria-label="Close settings">×</button>
+    </header>
+
+    <section class="drawer-section">
+      <div class="section-line"><h3>Equalizer</h3><label class="switch"><input type="checkbox" id="eq-enabled"> Enabled</label></div>
+      <label class="field">Preset
+        <select id="eq-preset">
+          <option>Flat</option><option>Bass</option><option>Vocal</option><option>Treble</option><option>LateNight</option><option>Custom</option>
+        </select>
+      </label>
+      <div class="eq-sliders" id="eq-sliders"></div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Library JSON</h3>
+      <p class="drawer-note">Export the library metadata, or import a file created earlier. Audio itself is never copied into the JSON.</p>
+      <div class="button-row">
+        <button class="btn" id="export-json">Export JSON</button>
+        <button class="btn" id="import-json">Import JSON</button>
+      </div>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Optional enhancers</h3>
+      <ul class="vendor-list" id="vendor-list"></ul>
+    </section>
+
+    <section class="drawer-section">
+      <h3>Keyboard shortcuts</h3>
+      <div class="shortcuts">
+        <span><kbd>Space</kbd> Play / pause</span><span><kbd>,</kbd> Previous</span>
+        <span><kbd>.</kbd> Next</span><span><kbd>0</kbd> Stop</span>
+        <span><kbd>S</kbd> Shuffle</span><span><kbd>R</kbd> Repeat</span>
+        <span><kbd>V</kbd> Cycle visualizer</span><span><kbd>F</kbd> Fullscreen</span>
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Volume</span><span><kbd>←</kbd> <kbd>→</kbd> Seek</span>
+        <span><kbd>/</kbd> Search</span><span><kbd>Esc</kbd> Close overlay</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Non-blocking scan progress: visible, never interrupts, no alert/modal. -->
+  <div class="scan-progress" id="scan-progress" hidden role="status" aria-live="polite" aria-atomic="true">
+    <div class="scan-progress-head">
+      <span class="scan-progress-label" id="scan-progress-label">Scanning…</span>
+      <span class="scan-progress-count" id="scan-progress-count"></span>
+    </div>
+    <div class="scan-progress-track" id="scan-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="scan-progress-bar" id="scan-progress-bar"></div>
+    </div>
+    <div class="scan-progress-current" id="scan-progress-current"></div>
+  </div>
+
+  <input type="file" id="folder-input" webkitdirectory directory multiple hidden>
+  <input type="file" id="json-input" accept="application/json,.json" hidden>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

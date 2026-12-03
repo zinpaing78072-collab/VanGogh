@@ -4,6 +4,7 @@ import vangogh.book.Book;
 import vangogh.book.BookDetail;
 import vangogh.book.BookResolver;
 import vangogh.book.OpenLibraryBookService;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.LlmClient;
 import vangogh.llm.LlmConfig;
@@ -11,6 +12,7 @@ import vangogh.net.ApiResponse;
 import vangogh.net.OpenLibraryClient;
 import vangogh.recommend.RecommendationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import io.vavr.control.Either;
 import io.vavr.control.Try;
 import static org.junit.jupiter.api.Assertions.*;
@@ -18,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import build.krema.core.event.EventEmitter;
 import build.krema.core.event.KremaEvent;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +39,9 @@ import java.util.concurrent.Executors;
  * drain, which emits {@code "bookCover"} events.
  */
 class BookControllerTest {
+
+    @TempDir
+    Path cacheDir;
 
     private static final Book COVERED_BOOK = new Book(
             "OL27482W", "The Hobbit", "J.R.R. Tolkien", 1937, 4.29,
@@ -220,19 +226,6 @@ class BookControllerTest {
         }
     }
 
-    /** Slow detail fetch, for the non-blocking regression. */
-    static class SlowDetailService extends DetailBooksService {
-        @Override
-        public Either<FetchError, BookDetail> bookDetail(String workKey) {
-            try {
-                Thread.sleep(400);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return super.bookDetail(workKey);
-        }
-    }
-
     /** EventEmitter that captures emitted events instead of talking to a webview. */
     static class TestEventEmitter extends EventEmitter {
         final List<KremaEvent> emitted = new ArrayList<>();
@@ -304,27 +297,34 @@ class BookControllerTest {
     }
 
     @Test
-    void requestBooksDoesNotBlockTheCallingThreadDuringFetch() {
-        BookController controller = new BookController(new SlowService());
+    void requestBooksReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        BookController controller = new BookController(new OpenLibraryBookService() {
+            @Override
+            public Either<FetchError, java.util.List<Book>> fetchTrending() {
+                gate.enter();
+                return Either.right(java.util.List.of(COVERED_BOOK));
+            }
+        });
 
-        long start = System.nanoTime();
-        int gen = controller.requestBooks("trending", "");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        int gen = controller.requestBooks("trending", "", false);
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
-        // and return at once, never block on network I/O (the UI-thread-freeze
-        // regression pinned for movies and games).
-        assertTrue(elapsedMs < 250,
-                "requestBooks blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        // and return at once. A blocking implementation would have parked the
+        // result before this drain ran, so it would answer "done".
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollBookData(gen).status(),
+                "requestBooks returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test
     void fetchedBooksArriveOnTheDataDrain() throws Exception {
         BookController controller = new BookController(new CoveredService());
 
-        int gen = controller.requestBooks("trending", "");
+        int gen = controller.requestBooks("trending", "", false);
         BookController.BookDataReply reply = drainData(controller, gen);
 
         assertEquals("done", reply.status());
@@ -333,10 +333,40 @@ class BookControllerTest {
     }
 
     @Test
+    void aCachedTrendingSnapshotIsServedWithoutFetching() throws Exception {
+        class CountingService extends OpenLibraryBookService {
+            int fetches;
+
+            CountingService() {
+                super();
+            }
+
+            @Override
+            public Either<FetchError, java.util.List<Book>> fetchTrending() {
+                fetches++;
+                return Either.right(java.util.List.of());
+            }
+        }
+        CountingService service = new CountingService();
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        cache.write("book", List.of(COVERED_BOOK),
+                Map.of("OL27482W", "data:image/jpeg;base64,cached"));
+        BookController controller =
+                new BookController(service, Executors.newFixedThreadPool(6), null, cache);
+
+        int gen = controller.requestBooks("trending", "", false);
+        BookController.BookDataReply reply = drainData(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("The Hobbit", reply.items().get(0).title());
+        assertEquals(0, service.fetches, "a cache hit must not reach the network");
+    }
+
+    @Test
     void fetchFailureSurfacesAsAnErrorStatusOnTheDataDrain() throws Exception {
         BookController controller = new BookController(new FailingService());
 
-        int gen = controller.requestBooks("trending", "");
+        int gen = controller.requestBooks("trending", "", false);
         BookController.BookDataReply reply = drainData(controller, gen);
 
         // The fetch failure's own message must surface (it becomes the page's
@@ -349,8 +379,8 @@ class BookControllerTest {
     void pollBookDataOlderGenerationIsSupersededByANewerRequest() throws Exception {
         BookController controller = new BookController(new SlowService());
 
-        int firstGen = controller.requestBooks("trending", "");
-        int secondGen = controller.requestBooks("trending", "");
+        int firstGen = controller.requestBooks("trending", "", false);
+        int secondGen = controller.requestBooks("trending", "", false);
         assertTrue(secondGen > firstGen);
 
         // The first poller must never consume the second request's result: a
@@ -368,7 +398,7 @@ class BookControllerTest {
         TestEventEmitter emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
-        int gen = controller.requestBooks("trending", "");
+        int gen = controller.requestBooks("trending", "", false);
         assertEquals("done", drainData(controller, gen).status()); // bookkeeping in place
 
         assertEquals(-1, drainCovers(controller));
@@ -387,7 +417,7 @@ class BookControllerTest {
         BookController controller = new BookController(new UncoverableService());
         controller.setEventEmitter(new TestEventEmitter());
 
-        int gen = controller.requestBooks("trending", "");
+        int gen = controller.requestBooks("trending", "", false);
         assertEquals("done", drainData(controller, gen).status());
 
         // Skipped covers are counted against the total, so the drain must
@@ -405,7 +435,7 @@ class BookControllerTest {
                     new RecommendingService(new BookResolver(
                             new StubOlClient(docs(HOBBIT_DOC), docs()))), llm, io);
 
-            int gen = controller.requestBooks("recommend", "comforting fantasy");
+            int gen = controller.requestBooks("recommend", "comforting fantasy", false);
             BookController.BookDataReply reply = drainData(controller, gen);
 
             assertEquals("done", reply.status());
@@ -431,7 +461,7 @@ class BookControllerTest {
                     new RecommendingService(new BookResolver(
                             new StubOlClient(docs(HOBBIT_DOC), docs()))), llm, io);
 
-            int gen = controller.requestBooks("recommend", "  ");
+            int gen = controller.requestBooks("recommend", "  ", false);
             BookController.BookDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -452,7 +482,7 @@ class BookControllerTest {
                     new RecommendingService(new BookResolver(
                             new StubOlClient(docs(HOBBIT_DOC), docs()))), llm, io);
 
-            int gen = controller.requestBooks("recommend", "comforting fantasy");
+            int gen = controller.requestBooks("recommend", "comforting fantasy", false);
             BookController.BookDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -472,7 +502,7 @@ class BookControllerTest {
                     new RecommendingService(new BookResolver(
                             new StubOlClient(docs(HOBBIT_DOC), docs()))), llm, io);
 
-            int gen = controller.requestBooks("recommend", "comforting fantasy");
+            int gen = controller.requestBooks("recommend", "comforting fantasy", false);
             BookController.BookDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -496,7 +526,7 @@ class BookControllerTest {
             BookController controller = recommendController(
                     new RecommendingService(new BookResolver(failing)), llm, io);
 
-            int gen = controller.requestBooks("recommend", "comforting fantasy");
+            int gen = controller.requestBooks("recommend", "comforting fantasy", false);
             BookController.BookDataReply reply = drainData(controller, gen);
 
             // "The network ate everything" must not render as "no books".
@@ -511,17 +541,24 @@ class BookControllerTest {
     // ------------------------------------------------------------- detail
 
     @Test
-    void requestBookDetailDoesNotBlockTheCallingThreadDuringFetch() {
-        BookController controller = new BookController(new SlowDetailService());
+    void requestBookDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        BookController controller = new BookController(new DetailBooksService() {
+            @Override
+            public Either<FetchError, BookDetail> bookDetail(String workKey) {
+                gate.enter();
+                return Either.right(DETAIL);
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestBookDetail("OL2172356W");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertTrue(elapsedMs < 250,
-                "requestBookDetail blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollBookDetail(gen).status(),
+                "requestBookDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test
@@ -597,7 +634,7 @@ class BookControllerTest {
 
         // A grid load and a detail load are independent pairs: opening a book
         // while the grid is still fetching must not cancel either stream.
-        int gridGen = controller.requestBooks("trending", "");
+        int gridGen = controller.requestBooks("trending", "", false);
         int detailGen = controller.requestBookDetail("OL2172356W");
 
         assertEquals("done", drainData(controller, gridGen).status());

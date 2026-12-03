@@ -1,5 +1,6 @@
 import type { Song } from "../../bridge/types";
 import { songCardDraft } from "../../lib/library";
+import { cn } from "../../lib/cn";
 import { CardArtwork, CardShell } from "./CardShell";
 import { CardSaveActions } from "./CardSaveActions";
 import { CoverPlaceholder } from "./Placeholder";
@@ -9,6 +10,7 @@ interface MusicCardProps {
   index: number;
   artwork?: string;
   onOpen: () => void;
+  rail?: boolean;
 }
 
 function albumSubtitle(song: Song): string {
@@ -16,7 +18,7 @@ function albumSubtitle(song: Song): string {
 }
 
 /** Square album cover, artist as the subtitle, type · genre as the meta. */
-export function MusicCard({ item, index, artwork, onOpen }: MusicCardProps) {
+export function MusicCard({ item, index, artwork, onOpen, rail }: MusicCardProps) {
   const year = item.year || "–";
   const subtitle = albumSubtitle(item);
 
@@ -26,6 +28,7 @@ export function MusicCard({ item, index, artwork, onOpen }: MusicCardProps) {
       index={index}
       identity={{ "data-music-id": String(item.id) }}
       onOpen={onOpen}
+      rail={rail}
     >
       <CardSaveActions
         form="music"
@@ -34,7 +37,7 @@ export function MusicCard({ item, index, artwork, onOpen }: MusicCardProps) {
         build={() => songCardDraft(item)}
       />
       <CardArtwork
-        className="card-cover"
+        className={cn("card-cover", rail && "rail-card-art")}
         alt={`${item.title || "Untitled"} cover`}
         dataUri={artwork}
         placeholder={<CoverPlaceholder />}

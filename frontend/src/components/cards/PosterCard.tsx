@@ -1,5 +1,6 @@
 import type { Game, Movie } from "../../bridge/types";
 import { gameCardDraft, movieCardDraft } from "../../lib/library";
+import { cn } from "../../lib/cn";
 import { CardArtwork, CardShell } from "./CardShell";
 import { CardSaveActions } from "./CardSaveActions";
 import { PosterPlaceholder } from "./Placeholder";
@@ -10,10 +11,11 @@ interface PosterCardProps {
   index: number;
   artwork?: string;
   onOpen: () => void;
+  rail?: boolean;
 }
 
 /** The portrait-poster shape shared by movies and games. */
-export function PosterCard({ domain, item, index, artwork, onOpen }: PosterCardProps) {
+export function PosterCard({ domain, item, index, artwork, onOpen, rail }: PosterCardProps) {
   const movie = item as Movie;
   const game = item as Game;
   const title = movie.title || game.game_title || "Untitled";
@@ -26,6 +28,7 @@ export function PosterCard({ domain, item, index, artwork, onOpen }: PosterCardP
       index={index}
       identity={{ [`data-${domain}-id`]: String(item.id) }}
       onOpen={onOpen}
+      rail={rail}
     >
       <CardSaveActions
         form={domain}
@@ -34,7 +37,7 @@ export function PosterCard({ domain, item, index, artwork, onOpen }: PosterCardP
         build={() => (domain === "game" ? gameCardDraft(game) : movieCardDraft(movie))}
       />
       <CardArtwork
-        className="card-poster"
+        className={cn("card-poster", rail && "rail-card-art")}
         alt={`${title} poster`}
         dataUri={artwork}
         placeholder={<PosterPlaceholder />}

@@ -12,6 +12,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -36,11 +37,16 @@ import static vangogh.db.Tables.USER;
  * SQLite is transactional, so the schema, the seeded {@code local} user and the
  * version bump commit together: a failure leaves the file untouched and the
  * next open retries.
+ *
+ * <p>There is no migration runner yet: a file written by an older build is
+ * renamed to {@code <file>.v<version>.bak} and replaced by a fresh database.
+ * The backup keeps the old queue recoverable by hand, and the rebuild reseeds
+ * the sample library instead of leaving a demo with an empty screen.
  */
 public final class Database implements AutoCloseable {
 
     static final long LOCAL_USER_ID = 1L;
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
     private static final String SCHEMA_RESOURCE = "/db/schema.sql";
 
     private final Connection connection;
@@ -72,6 +78,16 @@ public final class Database implements AutoCloseable {
             }
             connection = DriverManager.getConnection("jdbc:sqlite:" + target);
             Database database = new Database(connection);
+            int version = database.userVersion();
+            if (version > 0 && version < SCHEMA_VERSION) {
+                // No migration runner: keep the old file as a backup and start
+                // clean. WAL sidecars belong to the old file, so they go too.
+                database.close();
+                connection = null;
+                backupOutdated(target, version);
+                connection = DriverManager.getConnection("jdbc:sqlite:" + target);
+                database = new Database(connection);
+            }
             database.bootstrap();
             return database;
         } catch (Exception error) {
@@ -79,6 +95,13 @@ public final class Database implements AutoCloseable {
             throw new IllegalStateException(
                     "cannot open database " + target + ": " + error.getMessage(), error);
         }
+    }
+
+    private static void backupOutdated(Path target, int version) throws IOException {
+        Path backup = target.resolveSibling(target.getFileName() + ".v" + version + ".bak");
+        Files.move(target, backup, StandardCopyOption.REPLACE_EXISTING);
+        Files.deleteIfExists(Path.of(target + "-wal"));
+        Files.deleteIfExists(Path.of(target + "-shm"));
     }
 
     /** Reads through the shared connection, serialized with writers. */

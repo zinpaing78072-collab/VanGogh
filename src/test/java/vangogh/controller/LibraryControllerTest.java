@@ -6,6 +6,7 @@ import io.vavr.control.Option;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vangogh.library.CollectionDraft;
 import vangogh.library.LibraryArtFetcher;
 import vangogh.library.LibraryItem;
 import vangogh.library.LibraryReply;
@@ -13,10 +14,12 @@ import vangogh.library.LibraryService;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -195,6 +198,43 @@ class LibraryControllerTest {
     }
 
     @Test
+    void aSecondOpenServesTheCachedPosterWithoutFetchingAgain() {
+        LibraryService library = library();
+        byte[] bytes = {1, 2, 3, 4};
+        String uri = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(bytes);
+        AtomicInteger calls = new AtomicInteger();
+        LibraryArtFetcher counting = (form, artUrl) -> {
+            calls.incrementAndGet();
+            return Option.of(uri);
+        };
+
+        var first = new LibraryController(library, counting, pool());
+        var firstEmitter = new TestEventEmitter();
+        first.setEventEmitter(firstEmitter);
+        first.saveLibraryItem(item("1", "Inception"));
+
+        assertEquals(1, first.refreshLibraryArt());
+        drain(first);
+
+        assertEquals(1, calls.get());
+        assertEquals(uri, ((Map<?, ?>) firstEmitter.emitted.get(0).payload()).get("dataUri"));
+
+        // Same database, a fetcher that must never run: the BLOB is the cache.
+        LibraryArtFetcher never = (form, artUrl) -> {
+            fail("a cached poster must not be fetched again");
+            return Option.none();
+        };
+        var second = new LibraryController(library, never, pool());
+        var secondEmitter = new TestEventEmitter();
+        second.setEventEmitter(secondEmitter);
+
+        assertEquals(1, second.refreshLibraryArt());
+        drain(second);
+
+        assertEquals(uri, ((Map<?, ?>) secondEmitter.emitted.get(0).payload()).get("dataUri"));
+    }
+
+    @Test
     void aFailedArtworkFetchCountsAsSkippedAndStillCompletes() {
         var controller = new LibraryController(library(), FLAKY_ART, pool());
         controller.setEventEmitter(new TestEventEmitter());
@@ -268,5 +308,62 @@ class LibraryControllerTest {
                 new build.krema.core.ipc.IpcHandler.IpcRequest("loadLibrary", null));
         assertEquals(1, loaded.items().size());
         assertEquals("movie:27205", loaded.items().get(0).key());
+    }
+
+    // ------------------------------------------------------------ collections
+
+    private static LibraryItem favorite(String id, String title) {
+        return new LibraryItem(id, "movie", title, "Christopher Nolan", 2010,
+                "Science Fiction · 2h 28m", "8.4",
+                "https://image.tmdb.org/t/p/w500/" + id + ".jpg", "A dream heist.",
+                true, true, LibraryItem.WANT, 0, "", "2026-11-22T20:00:00Z");
+    }
+
+    @Test
+    void aCollectionReplyCarriesTheShelfAndItsMembers() {
+        var controller = new LibraryController(library(), STUB_ART, pool());
+        controller.saveLibraryItem(favorite("1", "Inception"));
+
+        LibraryReply created = controller.saveCollection(
+                new CollectionDraft("", "Neon Noir", "pink", "Rain and chrome."));
+
+        assertEquals("ok", created.status());
+        assertEquals(1, created.collections().size());
+        assertEquals("Neon Noir", created.collections().get(0).name());
+        long id = created.collections().get(0).id();
+
+        LibraryReply filed = controller.setCollectionMember(id, "movie:1", true);
+
+        assertEquals("ok", filed.status());
+        assertEquals(List.of(id), filed.items().get(0).collectionIds());
+        assertEquals(List.of(id), filed.collections().get(0).memberIds());
+    }
+
+    @Test
+    void aTakenCollectionNameIsAnErrorReply() {
+        var controller = new LibraryController(library(), STUB_ART, pool());
+        controller.saveCollection(new CollectionDraft("", "Neon Noir", "pink", ""));
+
+        LibraryReply duplicate = controller.saveCollection(
+                new CollectionDraft("", "Neon Noir", "cyan", ""));
+
+        assertEquals("error", duplicate.status());
+        assertTrue(duplicate.error().contains("already taken"), duplicate.error());
+    }
+
+    @Test
+    void deletingACollectionUnfilesItsItemsButKeepsThemSaved() {
+        var controller = new LibraryController(library(), STUB_ART, pool());
+        controller.saveLibraryItem(favorite("1", "Inception"));
+        long id = controller.saveCollection(new CollectionDraft("", "Neon Noir", "pink", ""))
+                .collections().get(0).id();
+        controller.setCollectionMember(id, "movie:1", true);
+
+        LibraryReply deleted = controller.deleteCollection(id);
+
+        assertEquals("ok", deleted.status());
+        assertEquals(1, deleted.items().size());
+        assertEquals(List.of(), deleted.items().get(0).collectionIds());
+        assertTrue(deleted.collections().isEmpty());
     }
 }

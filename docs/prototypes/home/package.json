@@ -1,0 +1,9 @@
+{
+  "name": "vangogh-home-prototypes",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Static Home-screen prototypes for VanGogh. No build step, no dependencies.",
+  "scripts": {
+    "start": "node serve.cjs"
+  }
+}

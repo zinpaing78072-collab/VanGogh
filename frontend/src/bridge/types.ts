@@ -297,23 +297,70 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
+  /** The collections this favorite is filed into; empty means Unfiled. */
+  collectionIds: number[];
 }
 
 /** The page builds one of these when a detail page saves a record. */
-export type LibraryDraft = Omit<LibraryItem, "watchlist" | "favorite" | "status" | "progress" | "note" | "savedAt"> & {
+export type LibraryDraft = Omit<
+  LibraryItem,
+  "watchlist" | "favorite" | "status" | "progress" | "note" | "savedAt" | "collectionIds"
+> & {
   watchlist?: boolean;
   favorite?: boolean;
   status?: LibraryStatus;
   progress?: number;
   note?: string;
   savedAt?: string;
+  collectionIds?: number[];
 };
+
+/** A theme role name, never a colour value: the active skin paints it. */
+export type CollectionAccent = "pink" | "violet" | "cyan" | "lime";
+
+/** vangogh/storage/model/Collection.java */
+export interface Collection {
+  id: number;
+  name: string;
+  accent: CollectionAccent;
+  blurb: string;
+  /** `saved` row ids; the page matches them through `LibraryItem.collectionIds`. */
+  memberIds: number[];
+}
 
 /** vangogh/library/LibraryReply.java */
 export interface LibraryReply {
   status: string;
   error: string | null;
   items: LibraryItem[];
+  collections: Collection[];
+}
+
+// ----------------------------------------------------------------------- home
+
+/** vangogh/home/HomeSet.java Seed — one saved item the set was drawn from. */
+export interface HomeSeed {
+  form: LibraryForm;
+  title: string;
+  sub: string;
+}
+
+/**
+ * vangogh/home/HomeSet.java — the cached launch set. Rows are the page's own
+ * card JSON, one array per form, so the shape is `unknown[]` here and the Home
+ * view narrows it per form.
+ */
+export interface HomeSet {
+  version: number;
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<LibraryForm, unknown[]>;
+}
+
+/** vangogh/controller/HomeController.java SaveReply */
+export interface HomeSaveReply {
+  status: string;
+  error: string | null;
 }
 
 // -------------------------------------------------------------------- replies
@@ -386,7 +433,7 @@ export type QueryKind = "trending" | "search" | "recommend";
 
 export interface CommandMap {
   // movies
-  requestMovies: { args: { kind: QueryKind; query: string }; reply: number };
+  requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
@@ -394,7 +441,7 @@ export interface CommandMap {
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
 
   // games
-  requestGames: { args: { kind: QueryKind; query: string }; reply: number };
+  requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
@@ -402,14 +449,14 @@ export interface CommandMap {
   pollGameDetailArt: { args: Record<string, never>; reply: number };
 
   // music
-  requestGeniusMusic: { args: { kind: QueryKind; query: string }; reply: number };
+  requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
 
   // books
-  requestBooks: { args: { kind: QueryKind; query: string }; reply: number };
+  requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };
@@ -438,6 +485,24 @@ export interface CommandMap {
   pollLibraryArt: { args: Record<string, never>; reply: number };
   saveLibraryItem: { args: LibraryDraft & Partial<LibraryItem>; reply: LibraryReply };
   removeLibraryItem: { args: { key: string }; reply: LibraryReply };
+  saveCollection: {
+    args: { id: string; name: string; accent: CollectionAccent; blurb: string };
+    reply: LibraryReply;
+  };
+  deleteCollection: { args: { id: number }; reply: LibraryReply };
+  setCollectionMember: {
+    args: { collectionId: number; key: string; member: boolean };
+    reply: LibraryReply;
+  };
+
+  // home
+  loadHomeSet: { args: Record<string, never>; reply: HomeSet | null };
+  refreshHomeArt: { args: Record<string, never>; reply: number };
+  pollHomeArt: { args: Record<string, never>; reply: number };
+  saveHomeSet: {
+    args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
+    reply: HomeSaveReply;
+  };
 }
 
 export type CommandName = keyof CommandMap;
@@ -454,6 +519,8 @@ export interface EventMap {
   gameDetailArt: DetailArtPayload;
   /** My Lists artwork; `id` is `form:sourceId`, the store's primary key. */
   libraryArt: ArtworkPayload;
+  /** Home rail artwork; `id` is `form:sourceId`. */
+  homeArt: ArtworkPayload;
 }
 
 export type EventName = keyof EventMap;

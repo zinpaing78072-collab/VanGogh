@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Game, GameDetail, RelatedGame } from "../../../bridge/types";
 import { cn } from "../../../lib/cn";
@@ -581,7 +581,7 @@ function Related({ detail, art }: { detail: GameDetail; art: Record<string, stri
             <button
               key={game.id}
               type="button"
-              className="game-rel-card"
+              className="game-rel-card rail-card"
               data-action="related"
               data-id={String(game.id)}
               data-title={game.title || ""}
@@ -589,7 +589,7 @@ function Related({ detail, art }: { detail: GameDetail; art: Record<string, stri
                 openDetail("game", { id: Number(game.id), title: game.title })
               }
             >
-              <span className="game-rel-poster" data-slot={`related:${String(game.id)}`}>
+              <span className="game-rel-poster rail-card-art" data-slot={`related:${String(game.id)}`}>
                 <SlotArt
                   uri={art[`related:${String(game.id)}`] || ""}
                   alt={`${game.title || ""} boxart`}
@@ -786,7 +786,7 @@ function ErrorMarkup({ game, error }: { game: GameLike; error: string }) {
 }
 
 export function GameDetailView() {
-  const detailState = useStore((state) => state.sessions.game.detail);
+  const detailState = useStore((state) => detailStateFor<GameDetail>(state, "game"));
   if (!detailState) return null;
 
   const game = (detailState.item ?? null) as GameLike | null;

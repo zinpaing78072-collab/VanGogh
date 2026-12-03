@@ -7,6 +7,7 @@ import io.vavr.concurrent.Future;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.game.Game;
 import vangogh.game.GameDetail;
@@ -16,6 +17,7 @@ import vangogh.recommend.PickResolver;
 import vangogh.recommend.RecommendationService;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,6 +44,7 @@ public class GameController {
     private final ExecutorService executor;
     private final PickResolver<Game> resolver;
     private final RecommendationService recommendations;
+    private final TrendingCache cache;
 
     private final AtomicInteger generation = new AtomicInteger();
 
@@ -59,28 +62,40 @@ public class GameController {
     public record GameDataReply(int generation, String status, String error, java.util.List<Game> items) {}
 
     public GameController() {
-        this(new TgdbGameService(resolveApiKey()));
+        this(TrendingCache.disabled());
+    }
+
+    /** The app's controller: trending snapshots persist under {@code ~/.van-gogh/trending}. */
+    public GameController(TrendingCache cache) {
+        this(new TgdbGameService(resolveApiKey()), newIoPool(), null, cache);
     }
 
     /** Package-private constructor used by tests. */
     GameController(TgdbGameService service) {
-        this(service, newIoPool());
+        this(service, newIoPool(), null, TrendingCache.disabled());
     }
 
     /** Package-private seam: lets a test inject the pool it will shut down. */
     GameController(TgdbGameService service, ExecutorService executor) {
-        this(service, executor, null);
+        this(service, executor, null, TrendingCache.disabled());
     }
 
     /** Package-private seam: tests inject the engine and its stubbed model call. */
     GameController(TgdbGameService service, ExecutorService executor,
                    RecommendationService recommendations) {
+        this(service, executor, recommendations, TrendingCache.disabled());
+    }
+
+    /** Package-private seam: tests inject the engine, its model call and the cache. */
+    GameController(TgdbGameService service, ExecutorService executor,
+                   RecommendationService recommendations, TrendingCache cache) {
         this.service = service;
         this.executor = executor;
         this.resolver = service.resolver();
         this.recommendations = recommendations != null
                 ? recommendations
                 : new RecommendationService(executor);
+        this.cache = cache;
     }
 
     private static ExecutorService newIoPool() {
@@ -98,16 +113,43 @@ public class GameController {
     /**
      * Kicks off the TheGamesDB fetch on the IO pool and returns the request's
      * generation immediately — never blocks on network I/O.
+     *
+     * <p>{@code refresh=false} serves the last trending snapshot when there is
+     * one; {@code refresh=true} bypasses it and overwrites it on success. A
+     * search or recommendation never reads or writes the snapshot.
      */
     @KremaCommand
-    public int requestGames(String kind, String query) {
+    public int requestGames(String kind, String query, boolean refresh) {
         int gen = generation.incrementAndGet();
         resetPosterTracking();
         pendingData.clear();
+        boolean trending = isTrending(kind, query);
 
-        Future.of(executor, () -> fetchGames(kind, query))
-                .onComplete(result -> deliverData(gen, result));
+        Future.of(executor, () -> loadGames(kind, query, trending, refresh))
+                .onComplete(result -> deliverData(gen, trending, result));
         return gen;
+    }
+
+    /** The same branch {@link #fetchGames} takes: only that path is cacheable. */
+    private static boolean isTrending(String kind, String query) {
+        if ("recommend".equalsIgnoreCase(kind)) {
+            return false;
+        }
+        return !"search".equalsIgnoreCase(kind) || query == null || query.trim().isEmpty();
+    }
+
+    private record Loaded(Either<FetchError, java.util.List<Game>> data,
+                          Option<java.util.Map<String, String>> artwork) {}
+
+    private Loaded loadGames(String kind, String query, boolean trending, boolean refresh) {
+        if (trending && !refresh) {
+            Option<TrendingCache.Snapshot<Game>> cached = cache.read("game", Game.class);
+            if (cached.isDefined()) {
+                TrendingCache.Snapshot<Game> snapshot = cached.get();
+                return new Loaded(Either.right(snapshot.items()), Option.some(snapshot.artwork()));
+            }
+        }
+        return new Loaded(fetchGames(kind, query), Option.none());
     }
 
     private Either<FetchError, java.util.List<Game>> fetchGames(String kind, String query) {
@@ -126,30 +168,64 @@ public class GameController {
      * Runs on the IO pool: joins the fetch result, fans out poster prefetch,
      * and parks the outcome for the {@code pollGameData} drain. Stale
      * completions (a newer request superseded this one) are dropped.
+     *
+     * <p>A snapshot hit skips the network entirely: its stored artwork is queued
+     * for the same poster drain, so the page sees one delivery path either way.
      */
-    private void deliverData(int gen, Try<Either<FetchError, java.util.List<Game>>> result) {
+    private void deliverData(int gen, boolean trending, Try<Loaded> result) {
         if (generation.get() != gen) {
             return;
         }
-        Either<FetchError, java.util.List<Game>> either = result.isFailure()
-                ? Either.left(new FetchError.Transport("TheGamesDB request", result.getCause()))
+        Loaded loaded = result.isFailure()
+                ? new Loaded(
+                        Either.left(new FetchError.Transport("TheGamesDB request", result.getCause())),
+                        Option.none())
                 : result.get();
+        Either<FetchError, java.util.List<Game>> either = loaded.data();
+
+        if (loaded.artwork().isDefined()) {
+            java.util.Map<String, String> artwork = loaded.artwork().get();
+            java.util.List<PendingPoster> replay = new java.util.ArrayList<>();
+            artwork.forEach((id, dataUri) -> io.vavr.control.Try
+                    .of(() -> Integer.parseInt(id))
+                    .toOption()
+                    .peek(key -> replay.add(new PendingPoster(key, dataUri))));
+            // Count what actually queued, so one unreadable key cannot stall
+            // the drain short of its −1 completion.
+            posterTotal.set(replay.size());
+            replay.forEach(posterQueue::offer);
+            pendingData.park(gen, either);
+            return;
+        }
 
         java.util.List<Game> games = either.isRight() ? either.get() : java.util.List.of();
         List<Game> posterable = List.ofAll(games)
                 .filter(g -> g.posterUrl() != null && !g.posterUrl().isEmpty());
+        java.util.Map<String, String> artwork = new ConcurrentHashMap<>();
 
         // Total is set BEFORE the data drain can hand the page this request's
         // items, so a pollGamePosters issued after render never observes a
         // stale count.
         posterTotal.set(posterable.size());
         Future.traverse(executor, posterable, game ->
-                Future.run(executor, () -> fetchAndOffer(game.id(), game.posterUrl(), gen)));
+                Future.run(executor, () -> fetchAndOffer(game.id(), game.posterUrl(), gen, artwork)))
+                .onComplete(ignore -> writeSnapshot(gen, trending, either, games, artwork));
 
         // Set last: the drain hands the page items only after the poster
         // bookkeeping above is in place. park() drops the result if a newer
         // request took over while this one was computing.
         pendingData.park(gen, either);
+    }
+
+    /** One write, after every poster fetch has settled; only the newest generation writes. */
+    private void writeSnapshot(int gen, boolean trending,
+                               Either<FetchError, java.util.List<Game>> either,
+                               java.util.List<Game> games,
+                               java.util.Map<String, String> artwork) {
+        if (!trending || generation.get() != gen || either.isLeft() || games.isEmpty()) {
+            return;
+        }
+        cache.write("game", games, artwork);
     }
 
     /**
@@ -196,7 +272,8 @@ public class GameController {
         posterSkipped.set(0);
     }
 
-    private void fetchAndOffer(int id, String posterUrl, int gen) {
+    private void fetchAndOffer(int id, String posterUrl, int gen,
+                               java.util.Map<String, String> artwork) {
         Option<String> uri = service.posterDataUri(posterUrl)
                 .filter(ignore -> generation.get() == gen);
         if (uri.isEmpty()) {
@@ -205,6 +282,7 @@ public class GameController {
             }
             return;
         }
+        artwork.put(String.valueOf(id), uri.get());
         posterQueue.offer(new PendingPoster(id, uri.get()));
     }
 

@@ -1,8 +1,10 @@
 package vangogh.app;
 
+import vangogh.cache.TrendingCache;
 import vangogh.controller.BookController;
 import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
+import vangogh.controller.HomeController;
 import vangogh.controller.LibraryController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
@@ -41,14 +43,16 @@ public class VanGoghApp {
         // would never emit. Instead the controller receives the emitter via
         // setEventEmitter, which Krema calls inside run() — before the webview
         // navigates to the page, and therefore before any JS can request movies.
-        MovieController controller = new MovieController();
-        GameController gameController = new GameController();
+        TrendingCache trendingCache = TrendingCache.defaults();
+        MovieController controller = new MovieController(trendingCache);
+        GameController gameController = new GameController(trendingCache);
         MusicController musicController = new MusicController();
-        GeniusController geniusController = new GeniusController();
-        BookController bookController = new BookController();
+        GeniusController geniusController = new GeniusController(trendingCache);
+        BookController bookController = new BookController(trendingCache);
         SettingsController settingsController = new SettingsController();
         ThemeController themeController = new ThemeController();
         LibraryController libraryController = new LibraryController();
+        HomeController homeController = new HomeController();
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -62,9 +66,10 @@ public class VanGoghApp {
                     geniusController.setEventEmitter(events);
                     bookController.setEventEmitter(events);
                     libraryController.setEventEmitter(events);
+                    homeController.setEventEmitter(events);
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
-                        settingsController, themeController, libraryController)
+                        settingsController, themeController, libraryController, homeController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal

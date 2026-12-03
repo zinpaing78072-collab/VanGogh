@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Book, BookAuthor, BookDetail } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
@@ -439,7 +439,7 @@ function SimilarTile({ detail, art }: { detail: BookDetail; art: Record<string, 
             <button
               key={book.workKey}
               type="button"
-              className="book-sim-card"
+              className="book-sim-card rail-card"
               data-action="similar"
               data-work-key={String(book.workKey)}
               data-title={book.title || ""}
@@ -452,7 +452,7 @@ function SimilarTile({ detail, art }: { detail: BookDetail; art: Record<string, 
                 })
               }
             >
-              <span className="book-sim-poster" data-slot={`similar:${String(book.workKey)}`}>
+              <span className="book-sim-poster rail-card-art" data-slot={`similar:${String(book.workKey)}`}>
                 <SlotArt
                   uri={art[`similar:${String(book.workKey)}`] || ""}
                   alt={`${book.title || ""} cover`}
@@ -582,7 +582,7 @@ function ReadyMarkup({ detail, art }: { detail: BookDetail; art: Record<string, 
 }
 
 export function BookDetailView() {
-  const detailState = useStore((state) => state.sessions.book.detail);
+  const detailState = useStore((state) => detailStateFor<BookDetail>(state, "book"));
   if (!detailState) return null;
 
   const book = (detailState.item ?? null) as Book | null;

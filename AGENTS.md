@@ -10,6 +10,7 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
 | Run (macOS) | `JAVA_HOME=/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home mvn compile exec:exec` |
 | Compile / test | `mvn -q clean compile` · `mvn test` |
 | Frontend verify | `cd frontend && npm run verify` |
+| Theme sheet guard | `cd frontend && npm run check:themes` |
 | Rebuild shipped page | `cd frontend && npm run build` |
 | UI in browser | `node preview/serve.js` · `cd frontend && npm run dev` (HMR) |
 | Headless UI check | `node preview/check.js` |
@@ -51,12 +52,16 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
   `src/main/resources/movie-page/` with the source change; the pre-commit hook
   (`npm run check:dist`) rejects a mismatch.
 - CSS is layered: structure and role tokens in `base.css`, the active
-  `theme-<id>.css` last. A theme decorates, never reflows.
+  `theme-<id>.css` last. A theme decorates, never reflows, and eases no
+  `filter`/`box-shadow` on card-sized artwork — `npm run check:themes` fails
+  both before a commit.
 - The grid ladder lives only in `base.css`; its 900px step must match
   `NARROW_WIDTH = 900` in `hooks/useNarrowSidebar.ts`.
-- A flex-column card that is a `<button>` needs `align-items: stretch`, or
-  WebKit collapses `aspect-ratio` posters to 2×3px. `preview/check.js` asserts
-  the 2:3 shape — add the fix to every new detail rail.
+- A rail card is a `<button>` with stacked children: use `.rail-card` (and
+  `.rail-card-art` on the artwork) from `base.css`. WebKit's UA sheet gives
+  buttons `align-items: flex-start`, which collapses an aspect-ratio poster to
+  2×3px. `preview/check.js` scans every aspect-ratio frame in each detail view,
+  so a new rail is covered without a new test entry.
 - Streamed artwork is session state (the `art` map), never DOM surgery; a missing
   image keeps its placeholder. Sessions survive navigation: one per form in
   `app/store.ts`, restoring query, cards, artwork, open detail and scroll.
@@ -71,6 +76,20 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
   (`add theme css file`).
 - Never commit `target/`, `.class`, `.log`, `.DS_Store`.
 
+## Enforcement
+
+Rules below fail without a human. The rest are review calls, but they are still
+rules.
+
+| Rule | Fails when | Guard |
+|---|---|---|
+| The shipped page matches `frontend/` | a build is stale | `check:dist`, pre-commit |
+| A theme never reflows or tweens card artwork | a width media query or a card-sized `filter`/`box-shadow` tween appears | `check:themes`, pre-commit + `verify` |
+| Every skin hovers like Starry Night | a skin animates another property set | `preview/check.js`, one test per `theme-*.css` |
+| Rail artwork keeps its shape | an aspect-ratio frame renders under 24px | `.rail-card`; `preview/check.js` |
+| Controllers use the one drain mechanism | a controller declares `AtomicReference` | `ControllerDrainContractTest` |
+| Frontend compiles, lints, tests and builds | any step fails | `npm run verify` |
+
 ## External references
 
 | Need | File |
@@ -82,6 +101,7 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
 | Themes, role tokens, adding a skin | `docs/themes.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |
 | My Lists queue and storage mapping | `docs/my-lists.md` |
+| Favorites shelves and their storage | `docs/collections.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |
 | Storage schema design | `docs/superpowers/specs/2026-11-26-storage-schema-design.md` |
 | Failure stories | `docs/debug-records/` |

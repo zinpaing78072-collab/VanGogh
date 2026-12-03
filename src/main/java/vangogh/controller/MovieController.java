@@ -6,6 +6,7 @@ import io.vavr.concurrent.Future;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.Form;
 import vangogh.movie.Movie;
@@ -16,6 +17,7 @@ import vangogh.recommend.RecommendationService;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,6 +44,7 @@ public class MovieController {
     private final ExecutorService executor;
     private final PickResolver<Movie> resolver;
     private final RecommendationService recommendations;
+    private final TrendingCache cache;
 
     private final AtomicInteger generation = new AtomicInteger();
     private volatile Future<?> currentFetch;
@@ -77,27 +80,40 @@ public class MovieController {
     public record MovieDetailReply(int generation, String status, String error, MovieDetail detail) {}
 
     public MovieController() {
-        this(new TmdbMovieService(resolveApiKey()));
+        this(TrendingCache.disabled());
+    }
+
+    /** The app's controller: trending snapshots persist under {@code ~/.van-gogh/trending}. */
+    public MovieController(TrendingCache cache) {
+        this(new TmdbMovieService(resolveApiKey()),
+                Executors.newFixedThreadPool(IO_THREADS), null, cache);
     }
 
     public MovieController(TmdbMovieService service) {
-        this(service, Executors.newFixedThreadPool(IO_THREADS), null);
+        this(service, Executors.newFixedThreadPool(IO_THREADS), null, TrendingCache.disabled());
     }
 
     /** Package-private constructor used by tests. */
     MovieController(TmdbMovieService service, ExecutorService executor) {
-        this(service, executor, null);
+        this(service, executor, null, TrendingCache.disabled());
     }
 
     /** Package-private seam: tests inject the engine and its stubbed model call. */
     MovieController(TmdbMovieService service, ExecutorService executor,
                     RecommendationService recommendations) {
+        this(service, executor, recommendations, TrendingCache.disabled());
+    }
+
+    /** Package-private seam: tests inject the engine, its model call and the cache. */
+    MovieController(TmdbMovieService service, ExecutorService executor,
+                    RecommendationService recommendations, TrendingCache cache) {
         this.service = service;
         this.executor = executor;
         this.resolver = service.resolver();
         this.recommendations = recommendations != null
                 ? recommendations
                 : new RecommendationService(executor);
+        this.cache = cache;
     }
 
     public void setEventEmitter(EventEmitter events) {
@@ -112,16 +128,43 @@ public class MovieController {
      * model request, then parallel TMDB resolution); {@code "search"} is the
      * direct catalog lookup; anything else loads trending. AI mode is opt-in
      * from the page's toggle, so the direct paths stay byte-for-byte as before.
+     *
+     * <p>{@code refresh=false} serves the last trending snapshot when there is
+     * one; {@code refresh=true} bypasses it and overwrites it on success. A
+     * search or recommendation never reads or writes the snapshot.
      */
     @KremaCommand
-    public int requestMovies(String kind, String query) {
+    public int requestMovies(String kind, String query, boolean refresh) {
         int gen = generation.incrementAndGet();
         resetPosterTracking();
         pendingData.clear();
+        boolean trending = isTrending(kind, query);
 
-        Future.of(executor, () -> fetchMovies(kind, query))
-                .onComplete(result -> deliverData(gen, result));
+        Future.of(executor, () -> loadMovies(kind, query, trending, refresh))
+                .onComplete(result -> deliverData(gen, trending, result));
         return gen;
+    }
+
+    /** The same branch {@link #fetchMovies} takes: only that path is cacheable. */
+    private static boolean isTrending(String kind, String query) {
+        if ("recommend".equalsIgnoreCase(kind)) {
+            return false;
+        }
+        return !"search".equalsIgnoreCase(kind) || query == null || query.trim().isEmpty();
+    }
+
+    private record Loaded(Either<FetchError, java.util.List<Movie>> data,
+                          Option<java.util.Map<String, String>> artwork) {}
+
+    private Loaded loadMovies(String kind, String query, boolean trending, boolean refresh) {
+        if (trending && !refresh) {
+            Option<TrendingCache.Snapshot<Movie>> cached = cache.read("movie", Movie.class);
+            if (cached.isDefined()) {
+                TrendingCache.Snapshot<Movie> snapshot = cached.get();
+                return new Loaded(Either.right(snapshot.items()), Option.some(snapshot.artwork()));
+            }
+        }
+        return new Loaded(fetchMovies(kind, query), Option.none());
     }
 
     private Either<FetchError, java.util.List<Movie>> fetchMovies(String kind, String query) {
@@ -138,14 +181,35 @@ public class MovieController {
      * Runs on the IO pool: joins the fetch result, fans out poster prefetch,
      * and parks the outcome for the {@code pollMovieData} drain. Stale
      * completions (a newer request superseded this one) are dropped.
+     *
+     * <p>A snapshot hit skips the network entirely: its stored artwork is queued
+     * for the same poster drain, so the page sees one delivery path either way.
      */
-    private void deliverData(int gen, Try<Either<FetchError, List<Movie>>> result) {
+    private void deliverData(int gen, boolean trending, Try<Loaded> result) {
         if (generation.get() != gen) {
             return;
         }
-        Either<FetchError, List<Movie>> either = result.isFailure()
-                ? Either.left(new FetchError.Transport("TMDB request", result.getCause()))
+        Loaded loaded = result.isFailure()
+                ? new Loaded(
+                        Either.left(new FetchError.Transport("TMDB request", result.getCause())),
+                        Option.none())
                 : result.get();
+        Either<FetchError, List<Movie>> either = loaded.data();
+
+        if (loaded.artwork().isDefined()) {
+            java.util.Map<String, String> artwork = loaded.artwork().get();
+            java.util.List<PendingPoster> replay = new java.util.ArrayList<>();
+            artwork.forEach((id, dataUri) -> io.vavr.control.Try
+                    .of(() -> Integer.parseInt(id))
+                    .toOption()
+                    .peek(key -> replay.add(new PendingPoster(key, dataUri))));
+            // Count what actually queued, so one unreadable key cannot stall
+            // the drain short of its −1 completion.
+            posterTotal.set(replay.size());
+            replay.forEach(posterQueue::offer);
+            pendingData.park(gen, either);
+            return;
+        }
 
         // Cancel any in-flight prefetch from a previous request.
         if (currentFetch != null) {
@@ -157,18 +221,31 @@ public class MovieController {
         java.util.List<Movie> movies = either.isRight() ? either.get() : java.util.List.of();
         io.vavr.collection.List<Movie> posterable = io.vavr.collection.List.ofAll(movies)
                 .filter(m -> m.posterUrl() != null && !m.posterUrl().isEmpty());
+        java.util.Map<String, String> artwork = new ConcurrentHashMap<>();
 
         // Total is set BEFORE the data drain can hand the page this request's
         // items, so a pollMoviePosters issued after render never observes a
         // stale count.
         posterTotal.set(posterable.size());
         currentFetch = Future.traverse(executor, posterable, movie ->
-                Future.run(executor, () -> fetchAndOffer(movie.id(), movie.posterUrl(), gen)));
+                Future.run(executor, () -> fetchAndOffer(movie.id(), movie.posterUrl(), gen, artwork)))
+                .onComplete(ignore -> writeSnapshot(gen, trending, either, movies, artwork));
 
         // Set last: the drain hands the page items only after the poster
         // bookkeeping above is in place. park() drops the result if a newer
         // request took over while this one was computing.
         pendingData.park(gen, either);
+    }
+
+    /** One write, after every poster fetch has settled; only the newest generation writes. */
+    private void writeSnapshot(int gen, boolean trending,
+                               Either<FetchError, List<Movie>> either,
+                               java.util.List<Movie> movies,
+                               java.util.Map<String, String> artwork) {
+        if (!trending || generation.get() != gen || either.isLeft() || movies.isEmpty()) {
+            return;
+        }
+        cache.write("movie", movies, artwork);
     }
 
     /**
@@ -341,7 +418,8 @@ public class MovieController {
         detailArtQueue.offer(new PendingArt(ref.slot(), uri.get()));
     }
 
-    private void fetchAndOffer(int id, String posterUrl, int gen) {
+    private void fetchAndOffer(int id, String posterUrl, int gen,
+                               java.util.Map<String, String> artwork) {
         Option<String> uri = service.posterDataUri(posterUrl)
                 .filter(ignore -> generation.get() == gen);
         if (uri.isEmpty()) {
@@ -350,6 +428,7 @@ public class MovieController {
             }
             return;
         }
+        artwork.put(String.valueOf(id), uri.get());
         posterQueue.offer(new PendingPoster(id, uri.get()));
     }
 

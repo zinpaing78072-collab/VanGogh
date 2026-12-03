@@ -10,12 +10,14 @@ import io.vavr.control.Try;
 import vangogh.book.Book;
 import vangogh.book.BookDetail;
 import vangogh.book.OpenLibraryBookService;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.Form;
 import vangogh.recommend.PickResolver;
 import vangogh.recommend.RecommendationService;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,6 +41,7 @@ public class BookController {
     private final ExecutorService executor;
     private final PickResolver<Book> resolver;
     private final RecommendationService recommendations;
+    private final TrendingCache cache;
 
     private final AtomicInteger generation = new AtomicInteger();
 
@@ -75,28 +78,40 @@ public class BookController {
     public record BookDetailReply(int generation, String status, String error, BookDetail detail) {}
 
     public BookController() {
-        this(new OpenLibraryBookService());
+        this(TrendingCache.disabled());
+    }
+
+    /** The app's controller: trending snapshots persist under {@code ~/.van-gogh/trending}. */
+    public BookController(TrendingCache cache) {
+        this(new OpenLibraryBookService(), newIoPool(), null, cache);
     }
 
     /** Package-private constructor used by tests. */
     BookController(OpenLibraryBookService service) {
-        this(service, newIoPool());
+        this(service, newIoPool(), null, TrendingCache.disabled());
     }
 
     /** Package-private seam: lets a test inject the pool it will shut down. */
     BookController(OpenLibraryBookService service, ExecutorService executor) {
-        this(service, executor, null);
+        this(service, executor, null, TrendingCache.disabled());
     }
 
     /** Package-private seam: tests inject the engine and its stubbed model call. */
     BookController(OpenLibraryBookService service, ExecutorService executor,
                    RecommendationService recommendations) {
+        this(service, executor, recommendations, TrendingCache.disabled());
+    }
+
+    /** Package-private seam: tests inject the engine, its model call and the cache. */
+    BookController(OpenLibraryBookService service, ExecutorService executor,
+                   RecommendationService recommendations, TrendingCache cache) {
         this.service = service;
         this.executor = executor;
         this.resolver = service.resolver();
         this.recommendations = recommendations != null
                 ? recommendations
                 : new RecommendationService(executor);
+        this.cache = cache;
     }
 
     private static ExecutorService newIoPool() {
@@ -114,16 +129,43 @@ public class BookController {
     /**
      * Kicks off the Open Library fetch on the IO pool and returns the
      * request's generation immediately — never blocks on network I/O.
+     *
+     * <p>{@code refresh=false} serves the last trending snapshot when there is
+     * one; {@code refresh=true} bypasses it and overwrites it on success. A
+     * search or recommendation never reads or writes the snapshot.
      */
     @KremaCommand
-    public int requestBooks(String kind, String query) {
+    public int requestBooks(String kind, String query, boolean refresh) {
         int gen = generation.incrementAndGet();
         resetCoverTracking();
         pendingData.clear();
+        boolean trending = isTrending(kind, query);
 
-        Future.of(executor, () -> fetchBooks(kind, query))
-                .onComplete(result -> deliverData(gen, result));
+        Future.of(executor, () -> loadBooks(kind, query, trending, refresh))
+                .onComplete(result -> deliverData(gen, trending, result));
         return gen;
+    }
+
+    /** The same branch {@link #fetchBooks} takes: only that path is cacheable. */
+    private static boolean isTrending(String kind, String query) {
+        if ("recommend".equalsIgnoreCase(kind)) {
+            return false;
+        }
+        return !"search".equalsIgnoreCase(kind) || query == null || query.trim().isEmpty();
+    }
+
+    private record Loaded(Either<FetchError, java.util.List<Book>> data,
+                          Option<java.util.Map<String, String>> artwork) {}
+
+    private Loaded loadBooks(String kind, String query, boolean trending, boolean refresh) {
+        if (trending && !refresh) {
+            Option<TrendingCache.Snapshot<Book>> cached = cache.read("book", Book.class);
+            if (cached.isDefined()) {
+                TrendingCache.Snapshot<Book> snapshot = cached.get();
+                return new Loaded(Either.right(snapshot.items()), Option.some(snapshot.artwork()));
+            }
+        }
+        return new Loaded(fetchBooks(kind, query), Option.none());
     }
 
     private Either<FetchError, java.util.List<Book>> fetchBooks(String kind, String query) {
@@ -142,30 +184,58 @@ public class BookController {
      * Runs on the IO pool: joins the fetch result, fans out cover prefetch,
      * and parks the outcome for the {@code pollBookData} drain. Stale
      * completions (a newer request superseded this one) are dropped.
+     *
+     * <p>A snapshot hit skips the network entirely: its stored artwork is queued
+     * for the same cover drain, so the page sees one delivery path either way.
      */
-    private void deliverData(int gen, Try<Either<FetchError, java.util.List<Book>>> result) {
+    private void deliverData(int gen, boolean trending, Try<Loaded> result) {
         if (generation.get() != gen) {
             return;
         }
-        Either<FetchError, java.util.List<Book>> either = result.isFailure()
-                ? Either.left(new FetchError.Transport("OpenLibrary request", result.getCause()))
+        Loaded loaded = result.isFailure()
+                ? new Loaded(
+                        Either.left(new FetchError.Transport("OpenLibrary request", result.getCause())),
+                        Option.none())
                 : result.get();
+        Either<FetchError, java.util.List<Book>> either = loaded.data();
+
+        if (loaded.artwork().isDefined()) {
+            java.util.Map<String, String> artwork = loaded.artwork().get();
+            coverTotal.set(artwork.size());
+            artwork.forEach((id, dataUri) ->
+                    coverQueue.offer(new PendingCover(id, dataUri)));
+            pendingData.park(gen, either);
+            return;
+        }
 
         java.util.List<Book> books = either.isRight() ? either.get() : java.util.List.of();
         List<Book> coverable = List.ofAll(books)
                 .filter(b -> b.coverUrl() != null && !b.coverUrl().isEmpty());
+        java.util.Map<String, String> artwork = new ConcurrentHashMap<>();
 
         // Total is set BEFORE the data drain can hand the page this request's
         // items, so a pollBookCovers issued after render never observes a
         // stale count.
         coverTotal.set(coverable.size());
         Future.traverse(executor, coverable, book ->
-                Future.run(executor, () -> fetchAndOffer(book.workKey(), book.coverUrl(), gen)));
+                Future.run(executor, () -> fetchAndOffer(book.workKey(), book.coverUrl(), gen, artwork)))
+                .onComplete(ignore -> writeSnapshot(gen, trending, either, books, artwork));
 
         // Set last: the drain hands the page items only after the cover
         // bookkeeping above is in place. park() drops the result if a newer
         // request took over while this one was computing.
         pendingData.park(gen, either);
+    }
+
+    /** One write, after every cover fetch has settled; only the newest generation writes. */
+    private void writeSnapshot(int gen, boolean trending,
+                               Either<FetchError, java.util.List<Book>> either,
+                               java.util.List<Book> books,
+                               java.util.Map<String, String> artwork) {
+        if (!trending || generation.get() != gen || either.isLeft() || books.isEmpty()) {
+            return;
+        }
+        cache.write("book", books, artwork);
     }
 
     /**
@@ -332,7 +402,8 @@ public class BookController {
         detailArtQueue.offer(new PendingArt(ref.slot(), uri.get()));
     }
 
-    private void fetchAndOffer(String workKey, String coverUrl, int gen) {
+    private void fetchAndOffer(String workKey, String coverUrl, int gen,
+                               java.util.Map<String, String> artwork) {
         Option<String> uri = service.coverDataUri(coverUrl)
                 .filter(ignore -> generation.get() == gen);
         if (uri.isEmpty()) {
@@ -341,6 +412,7 @@ public class BookController {
             }
             return;
         }
+        artwork.put(workKey, uri.get());
         coverQueue.offer(new PendingCover(workKey, uri.get()));
     }
 }

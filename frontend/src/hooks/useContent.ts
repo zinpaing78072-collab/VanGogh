@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { bridgeReady } from "../bridge/bridge";
 import { pollArt, pollBrowse, requestBrowse } from "../bridge/commands";
-import { failBrowse, finishBrowse, startBrowse } from "../app/actions";
+import { failBrowse, failRefresh, finishBrowse, startBrowse } from "../app/actions";
 import { getState } from "../app/store";
 import type { DomainKey, QueryKind } from "../app/types";
 import { messageOf } from "../lib/format";
@@ -37,22 +37,27 @@ export function cancelRequests(): void {
 export async function loadContent(
   domain: DomainKey,
   kind: QueryKind,
-  query: string
+  query: string,
+  refresh = false
 ): Promise<void> {
   const seq = ++requestSeq;
   posterSeq += 1;
   const current = () => seq === requestSeq;
+  const fail = (message: string) => {
+    if (refresh) failRefresh(domain, message);
+    else failBrowse(domain, message);
+  };
 
   window.scrollTo(0, 0);
-  startBrowse(domain, kind, query);
+  startBrowse(domain, kind, query, refresh);
 
   if (!bridgeReady()) {
-    failBrowse(domain, "API bridge not ready yet. Please wait a moment and try again.");
+    fail("API bridge not ready yet. Please wait a moment and try again.");
     return;
   }
 
   try {
-    const generation = await requestBrowse(domain, kind, query);
+    const generation = await requestBrowse(domain, kind, query, refresh);
     if (!current()) return;
 
     let reply;
@@ -60,12 +65,12 @@ export async function loadContent(
       try {
         reply = await pollBrowse(domain, generation);
       } catch (error) {
-        if (current()) failBrowse(domain, "Failed to load content: " + messageOf(error));
+        if (current()) fail("Failed to load content: " + messageOf(error));
         return;
       }
       if (!reply || reply.status === "done") break;
       if (reply.status === "error") {
-        if (current()) failBrowse(domain, reply.error || "Failed to load content.");
+        if (current()) fail(reply.error || "Failed to load content.");
         return;
       }
       if (reply.status === "superseded") return;
@@ -73,11 +78,19 @@ export async function loadContent(
     }
     if (!current() || !reply) return;
 
-    finishBrowse(domain, reply.items ?? []);
+    const items = reply.items ?? [];
+    // A refresh that comes back empty is a miss, not a new grid: the user's
+    // snapshot stays painted and the miss reports above it.
+    if (refresh && items.length === 0) {
+      failRefresh(domain, "Trending came back empty — showing the last saved list.");
+      return;
+    }
+
+    finishBrowse(domain, items);
     void drainPosters(domain);
   } catch (error) {
     if (!current()) return;
-    failBrowse(domain, "Failed to load content: " + messageOf(error));
+    fail("Failed to load content: " + messageOf(error));
   }
 }
 
@@ -108,7 +121,12 @@ export function resumePosters(domain: DomainKey): void {
  */
 export function useContent(domain: DomainKey): void {
   useEffect(() => {
-    const session = getState().sessions[domain];
+    const state = getState();
+    // Home is the launch view: no form bootstraps on launch, or the default
+    // trending request would collide with the print's first form. The first
+    // form load happens when a tab is opened (switchDomain fires it).
+    if (state.view !== "browse") return;
+    const session = state.sessions[domain];
     if (session.view !== "detail" && session.browse.status === "idle") {
       void loadContent(domain, "trending", "");
     }

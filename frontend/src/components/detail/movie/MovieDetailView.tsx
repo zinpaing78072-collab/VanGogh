@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
 import type { Movie, MovieDetail, SimilarMovie } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
@@ -488,7 +488,7 @@ function SimilarCard({
   return (
     <button
       type="button"
-      className="movie-sim-card"
+      className="movie-sim-card rail-card"
       data-action="similar"
       data-id={String(movie.id)}
       data-title={movie.title || ""}
@@ -501,7 +501,7 @@ function SimilarCard({
         })
       }
     >
-      <span className="movie-sim-poster" data-slot={`similar:${String(movie.id)}`}>
+      <span className="movie-sim-poster rail-card-art" data-slot={`similar:${String(movie.id)}`}>
         <SlotArt
           uri={uri}
           alt={`${movie.title || ""} poster`}
@@ -576,7 +576,7 @@ function ReadyMarkup({
 }
 
 export function MovieDetailView() {
-  const detailState = useStore((state) => state.sessions.movie.detail);
+  const detailState = useStore((state) => detailStateFor<MovieDetail>(state, "movie"));
   if (!detailState) return null;
 
   const movie = (detailState.item ?? null) as Movie | null;

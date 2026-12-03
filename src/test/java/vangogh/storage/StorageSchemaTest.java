@@ -29,12 +29,14 @@ class StorageSchemaTest {
     }
 
     @Test
-    void theFiveTablesExistWithTheirColumns() {
+    void theSevenTablesExistWithTheirColumns() {
         List<String> tables = database.read(context -> context
                 .fetch("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'")
                 .getValues("name", String.class));
 
-        assertTrue(tables.containsAll(List.of("user", "item", "saved", "search", "search_item")),
+        assertTrue(tables.containsAll(List.of(
+                        "user", "item", "saved", "search", "search_item",
+                        "collection", "collection_item")),
                 tables.toString());
 
         List<String> itemColumns = database.read(context -> context

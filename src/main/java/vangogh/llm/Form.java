@@ -2,31 +2,41 @@ package vangogh.llm;
 
 /**
  * The four content forms the recommendation prompt knows about. One row per
- * form: the noun the model is asked for and what the pipe-separated
- * disambiguator means to that form's resolver.
+ * form: the noun the model is asked for, the verb the suggestion takes, and
+ * what the pipe-separated disambiguator means to that form's resolver.
  *
- * <p>Music asks for {@code song}, not album: the music form resolves against
- * Genius, which searches songs. Changing a noun invalidates the probe's
- * measured gates (see docs/llm-engine.md).
+ * <p>Music asks for {@code songs}, not albums: the music form resolves against
+ * Genius, which searches songs. Changing a noun or a verb invalidates the
+ * probe's measured gates (see docs/llm-engine.md).
  */
 public enum Form {
 
-    MOVIE("movie", "release year"),
-    MUSIC("song", "artist"),
-    BOOK("book", "author"),
-    GAME("video game", "release year");
+    MOVIE("movies", "watch", "release year"),
+    MUSIC("songs", "listen to", "artist"),
+    BOOK("books", "read", "author"),
+    GAME("video games", "play", "release year");
 
-    private final String promptNoun;
+    private final String pluralNoun;
+    private final String verb;
     private final String disambiguatorLabel;
 
-    Form(String promptNoun, String disambiguatorLabel) {
-        this.promptNoun = promptNoun;
+    Form(String pluralNoun, String verb, String disambiguatorLabel) {
+        this.pluralNoun = pluralNoun;
+        this.verb = verb;
         this.disambiguatorLabel = disambiguatorLabel;
     }
 
-    /** Noun inserted into the per-form prompt, e.g. "List 10 song titles related to: …". */
-    public String promptNoun() {
-        return promptNoun;
+    /**
+     * Plural noun inserted into the per-form prompt, e.g. "List 10 songs someone
+     * who likes … should listen to: …".
+     */
+    public String pluralNoun() {
+        return pluralNoun;
+    }
+
+    /** What someone does with the answer: watch, listen to, read, play. */
+    public String verb() {
+        return verb;
     }
 
     /** What the second pipe-separated field means for this form. */

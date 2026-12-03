@@ -37,7 +37,10 @@ public record ThemeConfig(String id) {
     public static final List<Choice> KNOWN = List.of(
             new Choice("starry", "Starry Night"),
             new Choice("liquidneon", "Liquid Neon"),
-            new Choice("darkplatinum", "Dark Platinum"));
+            new Choice("darkplatinum", "Dark Platinum"),
+            new Choice("starryalt", "Starry Night Alt"),
+            new Choice("liquidneonalt", "Liquid Neon Alt"),
+            new Choice("darkplatinumalt", "Dark Platinum Alt"));
 
     public static final Path CONFIG_PATH =
             Path.of(System.getProperty("user.home"), ".van-gogh", "theme.conf");

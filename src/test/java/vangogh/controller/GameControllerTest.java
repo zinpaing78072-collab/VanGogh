@@ -2,6 +2,7 @@ package vangogh.controller;
 
 import build.krema.core.event.EventEmitter;
 import build.krema.core.event.KremaEvent;
+import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.game.Game;
 import vangogh.game.GameDetail;
@@ -13,13 +14,16 @@ import vangogh.net.ApiResponse;
 import vangogh.net.TgdbClient;
 import vangogh.recommend.RecommendationService;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -37,6 +41,9 @@ import java.util.concurrent.Executors;
  * drain.
  */
 class GameControllerTest {
+
+    @TempDir
+    Path cacheDir;
 
     /** Stub service whose fetch sleeps, simulating a slow TheGamesDB round-trip. */
     static class SlowService extends TgdbGameService {
@@ -282,27 +289,34 @@ class GameControllerTest {
     }
 
     @Test
-    void requestGamesDoesNotBlockTheCallingThreadDuringFetch() {
-        GameController controller = new GameController(new SlowService());
+    void requestGamesReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        GameController controller = new GameController(new TgdbGameService("test-key") {
+            @Override
+            public Either<FetchError, java.util.List<Game>> fetchTrending() {
+                gate.enter();
+                return Either.right(java.util.List.of());
+            }
+        });
 
-        long start = System.nanoTime();
-        int gen = controller.requestGames("trending", "");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+        int gen = controller.requestGames("trending", "", false);
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
-        // and return at once, never block on network I/O (that froze the
-        // window for the whole round-trip — the 1-5s movie→game toggle freeze).
-        assertTrue(elapsedMs < 250,
-                "requestGames blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        // and return at once (waiting froze the window for the whole
+        // round-trip — the 1-5s movie→game toggle freeze).
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollGameData(gen).status(),
+                "requestGames returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test
     void fetchedGamesArriveOnTheDataDrain() throws Exception {
         GameController controller = new GameController(new SlowService());
 
-        int gen = controller.requestGames("trending", "");
+        int gen = controller.requestGames("trending", "", false);
         GameController.GameDataReply reply = drainData(controller, gen);
 
         assertEquals("done", reply.status());
@@ -311,10 +325,40 @@ class GameControllerTest {
     }
 
     @Test
+    void aCachedTrendingSnapshotIsServedWithoutFetching() throws Exception {
+        class CountingService extends TgdbGameService {
+            int fetches;
+
+            CountingService() {
+                super("test-key");
+            }
+
+            @Override
+            public Either<FetchError, java.util.List<Game>> fetchTrending() {
+                fetches++;
+                return Either.right(java.util.List.of());
+            }
+        }
+        CountingService service = new CountingService();
+        TrendingCache cache = TrendingCache.open(cacheDir);
+        Game cached = new Game(42, "Cached", "2024-06-15", "", "", "", "");
+        cache.write("game", List.of(cached), Map.of("42", "data:image/jpeg;base64,cached"));
+        GameController controller =
+                new GameController(service, Executors.newFixedThreadPool(6), null, cache);
+
+        int gen = controller.requestGames("trending", "", false);
+        GameController.GameDataReply reply = drainData(controller, gen);
+
+        assertEquals("done", reply.status());
+        assertEquals("Cached", reply.items().get(0).game_title());
+        assertEquals(0, service.fetches, "a cache hit must not reach the network");
+    }
+
+    @Test
     void fetchFailureSurfacesAsAnErrorStatusOnTheDataDrain() throws Exception {
         GameController controller = new GameController(new FailingService());
 
-        int gen = controller.requestGames("trending", "");
+        int gen = controller.requestGames("trending", "", false);
         GameController.GameDataReply reply = drainData(controller, gen);
 
         // The fetch failure's own message must surface (it becomes the page's
@@ -333,7 +377,7 @@ class GameControllerTest {
                     new RecommendingService(new GameResolver(
                             new StubTgdbClient(payload(SAMPLE_GAME)))), llm, io);
 
-            int gen = controller.requestGames("recommend", "cozy adventures");
+            int gen = controller.requestGames("recommend", "cozy adventures", false);
             GameController.GameDataReply reply = drainData(controller, gen);
 
             assertEquals("done", reply.status());
@@ -358,7 +402,7 @@ class GameControllerTest {
                     new RecommendingService(new GameResolver(
                             new StubTgdbClient(payload(SAMPLE_GAME)))), llm, io);
 
-            int gen = controller.requestGames("recommend", "  ");
+            int gen = controller.requestGames("recommend", "  ", false);
             GameController.GameDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -379,7 +423,7 @@ class GameControllerTest {
                     new RecommendingService(new GameResolver(
                             new StubTgdbClient(payload(SAMPLE_GAME)))), llm, io);
 
-            int gen = controller.requestGames("recommend", "cozy adventures");
+            int gen = controller.requestGames("recommend", "cozy adventures", false);
             GameController.GameDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -399,7 +443,7 @@ class GameControllerTest {
                     new RecommendingService(new GameResolver(
                             new StubTgdbClient(payload(SAMPLE_GAME)))), llm, io);
 
-            int gen = controller.requestGames("recommend", "cozy adventures");
+            int gen = controller.requestGames("recommend", "cozy adventures", false);
             GameController.GameDataReply reply = drainData(controller, gen);
 
             assertEquals("error", reply.status());
@@ -423,7 +467,7 @@ class GameControllerTest {
             GameController controller = recommendController(
                     new RecommendingService(new GameResolver(failing)), llm, io);
 
-            int gen = controller.requestGames("recommend", "cozy adventures");
+            int gen = controller.requestGames("recommend", "cozy adventures", false);
             GameController.GameDataReply reply = drainData(controller, gen);
 
             // "The network ate everything" must not render as "no games".
@@ -439,8 +483,8 @@ class GameControllerTest {
     void pollGameDataOlderGenerationIsSupersededByANewerRequest() throws Exception {
         GameController controller = new GameController(new SlowService());
 
-        int firstGen = controller.requestGames("trending", "");
-        int secondGen = controller.requestGames("trending", "");
+        int firstGen = controller.requestGames("trending", "", false);
+        int secondGen = controller.requestGames("trending", "", false);
         assertTrue(secondGen > firstGen);
 
         // The first poller must never consume the second request's result: a
@@ -453,17 +497,24 @@ class GameControllerTest {
     }
 
     @Test
-    void requestGameDetailDoesNotBlockTheCallingThreadDuringFetch() {
-        GameController controller = new GameController(new SlowDetailService());
+    void requestGameDetailReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        GameController controller = new GameController(new DetailService() {
+            @Override
+            public Either<FetchError, GameDetail> gameDetail(int id) {
+                gate.enter();
+                return Either.right(DETAIL);
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestGameDetail(42);
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
-        assertTrue(elapsedMs < 250,
-                "requestGameDetail blocked the calling thread for " + elapsedMs
-                        + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollGameDetail(gen).status(),
+                "requestGameDetail returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainDetail(controller, gen).status());
     }
 
     @Test
@@ -549,7 +600,7 @@ class GameControllerTest {
         GameController controller = new GameController(new DetailService());
 
         int detailGen = controller.requestGameDetail(42);
-        int gridGen = controller.requestGames("trending", "");
+        int gridGen = controller.requestGames("trending", "", false);
 
         assertEquals("done", drainDetail(controller, detailGen).status());
         assertEquals("done", drainData(controller, gridGen).status());

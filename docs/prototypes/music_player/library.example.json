@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "savedAt": "2026-12-01T00:00:00.000Z",
+  "settings": {
+    "visualizer": "spectrum",
+    "sortBy": "date-added",
+    "sortDir": "desc"
+  },
+  "eq": null,
+  "tracks": [
+    {
+      "id": "demo-1",
+      "name": "Neon Rain",
+      "artist": "Kairo Signal",
+      "album": "Afterimage",
+      "genre": "Synthwave",
+      "year": "2024",
+      "path": "",
+      "source": "demo",
+      "demo": true,
+      "demoSeed": 3,
+      "demoDuration": 214,
+      "addedAt": 1796083200000
+    },
+    {
+      "id": "demo-2",
+      "name": "Slow Orbit",
+      "artist": "Paper Meridian",
+      "album": "Low Tide Theory",
+      "genre": "Ambient",
+      "year": "2023",
+      "path": "",
+      "source": "demo",
+      "demo": true,
+      "demoSeed": 7,
+      "demoDuration": 186,
+      "addedAt": 1795996800000
+    }
+  ]
+}

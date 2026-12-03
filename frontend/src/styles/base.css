@@ -36,7 +36,16 @@
     --border-strong: rgba(127, 166, 201, 0.4);
     --focus: #7FA6C9;
     --danger: #ef8f8f;
+    --success: #7FD6A4;
     --placeholder-from: #1E3F73;
+
+    /* Dialogs: a firmer glass than the page cards, plus the two scrims. The
+     * profile sheet is the only consumer today; a theme overrides these to keep
+     * its own tint. */
+    --modal-surface: rgba(16, 27, 45, 0.88);
+    --modal-surface-strong: rgba(12, 21, 36, 0.95);
+    --scrim: rgba(6, 11, 20, 0.55);
+    --scrim-stacked: rgba(6, 11, 20, 0.66);
 
     /* Firm glass: the song-detail tiles and the Settings card sit denser than
      * the grid cards so text over the backdrop stays readable. */
@@ -76,6 +85,13 @@
     --muted-a10: rgba(127, 166, 201, 0.10);
     --muted-a12: rgba(127, 166, 201, 0.12);
     --muted-a70: rgba(127, 166, 201, 0.70);
+
+    /* Four collection accents. The database stores a role name, never a hex
+     * value, so a theme may repaint these four without touching a row. */
+    --collection-pink: #ff6ea9;
+    --collection-violet: #a78bfa;
+    --collection-cyan: #5ad1e6;
+    --collection-lime: #b6e05a;
 
     --blur-glass: blur(16px) saturate(1.35) brightness(1.10);
     --radius: 8px;
@@ -339,6 +355,27 @@ body {
     margin: 0;
 }
 
+/* Profile mode swaps the search bar for the page's own actions, exactly like
+   the prototype: Back on the left, Edit Profile on the right of the freed
+   space, icons untouched. The search input stays mounted (display: none keeps
+   a typed query and its focus history), it is simply out of the way. */
+.profile-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.app-header.profile-mode .search-bar {
+    display: none;
+}
+
+.app-header.profile-mode .profile-bar {
+    display: flex;
+}
+
 .search-input {
     flex: 1;
     min-width: 200px;
@@ -439,6 +476,31 @@ body {
     color: var(--text);
     letter-spacing: -0.3px;
     text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+/* A rail card is a <button> whose children stack. WebKit's UA sheet gives
+   <button> `align-items: flex-start`, which shrinks every child to its
+   intrinsic width; a poster that holds only absolutely positioned art then
+   collapses to 2×3px and the rail renders posterless. Keep the whole layout
+   contract here and let `.rail-card-art` own its width, so a rail added later
+   cannot re-derive the trap from a copied block. */
+.rail-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.rail-card > .rail-card-art {
+    width: 100%;
 }
 
 /* Card grid */
@@ -686,6 +748,11 @@ body {
     margin-bottom: 8px;
 }
 
+/* A failed refresh reports above the cards it kept: same voice, less space. */
+.empty-state.error-banner {
+    padding: 12px 20px 24px;
+}
+
 /* Scrollbar */
 ::-webkit-scrollbar {
     width: 10px;
@@ -809,3 +876,240 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
         min-width: 0;
     }
 }
+
+@media (max-width: 430px) {
+    /* Profile mode: fold the Edit label to its pencil so Back, Edit, bell and
+       avatar keep their place on one row. */
+    .profile-bar .profile-back,
+    .profile-bar .profile-edit {
+        padding: 7px 11px;
+        font-size: 12.5px;
+    }
+
+    .profile-bar .profile-edit-label {
+        display: none;
+    }
+}
+
+/* ------------------------------------------------------------------- home */
+
+/* The Home page: four horizontal rails, painted from the cached set. Layout
+   only — every colour below is a role token, so a theme decorates the rails
+   without a Home-specific sheet. */
+
+.home-page {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 26px 30px 120px;
+}
+
+.home-wrap { width: 100%; }
+
+.home-head { margin-bottom: 28px; }
+
+.home-title {
+    font-size: 20px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    color: var(--text);
+    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+.home-seeds {
+    margin-top: 5px;
+    font-size: 13px;
+    color: var(--text-soft);
+    text-shadow: 0 1px 12px rgba(4, 8, 18, 0.7);
+}
+
+.home-built { color: var(--text-muted); }
+
+.home-q {
+    color: var(--text-soft);
+    font-weight: 500;
+}
+
+/* The Surprise disclosure lives under the seed line and never on launch. */
+.home-notice {
+    margin-top: 9px;
+    padding-left: 10px;
+    border-left: 2px solid var(--accent);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-soft);
+}
+
+.home-linkish {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-hover);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+
+.home-row { margin-bottom: 30px; }
+
+.home-row-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.home-row-title {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+    color: var(--text);
+    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+.home-rail {
+    display: flex;
+    overflow-x: auto;
+    overflow-y: hidden;
+    /* Room for the hover lift and glow: a scroll container clips at its padding
+     * box, so a shadow with nothing to fade into becomes a flat bar. */
+    padding: 8px 2px 16px;
+    scroll-behavior: auto;
+}
+
+.home-rail-track {
+    display: flex;
+    gap: 14px;
+    flex: 0 0 auto;
+}
+
+/* A looping rail has no end: the right edge fades, so the cards running past
+ * the frame read as continuing rather than as a hard chop. The left edge is a
+ * normal scroller cut — at scrollLeft 0 there is nothing to fade into. */
+.home-rail.is-flowing {
+    --rail-fade: clamp(28px, 3.2vw, 58px);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - var(--rail-fade)), transparent 100%);
+}
+
+.home-rail-set {
+    display: flex;
+    gap: 14px;
+    flex: 0 0 auto;
+}
+
+.home-rail-set > .home-rail-card {
+    flex: 0 0 auto;
+    width: clamp(158px, 16vw, 202px);
+    /* .movie-card's 14px drop shadow is clipped a few pixels below the rail,
+       which reads as a dark bar under every poster. Keep the inset highlight. */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.home-rail-set > .home-rail-card:hover {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 10px 22px -14px rgba(4, 8, 18, 0.9);
+}
+
+/* The theme draws a scrollbar for every element; a flowing rail keeps its
+   drag but loses the bar. */
+.home-rail {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.home-rail::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+}
+
+/* Row states — one line each, Retry on the error, never the whole page. */
+.home-row-state {
+    flex: 0 1 620px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-height: 92px;
+    padding: 18px 20px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+    color: var(--text-soft);
+}
+
+.home-row-state p {
+    font-size: 14px;
+    margin: 0;
+}
+
+.home-row-state.is-empty { border-style: solid; border-color: var(--border); }
+
+.home-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-left: auto;
+    padding: 7px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.home-retry:hover { border-color: var(--accent); color: var(--accent-hover); }
+.home-retry svg { width: 14px; height: 14px; }
+
+/* ---------------------------------------------------- header: Surprise */
+
+/* Three controls in the search bar: AI, Surprise, Search. Laid out in flow,
+   so no theme needs to reserve an absolute offset for a fourth control. */
+.search-bar { gap: 8px; }
+
+.search-bar .search-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 12px 16px;
+}
+
+.search-bar .ai-toggle,
+.search-bar .search-btn,
+.search-bar .surprise-btn {
+    position: static;
+    top: auto;
+    right: auto;
+    transform: none;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 42px;
+    white-space: nowrap;
+}
+
+.search-bar .ai-toggle { padding: 0 12px; }
+
+.surprise-btn {
+    padding: 0 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text-soft);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.surprise-btn:hover {
+    color: var(--accent-hover);
+    border-color: var(--accent);
+    background-color: var(--accent-a10);
+}
+
+.surprise-btn svg { width: 15px; height: 15px; }

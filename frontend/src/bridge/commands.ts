@@ -2,11 +2,17 @@ import { invoke } from "./bridge";
 import { DOMAINS } from "./domains";
 import type {
   Book,
+  CollectionAccent,
   DataReply,
   DetailReply,
   Game,
+  HomeSaveReply,
+  HomeSeed,
+  HomeSet,
   LibraryDraft,
+  LibraryForm,
   LibraryReply,
+  LlmSettingsReply,
   Movie,
   QueryKind,
   Song,
@@ -23,17 +29,18 @@ import type {
 export function requestBrowse(
   domain: keyof typeof DOMAINS,
   kind: QueryKind,
-  query: string
+  query: string,
+  refresh: boolean
 ): Promise<number> {
   switch (domain) {
     case "movie":
-      return invoke("requestMovies", { kind, query });
+      return invoke("requestMovies", { kind, query, refresh });
     case "game":
-      return invoke("requestGames", { kind, query });
+      return invoke("requestGames", { kind, query, refresh });
     case "music":
-      return invoke("requestGeniusMusic", { kind, query });
+      return invoke("requestGeniusMusic", { kind, query, refresh });
     case "book":
-      return invoke("requestBooks", { kind, query });
+      return invoke("requestBooks", { kind, query, refresh });
   }
 }
 
@@ -134,4 +141,58 @@ export function saveLibraryItem(item: LibraryDraft): Promise<LibraryReply> {
 
 export function deleteLibraryItem(key: string): Promise<LibraryReply> {
   return invoke("removeLibraryItem", { key });
+}
+
+// -------------------------------------------------------------- collections/** Create (blank id) or update one collection; the reply is the whole page. */
+export function saveCollection(draft: {
+  id: string;
+  name: string;
+  accent: CollectionAccent;
+  blurb: string;
+}): Promise<LibraryReply> {
+  return invoke("saveCollection", draft);
+}
+
+/** Delete a shelf; its members stay saved and become unfiled. */
+export function deleteCollection(id: number): Promise<LibraryReply> {
+  return invoke("deleteCollection", { id });
+}
+
+/** File one favorite into a collection, or take it out again. */
+export function setCollectionMember(args: {
+  collectionId: number;
+  key: string;
+  member: boolean;
+}): Promise<LibraryReply> {
+  return invoke("setCollectionMember", args);
+}
+
+// ---------------------------------------------------------------------- home
+
+/** The cached launch set: the stored file, the shipped sample, or null. */
+export function loadHomeSet(): Promise<HomeSet | null> {
+  return invoke("loadHomeSet", {});
+}
+
+/** Arm the artwork queue for the loaded set; −1 when there is nothing to fetch. */
+export function refreshHomeArt(): Promise<number> {
+  return invoke("refreshHomeArt", {});
+}
+
+export function pollHomeArt(): Promise<number> {
+  return invoke("pollHomeArt", {});
+}
+
+/** Write a freshly printed set; the reply is `ok` or one error line. */
+export function saveHomeSet(set: {
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<LibraryForm, unknown[]>;
+}): Promise<HomeSaveReply> {
+  return invoke("saveHomeSet", set);
+}
+
+/** The Home print's key check; `hasApiKey` is all it reads. */
+export function loadLlmSettings(): Promise<LlmSettingsReply> {
+  return invoke("loadLlmSettings", {});
 }

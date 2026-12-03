@@ -26,11 +26,21 @@ public record LibraryItem(
         String status,
         int progress,
         String note,
-        String savedAt) {
+        String savedAt,
+        java.util.List<Long> collectionIds) {
 
     public static final String WANT = "want";
     public static final String PROGRESS = "progress";
     public static final String DONE = "done";
+
+    /** The pre-collections shape: nothing filed yet. */
+    public LibraryItem(
+            String id, String form, String title, String creator, int year, String meta,
+            String rating, String artUrl, String overview, boolean watchlist, boolean favorite,
+            String status, int progress, String note, String savedAt) {
+        this(id, form, title, creator, year, meta, rating, artUrl, overview, watchlist, favorite,
+                status, progress, note, savedAt, java.util.List.of());
+    }
 
     public LibraryItem {
         id = id == null ? "" : id.trim();
@@ -45,6 +55,9 @@ public record LibraryItem(
         progress = Math.max(0, Math.min(100, progress));
         note = note == null ? "" : note.trim();
         savedAt = savedAt == null ? "" : savedAt.trim();
+        collectionIds = collectionIds == null
+                ? java.util.List.of()
+                : java.util.List.copyOf(collectionIds);
     }
 
     /** Stable storage key: ids only collide across forms, never within one. */

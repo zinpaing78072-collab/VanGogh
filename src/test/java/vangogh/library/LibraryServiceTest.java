@@ -3,6 +3,7 @@ package vangogh.library;
 import io.vavr.control.Either;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vangogh.storage.model.Poster;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -174,6 +175,51 @@ class LibraryServiceTest {
         assertTrue(library.remove(null).isLeft());
     }
 
+    // ---------------------------------------------------------------- posters
+
+    @Test
+    void aFetchedPosterIsCachedAndServedBack() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+        byte[] bytes = {1, 2, 3, 4};
+
+        assertTrue(ok(library.cachePoster("movie", "27205", bytes, "image/jpeg")));
+
+        Poster poster = ok(library.poster("movie", "27205")).get();
+        assertArrayEquals(bytes, poster.bytes());
+        assertEquals("image/jpeg", poster.mime());
+    }
+
+    @Test
+    void aPosterForAnUnknownItemIsNotCached() {
+        LibraryService library = library();
+
+        assertFalse(ok(library.cachePoster("movie", "nope", new byte[]{1}, "image/jpeg")));
+        assertTrue(ok(library.poster("movie", "nope")).isEmpty());
+    }
+
+    @Test
+    void anEmptyOrOversizePosterIsNotCached() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+
+        assertFalse(ok(library.cachePoster("movie", "27205", new byte[0], "image/jpeg")));
+        assertFalse(ok(library.cachePoster("movie", "27205",
+                new byte[512 * 1024 + 1], "image/jpeg")));
+        assertTrue(ok(library.poster("movie", "27205")).isEmpty());
+    }
+
+    @Test
+    void removingAnItemClearsItsCachedPoster() {
+        LibraryService library = library();
+        ok(library.save(movie("27205", "Inception", true, true)));
+        ok(library.cachePoster("movie", "27205", new byte[]{1, 2}, "image/jpeg"));
+
+        ok(library.remove("movie:27205"));
+
+        assertTrue(ok(library.poster("movie", "27205")).isEmpty());
+    }
+
     @Test
     void saveWithoutAnIdIsRefused() {
         LibraryService library = library();
@@ -194,7 +240,12 @@ class LibraryServiceTest {
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("music")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("book")));
         assertTrue(seeded.stream().anyMatch(item -> item.form().equals("game")));
-        assertTrue(seeded.stream().allMatch(item -> !item.artUrl().isBlank()));
+        // Every form keeps at least one art-bearing row for the artwork stream;
+        // the rest are Home seeds and ship without a network URL.
+        for (String form : List.of("movie", "music", "book", "game")) {
+            assertTrue(seeded.stream().anyMatch(item ->
+                    item.form().equals(form) && !item.artUrl().isBlank()), form);
+        }
 
         ok(first.remove("movie:27205"));
         int afterRemoval = ok(first.load()).size();
@@ -203,6 +254,20 @@ class LibraryServiceTest {
         LibraryService second = new LibraryService(db, true);
         assertEquals(afterRemoval, ok(second.load()).size());
         assertFalse(ok(second.load()).stream().anyMatch(item -> item.id().equals("27205")));
+    }
+
+    @Test
+    void theSampleLibrarySeedsItsBundledPosters() {
+        LibraryService library = new LibraryService(temp.resolve("seeded-posters.db"), true);
+
+        for (LibraryItem item : ok(library.load())) {
+            if (!item.artUrl().isBlank()) {
+                assertTrue(ok(library.poster(item.form(), item.id())).isDefined(), item.key());
+            }
+        }
+
+        // A row without bundled art stays on the artwork stream.
+        assertTrue(ok(library.poster("movie", "603")).isEmpty());
     }
 
     @Test
@@ -230,5 +295,112 @@ class LibraryServiceTest {
         assertEquals(LibraryItem.WANT, item.status());
         assertEquals(100, item.progress());
         assertEquals("", item.savedAt());
+    }
+
+    // ------------------------------------------------------------ collections
+
+    private static final long NOW = 1_700_000_000L;
+
+    private CollectionDraft shelf(String name) {
+        return new CollectionDraft("", name, "pink", "");
+    }
+
+    @Test
+    void aCollectionFilesAFavoriteAndTheItemCarriesTheShelfIds() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, true)));
+        long shelfId = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+
+        ok(library.setCollectionMember(shelfId, "movie:1", true, NOW));
+
+        LibraryItem item = ok(library.load()).get(0);
+        assertEquals(java.util.List.of(shelfId), item.collectionIds());
+    }
+
+    @Test
+    void oneFavoriteCanHangInSeveralShelves() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, true)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+        long haul = ok(library.saveCollection(new CollectionDraft("", "Long Haul", "lime", ""), NOW));
+
+        ok(library.setCollectionMember(noir, "movie:1", true, NOW));
+        ok(library.setCollectionMember(haul, "movie:1", true, NOW));
+
+        assertEquals(java.util.List.of(noir, haul), ok(library.load()).get(0).collectionIds());
+    }
+
+    @Test
+    void clearingTheStarDropsTheItemFromEveryCollection() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, true)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+        ok(library.setCollectionMember(noir, "movie:1", true, NOW));
+
+        // Membership only exists for favorites: the star is the door.
+        ok(library.save(movie("1", "Heat", true, false)));
+
+        assertEquals(java.util.List.of(), ok(library.load()).get(0).collectionIds());
+        assertTrue(ok(library.snapshot()).collections().get(0).memberIds().isEmpty());
+    }
+
+    @Test
+    void aNonFavoriteCannotJoinACollection() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, false)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+
+        assertTrue(library.setCollectionMember(noir, "movie:1", true, NOW).isLeft());
+    }
+
+    @Test
+    void deletingACollectionUnfilesItsItemsWithoutUnsavingThem() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, true)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+        ok(library.setCollectionMember(noir, "movie:1", true, NOW));
+
+        ok(library.deleteCollection(noir));
+
+        LibrarySnapshot page = ok(library.snapshot());
+        assertEquals(1, page.items().size());
+        assertEquals(java.util.List.of(), page.items().get(0).collectionIds());
+        assertTrue(page.collections().isEmpty());
+    }
+
+    @Test
+    void renamingACollectionKeepsItsMembership() {
+        LibraryService library = library();
+        ok(library.save(movie("1", "Heat", true, true)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+        ok(library.setCollectionMember(noir, "movie:1", true, NOW));
+
+        ok(library.saveCollection(new CollectionDraft(String.valueOf(noir), "Chrome", "cyan",
+                "Rain."), NOW));
+
+        LibrarySnapshot page = ok(library.snapshot());
+        assertEquals("Chrome", page.collections().get(0).name());
+        assertEquals(java.util.List.of(noir), page.items().get(0).collectionIds());
+    }
+
+    @Test
+    void theSampleShelvesSeedOnceWithMembers() {
+        Path db = temp.resolve("shelved.db");
+        LibraryService first = new LibraryService(db, true);
+
+        LibrarySnapshot page = ok(first.snapshot());
+        assertEquals(4, page.collections().size());
+        assertTrue(page.collections().stream().allMatch(c -> !c.memberIds().isEmpty()));
+        assertTrue(page.items().stream().anyMatch(item -> !item.collectionIds().isEmpty()));
+
+        // A second open never resurrects a removed membership.
+        long noir = page.collections().get(0).id();
+        ok(first.setCollectionMember(noir, "movie:27205", false, NOW));
+        LibraryService second = new LibraryService(db, true);
+        LibraryItem inception = ok(second.snapshot()).items().stream()
+                .filter(item -> item.id().equals("27205"))
+                .findFirst()
+                .orElseThrow();
+        assertFalse(inception.collectionIds().contains(noir));
     }
 }

@@ -1,42 +1,49 @@
 import { useEffect } from "react";
 import {
   backToBrowse,
+  closeCollection,
+  closeFavorites,
   closeLibrary,
   closeSettings,
   escapeProfile,
+  openFavorites,
   openLibrary,
   openSettings,
 } from "./actions";
-import { switchDomain } from "./navigation";
+import { switchDomain, switchHome } from "./navigation";
 import { useStore } from "./store";
 import { useArtwork } from "../hooks/useArtwork";
 import { useContent } from "../hooks/useContent";
 import { useDetail } from "../hooks/useDetail";
+import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
 import { Sidebar } from "../components/shell/Sidebar";
 import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
+import { HomeView } from "../components/home/HomeView";
 import { SettingsView } from "../components/settings/SettingsView";
 import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
+import { FavoritesView } from "../components/library/FavoritesView";
+import { CollectionView } from "../components/library/CollectionView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
 import { GameDetailView } from "../components/detail/game/GameDetailView";
-import { PlayerBar } from "../components/detail/song/PlayerBar";
 import { cn } from "../lib/cn";
 
 export function App() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
-  const favoritesOnly = useStore((state) => state.library.favoritesOnly);
+  const detailReturn = useStore((state) => state.detailReturn);
   const { collapsed, toggle } = useNarrowSidebar();
 
   useArtwork();
   useContent(domain);
   useDetail(domain);
+  useHome();
   // One library read per page load: a detail page's save buttons need to know
   // whether their record is already saved.
   useLibrary();
@@ -45,6 +52,8 @@ export function App() {
   // Profile's Escape is two-stage: close the editor, then the page.
   useEscape(escapeProfile, view === "profile");
   useEscape(closeLibrary, view === "lists");
+  useEscape(closeFavorites, view === "favorites");
+  useEscape(closeCollection, view === "collection");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -70,18 +79,26 @@ export function App() {
           onToggle={toggle}
           activeDomain={domain}
           view={view}
-          favoritesOnly={favoritesOnly}
+          homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
+          onHome={switchHome}
           onSelect={switchDomain}
           onSettings={openSettings}
           onLibrary={openLibrary}
+          onFavorites={openFavorites}
         />
 
         <div className="main-column">
           <Header domain={domain} />
 
+          <HomeView hidden={view !== "home"} />
+
           <BrowseView hidden={view !== "browse"} />
 
           <MyListsView hidden={view !== "lists"} />
+
+          <FavoritesView hidden={view !== "favorites"} />
+
+          <CollectionView hidden={view !== "collection"} />
 
           <SettingsView hidden={view !== "settings"} />
 
@@ -121,8 +138,6 @@ export function App() {
           >
             <GameDetailView />
           </section>
-
-          <PlayerBar />
         </div>
       </div>
     </>

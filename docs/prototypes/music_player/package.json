@@ -1,0 +1,25 @@
+{
+  "name": "vangogh-music-player-prototype",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone music player prototype for VanGogh. No build required: modules load pinned libraries from a CDN with native fallbacks.",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 8650",
+    "start": "vite --host 127.0.0.1 --port 8650",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "butterchurn": "2.6.7",
+    "butterchurn-presets": "2.4.7",
+    "gsap": "3.13.0",
+    "howler": "2.2.4",
+    "jsmediatags": "3.9.7",
+    "music-metadata": "11.16.1",
+    "three": "0.180.0",
+    "wavesurfer.js": "7.10.1"
+  },
+  "devDependencies": {
+    "vite": "7.1.7"
+  }
+}

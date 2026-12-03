@@ -6,14 +6,17 @@ import {
   browseTitle,
   cancelProfileEdit,
   closeProfile,
+  closeProfilePassword,
   closeSettings,
   escapeProfile,
   failBrowse,
+  failRefresh,
   failDetail,
   finishBrowse,
   finishDetail,
   openDetail,
   openProfile,
+  openProfilePassword,
   openSettings,
   rememberView,
   saveProfileEdit,
@@ -29,10 +32,10 @@ import { getState, resetStore } from "./store";
 beforeEach(() => resetStore());
 
 describe("session switching", () => {
-  it("starts on the movie form with every session idle", () => {
+  it("starts on Home with every session idle", () => {
     const state = getState();
     expect(state.activeDomain).toBe("movie");
-    expect(state.view).toBe("browse");
+    expect(state.view).toBe("home");
     expect(state.ai).toBe(false);
     expect(Object.values(state.sessions).map((session) => session.browse.status)).toEqual([
       "idle",
@@ -64,6 +67,7 @@ describe("session switching", () => {
   });
 
   it("ignores a click on the form already showing", () => {
+    activateDomain("movie");
     const before = getState();
     activateDomain("movie");
     expect(getState()).toBe(before);
@@ -114,6 +118,56 @@ describe("browse transitions", () => {
       status: "error",
       items: [],
       error: "network down",
+    });
+  });
+
+  it("keeps the snapshot painted when a refresh fails", () => {
+    finishBrowse("movie", [{ id: 1 }]);
+    setBrowseArtwork("movie", "1", "data:image/png;base64,AAA");
+
+    startBrowse("movie", "trending", "", true);
+    failRefresh("movie", "network down");
+
+    expect(getState().sessions.movie.browse).toMatchObject({
+      status: "ready",
+      items: [{ id: 1 }],
+      artwork: { "1": "data:image/png;base64,AAA" },
+      error: "network down",
+      refresh: false,
+    });
+  });
+
+  it("does not blank the grid while a refresh is in flight", () => {
+    finishBrowse("movie", [{ id: 1 }]);
+
+    startBrowse("movie", "trending", "", true);
+
+    expect(getState().sessions.movie.browse).toMatchObject({
+      status: "ready",
+      items: [{ id: 1 }],
+      refresh: true,
+      error: null,
+    });
+  });
+
+  it("falls back to the plain error state when a refresh has no cards to keep", () => {
+    failRefresh("game", "network down");
+
+    expect(getState().sessions.game.browse).toMatchObject({
+      status: "error",
+      items: [],
+      error: "network down",
+    });
+  });
+
+  it("shows the skeleton when a retry has no cards to keep", () => {
+    startBrowse("game", "trending", "", true);
+
+    expect(getState().sessions.game.browse).toMatchObject({
+      status: "loading",
+      items: [],
+      refresh: true,
+      error: null,
     });
   });
 
@@ -215,6 +269,7 @@ describe("settings round-trip", () => {
   });
 
   it("returns to the grid when opened over browse", () => {
+    activateDomain("movie");
     openSettings();
     closeSettings();
     expect(getState().view).toBe("browse");
@@ -239,12 +294,14 @@ describe("profile round-trip", () => {
   });
 
   it("returns to the grid when opened over browse", () => {
+    activateDomain("movie");
     openProfile();
     closeProfile();
     expect(getState().view).toBe("browse");
   });
 
   it("keeps the editor local and cancels it on Escape first", () => {
+    activateDomain("movie");
     openProfile();
     startProfileEdit();
     expect(getState().profile.editing).toBe(true);
@@ -257,27 +314,76 @@ describe("profile round-trip", () => {
     expect(getState().view).toBe("browse");
   });
 
-  it("saves a trimmed name and keeps a blank field", () => {
+  it("unwinds the password dialog before the editor and the page", () => {
+    activateDomain("movie");
     openProfile();
     startProfileEdit();
-    saveProfileEdit("  Vincent  ", "   ");
+    openProfilePassword();
+    expect(getState().profile.passwordOpen).toBe(true);
+
+    escapeProfile();
+    expect(getState().profile.passwordOpen).toBe(false);
+    expect(getState().profile.editing).toBe(true);
+    expect(getState().view).toBe("profile");
+
+    escapeProfile();
+    expect(getState().profile.editing).toBe(false);
+    expect(getState().view).toBe("profile");
+
+    escapeProfile();
+    expect(getState().view).toBe("browse");
+  });
+
+  it("saves the trimmed identity and keeps the read-only facts", () => {
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({
+      name: "  Vincent  ",
+      username: " vincent ",
+      email: " vincent@example.com ",
+      photo: "data:image/png;base64,AA",
+    });
 
     const profile = getState().profile;
     expect(profile.name).toBe("Vincent");
-    expect(profile.memberSince).toBe("March, 2024");
+    expect(profile.username).toBe("vincent");
+    expect(profile.email).toBe("vincent@example.com");
+    expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
+    expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
   });
 
   it("cancels without touching the stored identity", () => {
     openProfile();
     startProfileEdit();
+    openProfilePassword();
     cancelProfileEdit();
 
     expect(getState().profile).toMatchObject({
       name: "John",
-      memberSince: "March, 2024",
+      username: "john",
+      email: "john@example.com",
+      photo: null,
+      createdAt: "2024-03-14T09:21:00Z",
+      status: "Active",
       editing: false,
+      passwordOpen: false,
     });
+  });
+
+  it("closes both dialogs when leaving the page", () => {
+    activateDomain("movie");
+    openProfile();
+    startProfileEdit();
+    openProfilePassword();
+    closeProfilePassword();
+    openProfilePassword();
+    closeProfile();
+
+    expect(getState().view).toBe("browse");
+    expect(getState().profile.editing).toBe(false);
+    expect(getState().profile.passwordOpen).toBe(false);
   });
 
   it("leaves the page when the user picks a form", () => {

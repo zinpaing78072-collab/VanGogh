@@ -1,8 +1,10 @@
 import type {
   Book,
   BookDetail,
+  Collection,
   Game,
   GameDetail,
+  HomeSeed,
   LibraryForm,
   LibraryItem,
   LibraryStatus,
@@ -13,12 +15,24 @@ import type {
   QueryKind,
 } from "../bridge/types";
 
-export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus };
+export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus, Collection, HomeSeed };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
 
-/** The global page view. "settings" and "profile" sit outside the sessions. */
-export type ViewKind = "browse" | "detail" | "settings" | "profile" | "lists";
+/**
+ * The global page view. "settings" and "profile" sit outside the sessions;
+ * "favorites" is the collection screen and "collection" one shelf's page.
+ * "home" is the launch screen; its rows and detail are their own slice.
+ */
+export type ViewKind =
+  | "home"
+  | "browse"
+  | "detail"
+  | "settings"
+  | "profile"
+  | "lists"
+  | "favorites"
+  | "collection";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -29,6 +43,8 @@ export interface BrowseState<I> {
   error: string | null;
   query: string;
   kind: QueryKind;
+  /** Whether the in-flight load bypasses the cached trending snapshot. */
+  refresh: boolean;
   /** item id -> data URI, filled by the artwork drains. */
   artwork: Record<string, string>;
 }
@@ -64,18 +80,34 @@ export interface Sessions {
 export type AnySession = Sessions[DomainKey];
 
 /**
- * The profile page is presentation-level for now: the identity is page-local
+ * The profile page is presentation-level for now: the identity is session
  * state, and the numbers/collections are fixtures. Keeping it in the store
- * lets Escape and the header button drive one editor state.
+ * lets Escape and the header button drive the two dialogs.
+ *
+ * `createdAt` is the registration timestamp (`created_at` from the backend
+ * later). It is never replaced with the current date.
  */
 export interface ProfileState {
   name: string;
-  memberSince: string;
+  username: string;
+  email: string;
+  /** Data URI of the chosen avatar, or null for the placeholder icon. */
+  photo: string | null;
+  createdAt: string;
+  status: string;
   editing: boolean;
+  passwordOpen: boolean;
 }
 
-/** The queue's two filter axes; "all" is the unfiltered end of each. */
-export type LibraryStatusFilter = "all" | LibraryStatus;
+/** The fields the Edit Profile dialog writes back. */
+export interface ProfileFields {
+  name: string;
+  username: string;
+  email: string;
+  photo: string | null;
+}
+
+/** The queue's two filter axes; "all" is the unfiltered end of each. */export type LibraryStatusFilter = "all" | LibraryStatus;
 export type LibraryFormFilter = "all" | LibraryForm;
 
 /**
@@ -86,12 +118,56 @@ export type LibraryFormFilter = "all" | LibraryForm;
 export interface LibraryState {
   status: Status;
   items: LibraryItem[];
+  /** The Favorites shelves, in creation order. */
+  collections: Collection[];
   error: string | null;
   /** `form:id` → data URI, filled by the libraryArt drain. */
   art: Record<string, string>;
   statusFilter: LibraryStatusFilter;
   formFilter: LibraryFormFilter;
   favoritesOnly: boolean;
+}
+
+/** One Home rail: its own status, cards and error line. */
+export interface HomeRowState {
+  status: Status;
+  items: unknown[];
+  error: string | null;
+  /**
+   * A superseded load is not an error: the row keeps the cards it had and
+   * offers Retry, because a newer request for the same form won.
+   */
+  stale: boolean;
+}
+
+/**
+ * The Home slice: the cached set, the current search rows, their artwork, and
+ * a detail slot of its own (never `sessions[form].detail`).
+ */
+export interface HomeState {
+  /** The set read: idle → loading → ready | error. */
+  status: Status;
+  builtAt: string;
+  seeds: HomeSeed[];
+  rows: Record<DomainKey, HomeRowState>;
+  /** The cached set's rows, kept while a search replaces `rows`. */
+  setRows: Record<DomainKey, unknown[]>;
+  /** `form:id` → data URI, filled by the homeArt and per-form poster drains. */
+  art: Record<string, string>;
+  /** The last search's query and kind; blank/trending means the cached set. */
+  query: string;
+  kind: QueryKind;
+  mode: "set" | "search";
+  /** One line under the seed line: why Surprise could not make a set. */
+  notice: string;
+  /** A Surprise press is waiting on the print in flight. */
+  busy: boolean;
+  error: string | null;
+  /** Home's own scroll, restored after a detail or a tab round-trip. */
+  scrollY: number;
+  detailScrollY: number;
+  detail: DetailState<unknown> | null;
+  detailForm: DomainKey | null;
 }
 
 export interface AppState {
@@ -104,7 +180,15 @@ export interface AppState {
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
   /** Where a detail was opened from, so Back returns there. */
-  detailReturn: "browse" | "lists";
+  detailReturn: "home" | "browse" | "lists" | "favorites" | "collection";
+  /** The collection page's shelf; null opens a new draft. */
+  collectionId: number | null;
+  /** Where the collection page was opened from (Favorites). */
+  collectionReturn: "favorites";
+  /** Page scroll to restore when a view is re-entered. */
+  favoritesScroll: number;
+  collectionScroll: number;
   profile: ProfileState;
   library: LibraryState;
+  home: HomeState;
 }

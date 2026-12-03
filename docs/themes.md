@@ -1,168 +1,124 @@
 # Themes
 
-The app ships three skins — **Starry Night** (default), **Liquid Neon**, and
-**Dark Platinum** — and a theme is a CSS file, not a mode in the code. This page
-explains how the layers fit and the exact steps for adding another.
+The app ships three skins — **Starry Night** (default), **Liquid Neon**, **Dark
+Platinum** — and a theme is a CSS file, not a mode in the code.
 
 ## The files
 
-| File | Owns |
-|---|---|
-| `frontend/src/styles/base.css` | Structure, geometry, box model, skeletons, focus rings, reduced motion — **and the role tokens' default values** (Starry Night's). |
-| `frontend/public/theme-starry.css` | Starry Night: `starry.png` backdrop, the frosted veil, the `@supports` glass fallback, and the header offsets that place the Search button and the AI toggle. Small on purpose. |
-| `frontend/public/theme-liquidneon.css` | Liquid Neon: `liquidneon.png` backdrop, scanline veil, mono type, HUD corners, flat fills, its own header metrics. |
-| `frontend/public/theme-darkplatinum.css` | Dark Platinum: `darkplatinum.jpeg` backdrop, dimmed chrome veil, graphite glass, platinum fills, engraved uppercase labels. |
-| `frontend/src/styles/music-detail.css` | Song-detail layout. Structure only — no palette literals, role tokens only. |
-| `frontend/src/styles/settings.css` | Settings layout. Same rule. |
+- `frontend/src/styles/base.css` — structure, geometry, skeletons, focus rings,
+  reduced motion, **and the role tokens' default values** (Starry Night's). The
+  column ladder lives here too.
+- `frontend/public/theme-<id>.css` — one per skin: role-token overrides, the
+  shape rules that differ, and any decorations. Copied verbatim to the page root,
+  so it stays a separate swappable file.
+- `frontend/src/styles/*-detail.css`, `settings.css`, `profile.css`,
+  `library.css` — layout only, role tokens only, no palette literals.
 
-The `frontend/src/styles/` sheets are imported once by `main.tsx` (base, the four
-detail sheets, Settings, then Tailwind), so Vite emits a single bundle
-stylesheet. The theme sheets live in `frontend/public/` and are copied verbatim
-to the page root, so they stay separate files. The built `index.html` loads them
-with the theme sheet **last**:
-
-```html
-<link rel="stylesheet" href="./assets/index-<hash>.css">
-<link rel="stylesheet" id="themeSkin" href="./theme-starry.css">
-```
-
-Vite appends its own bundle link at the end of `<head>`; the `themeLast()` plugin
-in `frontend/vite.config.ts` moves `#themeSkin` back to the last position after
-Vite is done. Last wins the cascade, so a theme never needs `!important`.
-`<html data-theme="starry">` mirrors the loaded sheet — it is a marker for
-scripts and tests, not a selector prefix, so theme files stay plain override
-sheets.
+`main.tsx` imports the `src/styles/` sheets once, so Vite emits a single bundle
+stylesheet. The built `index.html` loads the theme sheet **last** (the
+`themeLast()` Vite plugin moves `#themeSkin` back after Vite's own link), so last
+wins the cascade and a theme never needs `!important`. `<html data-theme="starry">`
+mirrors the loaded sheet — a marker for scripts and tests, not a selector prefix.
 
 ## The token contract
 
-Everything outside a theme file references **role tokens** only:
+Everything outside a theme file references **role tokens** only. They are all
+declared in `base.css :root` (backgrounds, panels, accent + tints, muted tints,
+text scale, `--border`, `--focus`, `--blur-glass`, `--radius`, `--mono`, …) — read
+that block for the current list. Two rules follow from it:
 
-```
---bg --panel --panel-hover --panel-inset --panel-deep
---panel-firm-a45 … a88        (denser glass: song tiles, Settings card)
---accent --accent-hover --accent-ink
---accent-a05 … a90 --accent-hover-a22 … a55   (accent tints by alpha)
---muted-a10 … a70                             (border/fill tints)
---text --text-soft --text-soft-strong --text-soft-dim
---text-muted --label --label-soft --placeholder --rating --danger
---border --border-strong --focus
---inset-focus --scroll-track --placeholder-from
---blur-glass --radius --mono
-```
-
-`base.css` declares all of them in `:root` with Starry values, so a missing or
-broken theme link still paints a coherent page. A theme overrides the roles it
-changes and declares its own private palette *inside its own file* (Liquid Neon
-keeps `--neon-pink`, `--neon-cyan`, `--night-0/2` for that reason). Private names
-must never leak into a shared sheet: `var(--undefined)` does not fall back, it
-invalidates the declaration.
+- A theme overrides the roles it changes and declares its own private palette
+  *inside its own file* (Liquid Neon keeps `--neon-pink` there for that reason).
+  Private names must never leak into a shared sheet: `var(--undefined)` does not
+  fall back, it invalidates the declaration.
+- `base.css` declares Starry defaults for every role, so a missing or broken
+  theme link still paints a coherent page.
 
 ## What a theme sheet may change
 
 1. **Role tokens** — the palette.
 2. **Rules whose shape differs** — type scale, radii, letter-spacing, uppercase,
    backdrop treatment, the `.sky` / `.veil` layers, the header offsets.
-3. **Decorations base never had** — HUD corner brackets, glows, scanlines.
+3. **Decorations base never had** — HUD corners, glows, scanlines.
 
 CSS has no per-property reset, so a theme that wants a base shadow or gradient
-gone must say so: `box-shadow: none`, `background-image: none`. Every droplet of
-Liquid Neon's flat look is one of those explicit null-outs — keep that invariant
-when editing, or a stray gold glow reappears in the neon skin.
+gone must say so (`box-shadow: none`, `background-image: none`). Every droplet of
+Liquid Neon's flat look is one of those explicit null-outs — keep that invariant,
+or a stray gold glow reappears in the neon skin.
 
 ## Adding a theme
 
-1. **Write `theme-<id>.css`.** The id is lowercase alphanumerics
-   (`^[a-z][a-z0-9]*$`, asserted by `ThemeConfigTest`); the filename *is* the
-   mapping. Put it in `frontend/public/` (so it ships as its own file and can be
-   swapped at runtime). Start from `:root { … }` overriding the roles, then add
-   only the shape rules that differ. Ship a backdrop image beside it if the theme
-   has one and put the `.sky` / `.veil` rules here.
-2. **Add one row to `ThemeConfig.KNOWN`** in
-   `src/main/java/vangogh/theme/ThemeConfig.java`:
+1. **Write `theme-<id>.css`** in `frontend/public/`. The id is lowercase
+   alphanumerics (`^[a-z][a-z0-9]*$`, asserted by `ThemeConfigTest`); the filename
+   *is* the mapping. Start from `:root { … }`, add only the shape rules that
+   differ, ship a backdrop beside it if there is one.
+2. **Add one row to `ThemeConfig.KNOWN`** (`src/main/java/vangogh/theme/`):
    `new Choice("<id>", "Display Name")`. That list is the only registry — the
-   Settings chips are rendered from the `loadTheme` reply, so nothing in the
-   React app knows a theme exists.
-3. **Nothing else.** No component edit, no controller change: the
-   `theme-<id>.css` convention plus the registry row is the whole wiring.
-   `npm run build` copies the new sheet into the committed page.
-4. **Cover it in the harness.** `?theme=<id>` in `preview/mock-krema.js` already
-   works for any id in its `THEMES` list — add the row there too (it mirrors
-   `KNOWN`), then extend the assertions in `preview/check.js` if the new skin
-   introduces values worth pinning (a card border, an accent fill, a header
-   offset).
-5. **`mvn test` + `npm run verify`** (the latter rebuilds the page and runs the
-   harness against it).
+   Settings chips render from the `loadTheme` reply, so the React app knows no
+   theme exists.
+3. **One more row in `preview/mock-krema.js` `THEMES`** (it mirrors `KNOWN`).
+   `preview/check.js` discovers every `theme-*.css` and runs the composited-hover
+   contract against it, so there is no hover test to add; add assertions only for
+   values the skin pins.
+4. **Nothing else.** No component or controller edit. `npm run build` copies the
+   sheet into the committed page; `mvn test` + `npm run verify` prove it.
 
 ## How switching works
 
-- `frontend/src/theme/theme.ts` is the one module that knows a theme exists. It
-  moves two things: `document.documentElement.dataset.theme` and the `href` of
-  `#themeSkin`. It paints the chips from the backend reply.
-- Clicking a chip in Settings applies **and** saves immediately — a theme is not
-  form state, so there is no Save button and Escape leaves it in place. A failed
-  save reverts the repaint and reports the backend's message under the chips.
-- Persistence is `~/.van-gogh/theme.conf` (`theme = liquidneon`), read and
-  written by `ThemeConfig` — same shape as `llm.conf`, atomic replace, no
-  secrets. It is deliberately not `localStorage`: the config dir is already the
-  single source of truth for the other preferences, and it survives a webview
-  cache clear.
-- On launch `main.tsx` awaits `initTheme()` before the first React render, so
-  the first frame is the default sheet and the saved skin lands while the grid
-  still shows skeletons.
+`frontend/src/theme/theme.ts` is the one module that knows a theme exists: it
+moves `html[data-theme]` and the `#themeSkin` href, and paints the chips from the
+backend reply. Clicking a chip applies **and** saves immediately — a theme is not
+form state, so there is no Save button and Escape leaves it in place; a failed
+save reverts the repaint and shows the message under the chips. Persistence is
+`~/.van-gogh/theme.conf` (`theme = liquidneon`), written by `ThemeConfig` with
+the same atomic replace as `llm.conf` — deliberately not `localStorage`, because
+the config dir is already the single source of truth and survives a webview cache
+clear. `main.tsx` awaits `initTheme()` before the first render, so the saved skin
+lands while the grid still shows skeletons.
 
 ## Traps
 
 - **A hover state is a transition contract.** Every property a theme adds to a
   hover rule belongs in the base rule's `transition` list too, or it snaps while
-  the rest of the state eases — the tell that made Liquid Neon and Dark Platinum
-  feel rougher than Starry Night (card tint and artwork grade, nav icon colour,
-  icon-button gradient, card-title gradient). `background-image` and gradient
-  swaps cannot tween at all: use a colour instead, or a `filter` that stays put.
-  A theme's `prefers-reduced-motion` block must also reset its own card
-  transitions, because the theme sheet loads after base and its plain
-  `.movie-card { transition: … }` outranks base's media block.
-- **Every skin hovers the same way.** Base owns the card hover and Starry Night
-  uses it untouched: the card eases `transform` (the lift) and `border-color`
-  (the edge), the poster eases `transform` (the scale), the title eases `color`,
-  and the shadow changes in one paint because it is not in the transition list.
-  That set *is* the contract, not a floor: a theme does not add hover motion of
-  its own — no tint that brightens, no brackets that light up, no subtitle that
-  changes colour. A theme's identity is its resting look; the hover is the same
-  gesture in every skin.
-- **Only ease what the compositor can carry.** Two properties are not equal
-  inside that set: a `filter` tween re-rasterizes the whole poster and a
-  `box-shadow` tween re-blurs the shadow on every frame, which is what read as a
-  stutter after the snapping was fixed. A graded or glowing look is *static* —
-  put it in the resting rule. An `opacity` tween on a pseudo-element is not free
-  either: WebKit promotes and rasters a layer for it on the hover's first frame,
+  the rest eases — the tell that made Liquid Neon and Dark Platinum feel rougher
+  than Starry Night (card tint and artwork grade, nav icon colour, icon-button
+  gradient, card-title gradient). `background-image` and gradient swaps cannot
+  tween: use a colour, or a `filter` that stays put. A theme's
+  `prefers-reduced-motion` block must also reset its own card transitions,
+  because the theme sheet loads after base and outranks base's media block.
+- **Every skin hovers the same way.** Base owns the card hover; Starry uses it
+  untouched. The contract: the card eases `transform` (lift) and `border-color`
+  (edge), the poster eases `transform` (scale), the title eases `color`, and the
+  shadow changes in one paint because it is not in the transition list. A theme
+  adds no hover motion of its own — no brightening tint, lit brackets or subtitle
+  colour change. A theme's identity is its resting look.
+- **Only ease what the compositor can carry.** A `filter` tween re-rasterizes the
+  whole poster; a `box-shadow` tween re-blurs every frame — the stutter that
+  showed up after the snapping was fixed. Graded or glowing looks are *static*:
+  put them in the resting rule. An `opacity` tween on a pseudo-element is not free
+  either — WebKit promotes and rasters a layer on the hover's first frame,
   measured in the system webview at 90–105 ms worst frames for Liquid Neon's
-  brackets against 19 ms for Starry Night's card. `preview/check.js` moves a real
-  pointer over a card in each skin, fails if `filter`/`box-shadow` is running,
-  and fails if a skin animates anything Starry Night does not.
+  brackets against 19 ms for Starry Night's card. `npm run check:themes` fails a
+  sheet that tweens `filter`/`box-shadow` on card-sized artwork or declares a
+  width media query; `preview/check.js` moves a real pointer over a card in every
+  skin and fails if `filter`/`box-shadow` runs or if a skin animates anything
+  Starry Night does not.
 - **A theme change is two resets, not one.** The new sheet loads asynchronously
-  and the controls transition their colours, so anything that reads computed
-  styles right after a swap sees the *old* skin. `preview/check.js` waits for the
-  new sheet to appear in `document.styleSheets` and then lets the 0.2 s fade
-  finish. Tests that skip this are flaky, not wrong about the feature.
-- **Header offsets are theme-owned, not base-owned.** Each skin places the
-  Search button and the AI toggle itself; sharing those numbers makes the toggle
-  overlap the button in Liquid Neon. The harness asserts the two boxes do not
-  overlap under either skin rather than trusting arithmetic.
-- **Breakpoints belong to the grid, not to the skin.** The column ladder lives
-  once at the end of `base.css` — 5 columns, 4 at `1180px`, 3 at `900px`, 2 at
-  `768px`: a theme decorates, it never reflows. A `@media (max-width: …)` rule
-  that changes `.card-grid` inside a `theme-*.css` is the bug this replaced; the
-  harness asserts the skins step in lockstep so the drift cannot come back.
-  (Theme media queries for `prefers-reduced-motion` are decoration, not layout —
-  those stay per-skin.)
-- **The `900px` step is tied to the sidebar.** `hooks/useNarrowSidebar.ts`
-  collapses the 240px rail below `NARROW_WIDTH = 900`, so the grid drops to 3
-  columns on the same boundary and regains the room the rail gave up. Change
-  either number and the other has to move with it, or the ladder steps in a
-  visible seam.
+  and the controls transition their colours, so a read of computed styles right
+  after a swap sees the *old* skin. `preview/check.js` waits for the new sheet in
+  `document.styleSheets` and lets the 0.2 s fade finish. Tests that skip this are
+  flaky, not wrong about the feature.
+- **Header offsets are theme-owned, not base-owned.** Each skin places the Search
+  button and the AI toggle; sharing the numbers makes the toggle overlap the
+  button in Liquid Neon. The harness asserts the boxes do not overlap per skin.
+- **Breakpoints belong to the grid, not the skin.** The column ladder lives once
+  at the end of `base.css` — 5 columns, 4 at `1180px`, 3 at `900px`, 2 at `768px`.
+  A theme decorates, it never reflows; a `@media` rule changing `.card-grid` in a
+  `theme-*.css` is the bug this replaced. The `900px` step is tied to
+  `hooks/useNarrowSidebar.ts` (`NARROW_WIDTH = 900`): change one and the other
+  must move, or the ladder steps in a visible seam. Theme `prefers-reduced-motion`
+  queries are decoration, not layout, and stay per-skin.
 - **Card meta is `nowrap` for tokens, wrapping for prose.** `.card-meta-item`
   stays whole (`2010`, `Science Fiction`, `★ 8.5`) so a label never breaks
-  mid-word; the book card overrides it to `normal`, because its meta is the
-  phrase `Author · N pages` and an author name has no length limit. At five
-  columns that phrase is the one thing that cannot fit — it wraps, like the
-  book title.
+  mid-word; the book card overrides it to `normal`, because its meta is
+  `Author · N pages` and an author name has no length limit.

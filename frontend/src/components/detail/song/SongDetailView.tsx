@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useStore } from "../../../app/store";
-import { backToBrowse, openDetail } from "../../../app/actions";
+import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import type { Credit, SongDetail, Song, RelatedSong } from "../../../bridge/types";
 import { formatCount, formatStat, formatTime, isHexColor, secureLink } from "../../../lib/format";
 import { cn } from "../../../lib/cn";
@@ -516,15 +516,6 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
             <span className="song-tag">
               SONG{detail.year ? ` · ${detail.year}` : ""}
             </span>
-            <button
-              type="button"
-              className="song-play"
-              data-action="play"
-              aria-label="Play"
-              onClick={togglePlayer}
-            >
-              ▶
-            </button>
           </div>
         </div>
 
@@ -648,7 +639,7 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
 export function SongDetailView() {
   const view = useStore((state) => state.view);
   const activeDomain = useStore((state) => state.activeDomain);
-  const detailState = useStore((state) => state.sessions.music.detail);
+  const detailState = useStore((state) => detailStateFor<SongDetail>(state, "music"));
   const artUri = detailState?.art.art || "";
 
   const active = view === "detail" && activeDomain === "music";

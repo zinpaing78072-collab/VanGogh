@@ -1,14 +1,19 @@
 import { DOMAINS } from "../bridge/domains";
+import type { HomeSet } from "../bridge/types";
+import { itemKey } from "../lib/library";
 import { getState, setState } from "./store";
 import type {
   AnySession,
   AppState,
   BrowseState,
+  Collection,
   DetailState,
   DomainKey,
+  HomeRowState,
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  ProfileFields,
   QueryKind,
   Sessions,
 } from "./types";
@@ -55,6 +60,41 @@ export function patchDetail(
   });
 }
 
+/**
+ * Which slot a detail lives in. A Home card owns `home.detail`, never the
+ * form's session slot: opening a Home card must not clobber what the tab had
+ * open, and coming back to Home reopens its own detail.
+ */
+export type DetailOwner = "form" | "home";
+
+function patchDetailOwner(
+  state: AppState,
+  key: DomainKey,
+  owner: DetailOwner,
+  patch: (detail: DetailState<never> | null) => DetailState<never> | null
+): AppState {
+  if (owner === "form") return patchDetail(state, key, patch);
+  const detail = patch(state.home.detail as DetailState<never> | null) as DetailState<unknown> | null;
+  return detail === state.home.detail ? state : { ...state, home: { ...state.home, detail } };
+}
+
+/** The slot a form's visible detail reads: Home's own or the tab's. */
+export function detailStateFor<D>(state: AppState, key: DomainKey): DetailState<D> | null {
+  const fromHome =
+    state.view === "detail" &&
+    state.detailReturn === "home" &&
+    state.home.detailForm === key;
+  return (fromHome ? state.home.detail : state.sessions[key].detail) as DetailState<D> | null;
+}
+
+export function patchHome(
+  state: AppState,
+  patch: (home: AppState["home"]) => AppState["home"]
+): AppState {
+  const home = patch(state.home);
+  return home === state.home ? state : { ...state, home };
+}
+
 export function browseTitle(key: DomainKey, kind: QueryKind): string {
   if (kind === "recommend") return "AI Recommendations";
   if (kind === "search") return "Search Results";
@@ -64,14 +104,10 @@ export function browseTitle(key: DomainKey, kind: QueryKind): string {
 /** Switch the visible form. The session's own view decides browse vs detail. */
 export function activateDomain(key: DomainKey): void {
   setState((state) => {
-    // From Settings/Profile/My Lists the same form's button must still leave
-    // the overlay, so only Browse and Detail are "already there" no-ops.
-    if (
-      state.activeDomain === key &&
-      state.view !== "settings" &&
-      state.view !== "profile" &&
-      state.view !== "lists"
-    ) {
+    // From Settings/Profile/My Lists/Favorites the same form's button must
+    // still leave the overlay, so only Browse and Detail are "already there"
+    // no-ops.
+    if (state.activeDomain === key && (state.view === "browse" || state.view === "detail")) {
       return state;
     }
     const target = state.sessions[key];
@@ -102,19 +138,37 @@ export function rememberView(key: DomainKey, view: "browse" | "detail"): void {
   );
 }
 
-/** Start a browse load: title, skeleton, empty artwork, no open detail. */
-export function startBrowse(key: DomainKey, kind: QueryKind, query: string): void {
+/**
+ * Start a browse load.
+ *
+ * A fresh load replaces the grid with the skeleton. A refresh keeps the current
+ * cards and artwork painted while the request runs — the snapshot is what the
+ * user is looking at, and a failed refresh must not cost them the grid. With
+ * nothing to keep (a first-run trending fetch that failed), a refresh still
+ * shows the skeleton and still bypasses the cache.
+ */
+export function startBrowse(
+  key: DomainKey,
+  kind: QueryKind,
+  query: string,
+  refresh = false
+): void {
   setState((state) => {
-    const next = patchBrowse(state, key, (browse) => ({
-      ...browse,
-      status: "loading",
-      title: browseTitle(key, kind),
-      items: [],
-      error: null,
-      query,
-      kind,
-      artwork: {},
-    }));
+    const next = patchBrowse(state, key, (browse) =>
+      refresh && browse.items.length > 0
+        ? { ...browse, title: browseTitle(key, kind), error: null, query, kind, refresh: true }
+        : {
+            ...browse,
+            status: "loading",
+            title: browseTitle(key, kind),
+            items: [],
+            error: null,
+            query,
+            kind,
+            refresh,
+            artwork: {},
+          }
+    );
     const withDetail = patchDetail(next, key, () => null);
     return {
       ...withDetail,
@@ -135,6 +189,7 @@ export function finishBrowse(key: DomainKey, items: unknown[]): void {
       status: "ready",
       items: items as never[],
       error: null,
+      refresh: false,
     }))
   );
 }
@@ -146,7 +201,22 @@ export function failBrowse(key: DomainKey, error: string): void {
       status: "error",
       items: [],
       error,
+      refresh: false,
     }))
+  );
+}
+
+/**
+ * A failed refresh keeps the snapshot on screen and reports above it. With no
+ * cards to keep (a first-run fetch), it degrades to the plain error state.
+ */
+export function failRefresh(key: DomainKey, error: string): void {
+  setState((state) =>
+    patchBrowse(state, key, (browse) =>
+      browse.items.length > 0
+        ? { ...browse, status: "ready", error, refresh: false }
+        : { ...browse, status: "error", items: [], error, refresh: false }
+    )
   );
 }
 
@@ -167,6 +237,8 @@ export function setBrowseArtwork(key: DomainKey, id: string, dataUri: string): v
 
 /** Open one item's detail: loading shell now, the hook fires the request. */
 export function openDetail(key: DomainKey, item: unknown): void {
+  const from = getState().view;
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
   setState((state) => {
     const next = patchDetail(state, key, (current) => ({
       status: "loading",
@@ -176,11 +248,17 @@ export function openDetail(key: DomainKey, item: unknown): void {
       art: {},
       error: null,
     }));
+    const detailReturn =
+      from === "lists" || from === "favorites" || from === "collection"
+        ? from
+        : "browse";
     return {
       ...next,
       activeDomain: key,
       view: "detail",
-      detailReturn: state.view === "lists" ? "lists" : "browse",
+      detailReturn,
+      favoritesScroll: from === "favorites" ? scroll : next.favoritesScroll,
+      collectionScroll: from === "collection" ? scroll : next.collectionScroll,
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -192,10 +270,11 @@ export function openDetail(key: DomainKey, item: unknown): void {
 export function finishDetail(
   key: DomainKey,
   detail: unknown,
-  art?: Record<string, string>
+  art?: Record<string, string>,
+  owner: DetailOwner = "form"
 ): void {
   setState((state) =>
-    patchDetail(state, key, (current) => ({
+    patchDetailOwner(state, key, owner, (current) => ({
       status: "ready",
       nonce: current?.nonce ?? 0,
       item: current?.item ?? null,
@@ -206,9 +285,13 @@ export function finishDetail(
   );
 }
 
-export function failDetail(key: DomainKey, error: string): void {
+export function failDetail(
+  key: DomainKey,
+  error: string,
+  owner: DetailOwner = "form"
+): void {
   setState((state) =>
-    patchDetail(state, key, (current) => ({
+    patchDetailOwner(state, key, owner, (current) => ({
       status: "error",
       nonce: current?.nonce ?? 0,
       item: current?.item ?? null,
@@ -219,10 +302,15 @@ export function failDetail(key: DomainKey, error: string): void {
   );
 }
 
-export function setDetailArt(key: DomainKey, slot: string, dataUri: string): void {
+export function setDetailArt(
+  key: DomainKey,
+  slot: string,
+  dataUri: string,
+  owner: DetailOwner = "form"
+): void {
   if (!dataUri) return;
   setState((state) =>
-    patchDetail(state, key, (current) => {
+    patchDetailOwner(state, key, owner, (current) => {
       if (!current || current.art[slot] === dataUri) return current;
       return { ...current, art: { ...current.art, [slot]: dataUri } };
     })
@@ -230,15 +318,23 @@ export function setDetailArt(key: DomainKey, slot: string, dataUri: string): voi
 }
 
 export function backToBrowse(key: DomainKey): void {
-  setState((state) => ({
-    ...state,
-    // A detail opened from My Lists returns to the queue, not the grid.
-    view: state.detailReturn === "lists" ? "lists" : "browse",
+  const state = getState();
+  const target = state.detailReturn;
+  if (target === "home") {
+    closeHomeDetail();
+    return;
+  }
+  setState((current) => ({
+    ...current,
+    // A detail opened from a list returns to that list, not the grid.
+    view: target,
     sessions: {
-      ...state.sessions,
-      [key]: { ...state.sessions[key], view: "browse" },
+      ...current.sessions,
+      [key]: { ...current.sessions[key], view: "browse" },
     },
   }));
+  if (target === "favorites") restorePageScroll(state.favoritesScroll);
+  else if (target === "collection") restorePageScroll(state.collectionScroll);
 }
 
 export function openSettings(): void {
@@ -285,10 +381,16 @@ export function startLibraryLoad(): void {
   setState((state) => ({ ...state, library: { ...state.library, status: "loading", error: null } }));
 }
 
-export function finishLibrary(items: LibraryItem[]): void {
+export function finishLibrary(items: LibraryItem[], collections?: Collection[]): void {
   setState((state) => ({
     ...state,
-    library: { ...state.library, status: "ready", items, error: null },
+    library: {
+      ...state.library,
+      status: "ready",
+      items,
+      collections: collections ?? state.library.collections,
+      error: null,
+    },
   }));
 }
 
@@ -360,8 +462,101 @@ export function toggleLibraryFavoritesOnly(): void {
   }));
 }
 
-/** Profile is an overlay page like Settings: remember what it covered. */
-export function openProfile(): void {
+// ------------------------------------------------- favorites and collections
+
+let pageScrollToken = 0;
+
+/** Only the newest page transition may move the window. */
+function restorePageScroll(y: number): void {
+  if (typeof window === "undefined") return;
+  const token = ++pageScrollToken;
+  const target = Number(y) || 0;
+  requestAnimationFrame(() => {
+    if (token === pageScrollToken) window.scrollTo(0, target);
+  });
+}
+
+/** The Favorites screen: the shelves over the starred rows. */
+export function openFavorites(): void {
+  setState((state) => (state.view === "favorites" ? state : { ...state, view: "favorites" }));
+  restorePageScroll(getState().favoritesScroll);
+}
+
+export function closeFavorites(): void {
+  setState((state) => (state.view !== "favorites" ? state : { ...state, view: "browse" }));
+}
+
+/**
+ * Open one shelf's page. A null id opens a draft: the page has fields but no
+ * stored row until the first Save.
+ */
+export function openCollection(id: number | null): void {
+  setState((state) => ({
+    ...state,
+    view: "collection",
+    collectionId: id,
+    collectionReturn: "favorites",
+    favoritesScroll:
+      state.view === "favorites" && typeof window !== "undefined"
+        ? window.scrollY
+        : state.favoritesScroll,
+    collectionScroll: 0,
+  }));
+  restorePageScroll(0);
+}
+
+/** Back to Favorites at the scroll the page was left at. */
+export function closeCollection(): void {
+  const state = getState();
+  if (state.view !== "collection") return;
+  setState((current) => ({ ...current, view: current.collectionReturn, collectionId: null }));
+  restorePageScroll(state.favoritesScroll);
+}
+
+/** After a draft's first Save: stay on the page, now editing the stored row. */
+export function focusCollection(id: number): void {
+  setState((state) =>
+    state.collectionId === id ? state : { ...state, collectionId: id, view: "collection" }
+  );
+}
+
+/** A collection reply: the shelves are replaced wholesale. */
+export function setCollections(collections: Collection[]): void {
+  setState((state) => {
+    if (state.library.collections === collections) return state;
+    return { ...state, library: { ...state.library, collections } };
+  });
+}
+
+/**
+ * Optimistic membership, the collection page's tick. The reply replaces the
+ * whole list when it lands; `writeSeq` in `useLibrary` keeps only the newest
+ * write allowed to apply its reply.
+ */
+export function setCollectionMembership(
+  key: string,
+  collectionId: number,
+  member: boolean
+): void {
+  setState((state) => {
+    let changed = false;
+    const items = state.library.items.map((item) => {
+      if (itemKey(item) !== key) return item;
+      const has = item.collectionIds.includes(collectionId);
+      if (has === member) return item;
+      changed = true;
+      return {
+        ...item,
+        collectionIds: member
+          ? [...item.collectionIds, collectionId]
+          : item.collectionIds.filter((id) => id !== collectionId),
+      };
+    });
+    return changed ? { ...state, library: { ...state.library, items } } : state;
+  });
+}
+
+/** Profile is an overlay page like Settings: remember what it covered. */export function openProfile(): void {
   setState((state) => {
     if (state.view === "profile") return state;
     return {
@@ -375,9 +570,10 @@ export function openProfile(): void {
 export function closeProfile(): void {
   setState((state) => {
     if (state.view !== "profile") return state;
-    const profile = state.profile.editing
-      ? { ...state.profile, editing: false }
-      : state.profile;
+    const profile =
+      state.profile.editing || state.profile.passwordOpen
+        ? { ...state.profile, editing: false, passwordOpen: false }
+        : state.profile;
     const view = state.profileReturn === "profile" ? "browse" : state.profileReturn;
     return { ...state, view, profile };
   });
@@ -387,47 +583,315 @@ export function startProfileEdit(): void {
   setState((state) =>
     state.profile.editing
       ? state
-      : { ...state, profile: { ...state.profile, editing: true } }
+      : { ...state, profile: { ...state.profile, editing: true, passwordOpen: false } }
   );
 }
 
 export function cancelProfileEdit(): void {
   setState((state) =>
-    state.profile.editing
-      ? { ...state, profile: { ...state.profile, editing: false } }
+    state.profile.editing || state.profile.passwordOpen
+      ? { ...state, profile: { ...state.profile, editing: false, passwordOpen: false } }
       : state
   );
 }
 
 /**
- * Save the page-local identity. A blank field keeps the stored value, the same
- * forgiving rule the Settings form uses for an untouched API key.
+ * Save the edited identity. The dialog validates first, so the action stores
+ * the values as given; blank optional fields keep their stored value.
  */
-export function saveProfileEdit(name: string, memberSince: string): void {
+export function saveProfileEdit(fields: ProfileFields): void {
   setState((state) => {
     if (!state.profile.editing) return state;
     return {
       ...state,
       profile: {
         ...state.profile,
-        name: name.trim() || state.profile.name,
-        memberSince: memberSince.trim() || state.profile.memberSince,
+        name: fields.name.trim() || state.profile.name,
+        username: fields.username.trim() || state.profile.username,
+        email: fields.email.trim() || state.profile.email,
+        photo: fields.photo,
         editing: false,
       },
     };
   });
 }
 
-/** Escape closes the editor first, then the page. */
+/** The Change Password dialog stacks over the still-open editor. */
+export function openProfilePassword(): void {
+  setState((state) =>
+    state.profile.passwordOpen
+      ? state
+      : { ...state, profile: { ...state.profile, passwordOpen: true } }
+  );
+}
+
+export function closeProfilePassword(): void {
+  setState((state) =>
+    state.profile.passwordOpen
+      ? { ...state, profile: { ...state.profile, passwordOpen: false } }
+      : state
+  );
+}
+
+/** Escape closes the password dialog, then the editor, then the page. */
 export function escapeProfile(): void {
   const state = getState();
   if (state.view !== "profile") return;
-  if (state.profile.editing) cancelProfileEdit();
+  if (state.profile.passwordOpen) closeProfilePassword();
+  else if (state.profile.editing) cancelProfileEdit();
   else closeProfile();
 }
 
 export function toggleAi(): void {
   setState((state) => ({ ...state, ai: !state.ai }));
+}
+
+// --------------------------------------------------------------------- home
+
+/** A blank set row is a row that has not loaded yet. */
+function homeRow(status: HomeRowState["status"], items: unknown[] = []): HomeRowState {
+  return { status, items, error: null, stale: false };
+}
+
+export function startHomeLoad(): void {
+  setState((state) =>
+    patchHome(state, (home) =>
+      home.status === "loading" ? home : { ...home, status: "loading", error: null }
+    )
+  );
+}
+
+/** The set is ready: paint its four rows and keep a copy for restores. */
+export function finishHomeSet(set: HomeSet): void {
+  const rows = set.rows;
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      status: "ready",
+      error: null,
+      builtAt: set.builtAt ?? "",
+      seeds: set.seeds ?? [],
+      setRows: {
+        movie: rows.movie ?? [],
+        music: rows.music ?? [],
+        book: rows.book ?? [],
+        game: rows.game ?? [],
+      },
+      rows: {
+        movie: homeRow("ready", rows.movie ?? []),
+        music: homeRow("ready", rows.music ?? []),
+        book: homeRow("ready", rows.book ?? []),
+        game: homeRow("ready", rows.game ?? []),
+      },
+      art: {},
+      mode: "set",
+      query: "",
+      kind: "trending",
+      notice: "",
+      busy: false,
+      detail: null,
+      detailForm: null,
+    }))
+  );
+}
+
+export function failHomeSet(error: string): void {
+  setState((state) =>
+    patchHome(state, (home) => ({ ...home, status: "error", error }))
+  );
+}
+
+/** Blank submit / Home click: back to the cached set, firing nothing. */
+export function restoreHomeSet(): void {
+  setState((state) => {
+    if (state.home.mode === "set" && state.home.status === "ready") {
+      return state.view === "home" ? state : { ...state, view: "home" };
+    }
+    return {
+      ...state,
+      view: "home",
+      home: {
+        ...state.home,
+        mode: "set",
+        query: "",
+        kind: "trending",
+        notice: "",
+        busy: false,
+        detail: null,
+        detailForm: null,
+        rows: {
+          movie: homeRow("ready", state.home.setRows.movie),
+          music: homeRow("ready", state.home.setRows.music),
+          book: homeRow("ready", state.home.setRows.book),
+          game: homeRow("ready", state.home.setRows.game),
+        },
+      },
+    };
+  });
+}
+
+/** A Home search: four independent loads, all cleared to skeletons at once. */
+export function startHomeSearch(query: string, kind: QueryKind): void {
+  setState((state) => ({
+    ...state,
+    view: "home",
+    home: {
+      ...state.home,
+      mode: "search",
+      query,
+      kind,
+      notice: "",
+      busy: false,
+      detail: null,
+      detailForm: null,
+      rows: {
+        movie: homeRow("loading"),
+        music: homeRow("loading"),
+        book: homeRow("loading"),
+        game: homeRow("loading"),
+      },
+    },
+  }));
+}
+
+export function startHomeRow(key: DomainKey): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: {
+        ...home.rows,
+        // Keep the cards the row already had: a superseded load restores them
+        // instead of blanking the shelf.
+        [key]: { ...homeRow("loading"), items: home.rows[key].items },
+      },
+    }))
+  );
+}
+
+export function finishHomeRow(key: DomainKey, items: unknown[]): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: {
+        ...home.rows,
+        [key]: homeRow("ready", items),
+      },
+    }))
+  );
+}
+
+export function failHomeRow(key: DomainKey, error: string): void {
+  setState((state) =>
+    patchHome(state, (home) => ({
+      ...home,
+      rows: { ...home.rows, [key]: { status: "error", items: [], error, stale: false } },
+    }))
+  );
+}
+
+/**
+ * A newer request for the same form won. That is not an error: the row keeps
+ * what it had and offers Retry.
+ */
+export function staleHomeRow(key: DomainKey): void {
+  setState((state) =>
+    patchHome(state, (home) => {
+      const row = home.rows[key];
+      return {
+        ...home,
+        rows: {
+          ...home.rows,
+          [key]: {
+            ...row,
+            status: row.items.length ? "ready" : "empty",
+            stale: true,
+            error: null,
+          },
+        },
+      };
+    })
+  );
+}
+
+export function setHomeNotice(notice: string): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.notice === notice ? home : { ...home, notice }))
+  );
+}
+
+export function setHomeBusy(busy: boolean): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.busy === busy ? home : { ...home, busy }))
+  );
+}
+
+export function setHomeArt(key: string, dataUri: string): void {
+  if (!dataUri) return;
+  setState((state) => {
+    if (state.home.art[key] === dataUri) return state;
+    const form = key.slice(0, key.indexOf(":")) as DomainKey;
+    const id = key.slice(key.indexOf(":") + 1);
+    const rows = state.home.rows[form];
+    if (!rows) return state;
+    const known = rows.items.some((item) => {
+      const record = item as Record<string, unknown>;
+      return String(record.id ?? record.workKey ?? "") === id;
+    });
+    if (!known) return state;
+    return patchHome(state, (home) => ({
+      ...home,
+      art: { ...home.art, [key]: dataUri },
+    }));
+  });
+}
+
+export function saveHomeScroll(scrollY: number): void {
+  setState((state) =>
+    patchHome(state, (home) => (home.scrollY === scrollY ? home : { ...home, scrollY }))
+  );
+}
+
+export function saveHomeDetailScroll(scrollY: number): void {
+  setState((state) =>
+    patchHome(state, (home) =>
+      home.detailScrollY === scrollY ? home : { ...home, detailScrollY: scrollY }
+    )
+  );
+}
+
+/** Open a Home card in Home's own detail slot. The tabs stay untouched. */
+export function openHomeDetail(key: DomainKey, item: unknown): void {
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+  setState((state) => ({
+    ...state,
+    activeDomain: key,
+    view: "detail",
+    detailReturn: "home",
+    home: {
+      ...state.home,
+      scrollY: scroll,
+      detailForm: key,
+      detail: {
+        status: "loading",
+        nonce: (state.home.detail?.nonce ?? 0) + 1,
+        item,
+        detail: null,
+        art: {},
+        error: null,
+      },
+    },
+  }));
+}
+
+/** Back/Escape from a Home detail: one level up, at Home's scroll. */
+export function closeHomeDetail(): void {
+  const y = getState().home.scrollY;
+  setState((state) => ({
+    ...state,
+    view: "home",
+    home: { ...state.home, detail: null, detailForm: null },
+  }));
+  restorePageScroll(y);
 }
 
 /** Current session snapshot, for hooks that need the active form's data. */

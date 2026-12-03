@@ -112,18 +112,26 @@ class MusicControllerTest {
     }
 
     @Test
-    void requestMusicDoesNotBlockTheCallingThreadDuringFetch() {
-        MusicController controller = new MusicController(new SlowService());
+    void requestMusicReturnsWhileTheFetchIsStillInFlight() throws Exception {
+        Gate gate = new Gate();
+        MusicController controller = new MusicController(new MusicBrainzService() {
+            @Override
+            public Either<FetchError, java.util.List<Album>> fetchTrending() {
+                gate.enter();
+                return Either.right(java.util.List.of(ABBEY));
+            }
+        });
 
-        long start = System.nanoTime();
         int gen = controller.requestMusic("trending", "");
-        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
 
         // The Krema handler runs on the UI thread: it must kick off the fetch
         // and return at once, never block on network I/O.
-        assertTrue(elapsedMs < 250,
-                "requestMusic blocked the calling thread for " + elapsedMs + "ms — UI-thread freeze");
-        assertTrue(gen > 0);
+        gate.awaitStarted();
+        assertEquals("pending", controller.pollMusicData(gen).status(),
+                "requestMusic returned only after the fetch finished — UI-thread freeze");
+
+        gate.release();
+        assertEquals("done", drainData(controller, gen).status());
     }
 
     @Test

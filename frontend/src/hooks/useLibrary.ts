@@ -1,23 +1,27 @@
 import { useEffect } from "react";
 import {
+  deleteCollection as deleteCollectionCommand,
   deleteLibraryItem,
   loadLibrary,
   pollLibraryArt,
   refreshLibraryArt,
+  saveCollection,
   saveLibraryItem,
+  setCollectionMember,
 } from "../bridge/commands";
 import {
   dropLibraryItem,
   failLibrary,
   finishLibrary,
   restoreLibrary,
+  setCollectionMembership,
   setLibraryArt,
   startLibraryLoad,
   upsertLibraryItem,
 } from "../app/actions";
 import { getState, useStore } from "../app/store";
-import type { LibraryForm, LibraryItem } from "../app/types";
-import type { LibraryDraft, LibraryReply } from "../bridge/types";
+import type { Collection, LibraryForm, LibraryItem } from "../app/types";
+import type { CollectionAccent, LibraryDraft, LibraryReply } from "../bridge/types";
 import { itemKey, libraryKey, nextStatus } from "../lib/library";
 import { messageOf } from "../lib/format";
 
@@ -53,8 +57,11 @@ export function useLibrary(): void {
       try {
         const reply = await loadLibrary();
         if (cancelled || seq !== writeSeq) return;
-        if (reply.status === "ok") finishLibrary(reply.items ?? []);
-        else failLibrary(reply.error || "Could not load My Lists.");
+        if (reply.status === "ok") {
+          finishLibrary(reply.items ?? [], reply.collections ?? []);
+        } else {
+          failLibrary(reply.error || "Could not load My Lists.");
+        }
       } catch (error) {
         if (!cancelled && seq === writeSeq) failLibrary(messageOf(error));
       }
@@ -119,6 +126,7 @@ function rowOf(draft: LibraryDraft): LibraryItem {
     progress: draft.progress ?? 0,
     note: draft.note ?? "",
     savedAt: draft.savedAt || new Date().toISOString(),
+    collectionIds: draft.collectionIds ?? [],
   };
 }
 
@@ -131,8 +139,11 @@ async function settle(
     const reply = await command();
     // A newer write already painted the store, and its reply carries this one.
     if (seq !== writeSeq) return;
-    if (reply.status === "ok") finishLibrary(reply.items ?? []);
-    else restoreLibrary(previous, reply.error || "Could not update My Lists.");
+    if (reply.status === "ok") {
+      finishLibrary(reply.items ?? [], reply.collections ?? []);
+    } else {
+      restoreLibrary(previous, reply.error || "Could not update My Lists.");
+    }
   } catch (error) {
     if (seq !== writeSeq) return;
     restoreLibrary(previous, messageOf(error));
@@ -231,4 +242,78 @@ export function useSavedItem(
     toggleWatchlist: () => toggle("watchlist"),
     toggleFavorite: () => toggle("favorite"),
   };
+}
+
+// ------------------------------------------------------------- the shelves
+
+/** What the collection page sends when it saves; blank id means "create". */
+export interface CollectionDraftInput {
+  id: string;
+  name: string;
+  accent: CollectionAccent;
+  blurb: string;
+}
+
+function failed(error: unknown): LibraryReply {
+  return {
+    status: "error",
+    error: messageOf(error),
+    items: [],
+    collections: [],
+  };
+}
+
+/**
+ * Create or rename a shelf. The reply is the whole page, so a successful save
+ * also repaints the lanes; a refused name stays inline on the page instead of
+ * becoming a library-wide error.
+ */
+export async function saveCollectionDraft(
+  draft: CollectionDraftInput
+): Promise<LibraryReply> {
+  const seq = ++writeSeq;
+  try {
+    const reply = await saveCollection(draft);
+    if (seq === writeSeq && reply.status === "ok") {
+      finishLibrary(reply.items ?? [], reply.collections ?? []);
+    }
+    return reply;
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** Delete a shelf; its members stay saved and become unfiled. */
+export async function deleteCollectionShelf(id: number): Promise<LibraryReply> {
+  const seq = ++writeSeq;
+  try {
+    const reply = await deleteCollectionCommand(id);
+    if (seq === writeSeq && reply.status === "ok") {
+      finishLibrary(reply.items ?? [], reply.collections ?? []);
+    }
+    return reply;
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/**
+ * The collection page's checkbox. Painted before the round-trip, like the star
+ * in My Lists, because it is one local SQLite write.
+ */
+export async function toggleCollectionMember(
+  collectionId: number,
+  item: LibraryItem
+): Promise<void> {
+  const key = itemKey(item);
+  const member = !item.collectionIds.includes(collectionId);
+  const previous = getState().library.items;
+  const seq = ++writeSeq;
+  setCollectionMembership(key, collectionId, member);
+  await settle(seq, previous, () => setCollectionMember({ collectionId, key, member }));
+}
+
+/** The shelves, for a page that only needs the list. */
+export function useCollections(): Collection[] {
+  return useStore((state) => state.library.collections);
 }

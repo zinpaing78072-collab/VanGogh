@@ -23,7 +23,7 @@ public final class ApiKeys {
     public static String tgdb() {
         String key = System.getenv("TGDB_API_KEY");
         return key == null || key.isEmpty()
-                ? "bfd1d68433f6086d6cf88eab01be2aa610b50fc932d8cd19fd4965e3e29d5af9"
+                ? "d01f1342bb53e07d0b179622bdf26e2d68cac241069191f6c362a77c8de03615"
                 : key;
     }
 }

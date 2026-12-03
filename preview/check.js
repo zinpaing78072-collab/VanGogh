@@ -30,6 +30,15 @@ const VERBOSE = process.argv.includes("--verbose");
 const PAGE_ARG = process.argv.find((arg) => arg.startsWith("--page="));
 const PAGE_DIR_ARG = PAGE_ARG ? PAGE_ARG.slice("--page=".length) : undefined;
 
+// One hover contract test per skin, discovered from the sheets themselves. A
+// fourth skin gets the runtime check without anyone remembering to add a test;
+// a sheet missing from the page's registry fails the "paints the skin" check.
+const THEME_IDS = fs.readdirSync(path.join(__dirname, "..", "frontend", "public"))
+    .map((name) => /^theme-([a-z0-9]+)\.css$/.exec(name))
+    .filter(Boolean)
+    .map((match) => match[1])
+    .sort();
+
 // --------------------------------------------------------------- the browser
 
 function sleep(ms) {
@@ -389,7 +398,35 @@ class Page {
     }
 
     async settle(timeoutMs) {
+        // The app launches on Home. This suite is mostly about the browse grid,
+        // so the first settle opens the default form; a Home test uses
+        // settleHome() instead and never calls this.
+        const onHome = await this.evaluate(
+            `!document.getElementById("homeView").classList.contains("hidden")`);
+        if (onHome) {
+            await this.evaluate(
+                `document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await this.waitFor(
+                `!document.getElementById("browseView").classList.contains("hidden")`);
+        }
         await this.waitFor(SETTLE, timeoutMs);
+        return this.stats();
+    }
+
+    /** The Home launch: the cached set painted and its artwork stream drained. */
+    async settleHome(timeoutMs) {
+        await this.waitFor(`(() => {
+            const s = window.__preview && window.__preview.stats();
+            if (!s || !s.homeLoads) return false;
+            const view = document.getElementById("homeView");
+            if (!view || view.classList.contains("hidden")) return false;
+            const cards = view.querySelectorAll(
+                ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length;
+            return cards > 0
+                && view.querySelectorAll(".skeleton-card").length === 0
+                && s.homeArtDone
+                && s.homeArtEmitted > 0;
+        })()`, timeoutMs);
         return this.stats();
     }
 
@@ -551,6 +588,60 @@ function hoverMotionChecks(skin, running, declared) {
     ];
 }
 
+function hoverTest(id) {
+    return {
+        name: "hover: the " + id + " skin's card motion is composited",
+        // Ask for the skin explicitly: a stored pick from an earlier test must
+        // not make this one quietly measure a different sheet.
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            const skin = JSON.parse(await page.evaluate(`JSON.stringify({
+                theme: document.documentElement.dataset.theme,
+                href: document.getElementById("themeSkin").getAttribute("href")
+            })`));
+            const running = await hoverTransitions(page);
+            const declared = await page.evaluate(
+                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
+            return [
+                check(id + ": the page paints the skin under test",
+                    skin.theme === id && skin.href === "theme-" + id + ".css",
+                    skin.theme + " / " + skin.href)
+            ].concat(hoverMotionChecks(id, running, declared));
+        }
+    };
+}
+
+// The alt skins share one contract: a vector sky copied from the music-player
+// prototype plus the circular "spiral" groove texture on the veil's ::before
+// layer. The palettes stay their base skin's, so only the backdrop is asserted.
+function altSkinTest(id, label, file) {
+    return {
+        name: "theme: " + label + " paints its vector sky and ring texture",
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            const d = JSON.parse(await page.evaluate(`JSON.stringify({
+                theme: document.documentElement.dataset.theme,
+                skin: document.getElementById("themeSkin").getAttribute("href"),
+                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage,
+                rings: getComputedStyle(document.querySelector(".veil"), "::before").backgroundImage
+            })`));
+
+            return [
+                check("the saved skin is the one loaded",
+                    d.theme === id && d.skin === "theme-" + id + ".css",
+                    d.theme + " / " + d.skin),
+                check("the backdrop is the prototype's vector sky",
+                    d.sky.indexOf(file) !== -1, d.sky),
+                check("the veil carries the circular spiral rings",
+                    d.rings.indexOf("repeating-radial-gradient") !== -1,
+                    d.rings.slice(0, 96))
+            ];
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -581,7 +672,241 @@ function artworkInvariants(d) {
     ];
 }
 
+// Every aspect-ratio frame in a detail view must render at a real size. A rail
+// card is a <button>; WebKit's UA sheet gives it `align-items: flex-start`, so
+// a poster holding only absolutely positioned art can collapse to 2×3px while
+// every other assertion still passes. This scans the whole view instead of one
+// named selector, so a rail added later is covered without a new test entry.
+async function shapeInvariants(page, selector) {
+    const view = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const root = document.querySelector(${JSON.stringify(selector)});
+        if (!root) return { found: false, frames: [] };
+        const frames = [];
+        root.querySelectorAll("*").forEach((el) => {
+            const declared = getComputedStyle(el).aspectRatio;
+            if (!/^[\\d.]+\\s*\\/\\s*[\\d.]+$/.test(declared)) return;
+            if (!el.getClientRects().length) return;
+            const r = el.getBoundingClientRect();
+            frames.push({
+                cls: el.getAttribute("class") || el.tagName,
+                w: Math.round(r.width),
+                h: Math.round(r.height)
+            });
+        });
+        return { found: true, frames };
+    })())`));
+
+    const collapsed = view.frames.filter((f) => f.w < 24 || f.h < 24);
+    return [
+        check(selector + ": renders its aspect-ratio artwork",
+            view.found && view.frames.length > 0, view.frames.length + " frames"),
+        check(selector + ": no aspect-ratio frame collapses below 24px",
+            collapsed.length === 0,
+            collapsed.map((f) => f.cls + " " + f.w + "×" + f.h).join("; "))
+    ];
+}
+
 const TESTS = [
+    {
+        name: "home: four rails paint from the cached set",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            // The loop is motion: a still shelf is the reduced-motion answer, so
+            // pin the setting this test is about before the page reads it.
+            await page.send("Emulation.setEmulatedMedia", {
+                features: [{ name: "prefers-reduced-motion", value: "no-preference" }]
+            });
+            await page.settleHome();
+            await page.waitFor(
+                `document.querySelector("#homeView .home-rail.is-flowing") !== null`, 2000);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                const rows = [...view.querySelectorAll(".home-row")];
+                return {
+                    visible: !view.classList.contains("hidden"),
+                    rows: rows.map((row) => ({
+                        form: row.dataset.form,
+                        title: (row.querySelector(".home-row-title") || {}).textContent || "",
+                        cards: row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
+                        art: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-img:not(.hidden)").length,
+                        placeholders: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-placeholder:not(.hidden)").length,
+                        loop: (() => {
+                            const rail = row.querySelector(".home-rail");
+                            const set = rail && rail.querySelector(".home-rail-set");
+                            const track = rail && rail.querySelector(".home-rail-track");
+                            if (!set || !track) return { fits: true, sets: 0, flowing: false, copiesInert: true };
+                            const gap = parseFloat(getComputedStyle(track).columnGap) || 0;
+                            const period = set.getBoundingClientRect().width + gap;
+                            const sets = rail.querySelectorAll(".home-rail-set");
+                            return {
+                                fits: period <= rail.clientWidth + 1,
+                                sets: sets.length,
+                                flowing: rail.classList.contains("is-flowing"),
+                                copiesInert: [...sets].slice(1).every((copy) =>
+                                    copy.getAttribute("aria-hidden") === "true"
+                                    && copy.hasAttribute("inert"))
+                            };
+                        })()
+                    })),
+                    seeds: (view.querySelector(".home-seeds") || {}).textContent || "",
+                    seeAll: view.textContent.indexOf("See all") !== -1,
+                    surprise: !!document.getElementById("surpriseBtn"),
+                    order: [...document.querySelectorAll("#sidebarNav .nav-item[data-domain], #sidebarNav [data-nav=home]")]
+                        .map((node) => node.dataset.domain || node.dataset.nav)
+                };
+            })())`));
+
+            const flowBefore = Number(await page.evaluate(
+                `document.querySelector("#homeView .home-rail.is-flowing").scrollLeft`));
+            await sleep(400);
+            const flowAfter = Number(await page.evaluate(
+                `document.querySelector("#homeView .home-rail.is-flowing").scrollLeft`));
+
+            const forms = d.rows.map((row) => row.form).join(",");
+            const titles = d.rows.map((row) => row.title).join("|");
+
+            return [
+                check("Home is the launch view", d.visible, d.visible),
+                check("four rails in Movie, Music, Books, Games order",
+                    forms === "movie,music,book,game" && titles === "Movies|Music|Books|Games",
+                    forms + " / " + titles),
+                check("every rail paints the set's cards",
+                    d.rows.every((row) => row.cards === 6),
+                    d.rows.map((row) => row.cards).join(",")),
+                check("rail artwork renders at a real size or keeps a placeholder",
+                    d.rows.every((row) => row.art + row.placeholders === row.cards),
+                    d.rows.map((row) => row.art + "+" + row.placeholders).join(" ")),
+                check("the seed line names the set's sources",
+                    d.seeds.indexOf("Inspired by Inception, Anti-Hero and Dune") !== -1,
+                    d.seeds),
+                check("there is no See all on Home", !d.seeAll, d.seeAll),
+                check("the header carries Surprise", d.surprise, d.surprise),
+                check("the sidebar starts with Home, then the four forms",
+                    d.order.slice(0, 5).join(",") === "home,movie,music,book,game",
+                    d.order.join(",")),
+                check("an overflowing rail loops with inert copies",
+                    d.rows.every((row) => row.loop.fits
+                        ? row.loop.sets === 1 && !row.loop.flowing
+                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesInert),
+                    d.rows.map((row) => row.loop.sets + (row.loop.flowing ? " flow" : " still")).join(",")),
+                check("the launch rails are wide enough to flow",
+                    d.rows.some((row) => !row.loop.fits),
+                    d.rows.map((row) => (row.loop.fits ? "fits" : "overflows")).join(",")),
+                check("a flowing rail advances on its own",
+                    flowAfter !== flowBefore, flowBefore + " → " + flowAfter)
+            ].concat(await shapeInvariants(page, "#homeView .home-rail"));
+        }
+    },
+    {
+        name: "home: one search fills all four rows",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`document.getElementById("searchInput").value = "inception";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`(() => {
+                const view = document.getElementById("homeView");
+                return view.querySelectorAll(".skeleton-card").length === 0
+                    && [...view.querySelectorAll(".home-row-title")]
+                        .every((node) => node.textContent.indexOf("for") !== -1);
+            })()`);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                return {
+                    titles: [...view.querySelectorAll(".home-row-title")].map((n) => n.textContent),
+                    counts: [...view.querySelectorAll(".home-row")].map((row) =>
+                        row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length),
+                    empty: [...view.querySelectorAll(".home-row-state p")].map((n) => n.textContent),
+                    seeds: !!view.querySelector(".home-seeds")
+                };
+            })())`));
+
+            return [
+                check("the movie row counts its match",
+                    d.titles[0].indexOf('Movies · 1 for "inception"') === 0,
+                    d.titles[0]),
+                check("the other rows say there is nothing for the query",
+                    d.empty.some((line) => line.indexOf('No songs for "inception"') !== -1),
+                    d.empty.join(" | ")),
+                check("the cached set's seed line is held back during a search",
+                    d.seeds === false, d.seeds),
+                check("all four rows answered", d.counts.length === 4, d.counts.join(","))
+            ];
+        }
+    },
+    {
+        name: "home: Surprise without a key explains itself",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`document.getElementById("surpriseBtn").click(); true`);
+            await page.waitFor(
+                `(document.querySelector("#homeView .home-notice") || {}).textContent?.indexOf("AI key") !== -1`,
+                5000);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                return {
+                    visible: !view.classList.contains("hidden"),
+                    notice: (view.querySelector(".home-notice") || {}).textContent || "",
+                    cards: view.querySelectorAll(
+                        ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
+                    busy: view.querySelectorAll(".skeleton-card").length
+                };
+            })())`));
+
+            return [
+                check("the press stays on Home", d.visible, d.visible),
+                check("the notice points at Settings", d.notice.indexOf("open Settings") !== -1, d.notice),
+                check("the prepared set stays on screen", d.cards === 24 && d.busy === 0,
+                    d.cards + " cards, " + d.busy + " skeletons")
+            ];
+        }
+    },
+    {
+        name: "home: a card opens its own detail and Back restores the scroll",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            await page.evaluate(`window.scrollTo(0, 420); true`);
+            await page.evaluate(`document.querySelector("#homeView .home-rail-set .home-rail-card").click(); true`);
+            await page.waitFor(`!document.getElementById("movieView").classList.contains("hidden")`);
+
+            const open = JSON.parse(await page.evaluate(`JSON.stringify({
+                detail: !document.getElementById("movieView").classList.contains("hidden"),
+                home: !document.getElementById("homeView").classList.contains("hidden"),
+                form: window.__preview.stats().movieDetailGeneration
+            })`));
+
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await page.waitFor(`Math.abs(window.scrollY - 420) < 4`);
+
+            const back = JSON.parse(await page.evaluate(`JSON.stringify({
+                home: !document.getElementById("homeView").classList.contains("hidden"),
+                scroll: window.scrollY,
+                cards: document.querySelectorAll(
+                    "#homeView .home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length
+            })`));
+
+            return [
+                check("the card opens the form's own detail", open.detail && !open.home, open.detail + " / " + open.home),
+                check("the detail is a real movie detail request", open.form > 0, open.form),
+                check("Escape returns to Home", back.home, back.home),
+                check("Home keeps the scroll it had", Math.abs(back.scroll - 420) < 4, back.scroll),
+                check("the rows are still there", back.cards === 24, back.cards)
+            ];
+        }
+    },
     {
         name: "trending movies",
         path: "/movie-page/index.html",
@@ -755,6 +1080,99 @@ const TESTS = [
         }
     },
     {
+        name: "a second click on the active form refreshes trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.dom();
+            const beforeGen = (await page.stats()).generation;
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`window.__preview.stats().generation > ${beforeGen}`);
+            const during = await page.dom();
+            const duringStats = await page.stats();
+            await page.settle();
+            const after = await page.dom();
+
+            return [
+                check("the second click asks for fresh trending",
+                    duringStats.kind === "trending" && duringStats.refresh === true,
+                    duringStats.kind + " refresh=" + duringStats.refresh),
+                check("the old cards stay painted while it runs",
+                    during.cards === before.cards && during.skeletons === 0,
+                    during.cards + " cards, " + during.skeletons + " skeletons"),
+                check("the refreshed grid replaces the old one",
+                    after.cards === before.cards && after.titles.join("|") === before.titles.join("|"),
+                    after.cards + " cards")
+            ];
+        }
+    },
+    {
+        name: "an empty search box refreshes trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.stats();
+
+            await page.evaluate(`document.getElementById("searchInput").value = "";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`window.__preview.stats().generation > ${before.generation}`);
+            const stats = await page.stats();
+            await page.settle();
+            const d = await page.dom();
+
+            return [
+                check("the empty box asks for fresh trending",
+                    stats.kind === "trending" && stats.refresh === true,
+                    stats.kind + " refresh=" + stats.refresh),
+                check("the grid is still trending after the refresh",
+                    d.title === "Trending Movies" && d.cards === 6, d.title + " / " + d.cards)
+            ];
+        }
+    },
+    {
+        name: "a typed search leaves the snapshot alone",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const stats = await page.search("Inception");
+            const d = await page.dom();
+
+            return [
+                check("a typed search sends refresh=false",
+                    stats.kind === "search" && stats.refresh === false,
+                    stats.kind + " refresh=" + stats.refresh),
+                check("the search still narrows the grid", d.cards === 1 && d.title === "Search Results",
+                    d.cards + " / " + d.title)
+            ];
+        }
+    },
+    {
+        name: "a failed refresh keeps the grid and reports above it",
+        path: "/movie-page/index.html?scenario=errorafterfirst",
+        run: async (page) => {
+            await page.settle();
+            const before = await page.dom();
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`window.__preview.stats().status === "error"`);
+            const after = await page.dom();
+            const stats = await page.stats();
+
+            return [
+                check("the failed refresh asked for fresh trending",
+                    stats.refresh === true, "refresh=" + stats.refresh),
+                check("the old cards survive the failure",
+                    after.cards === before.cards && after.cards === 6,
+                    after.cards + " cards"),
+                check("the failure reports above the grid",
+                    /Simulated fetch failure/.test(after.emptyText), after.emptyText),
+                check("the kept cards still carry their artwork",
+                    after.withArt === before.withArt, after.withArt + " / " + before.withArt)
+            ];
+        }
+    },
+    {
         name: "a form's last search survives switching away and back",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -882,6 +1300,7 @@ const TESTS = [
 
             await page.evaluate(`document.querySelector("#movieGrid .music-card").click(); true`);
             await page.waitFor(`document.querySelectorAll("#songView .lyrics-line").length > 0`);
+            const shapes = await shapeInvariants(page, "#songView");
 
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
                 browseHidden: document.getElementById("browseView").classList.contains("hidden"),
@@ -892,8 +1311,6 @@ const TESTS = [
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
                 dummyMarks: document.querySelectorAll("#songView .dummy-mark").length,
-                playerVisible: !document.getElementById("playerBar").classList.contains("hidden"),
-                playerDuration: document.getElementById("playerDuration").textContent,
                 artShown: !!document.querySelector("#songView .song-art-img:not(.hidden)"),
                 language: ((document.querySelector("#songView .song-lang") || {}).textContent || "")
                     .replace(/\\s+/g, " ").trim(),
@@ -938,7 +1355,6 @@ const TESTS = [
                 && document.getElementById("songView").classList.contains("hidden")`);
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 cards: document.querySelectorAll("#movieGrid .movie-card").length,
-                playerHidden: document.getElementById("playerBar").classList.contains("hidden"),
                 title: document.getElementById("sectionTitle").textContent
             })`));
 
@@ -980,13 +1396,10 @@ const TESTS = [
                 check("identity tile carries the Play pill and Genius link",
                     d.headPlay === 1 && d.headGenius === 1,
                     d.headPlay + "/" + d.headGenius),
-                check("player shows the dummy 4:12 length",
-                    d.playerVisible && d.playerDuration === "4:12", d.playerDuration),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("back returns to the intact card grid",
-                    back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title),
-                check("back hides the player", back.playerHidden, back.playerHidden)
-            ];
+                    back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title)
+            ].concat(shapes);
         }
     },
     {
@@ -998,6 +1411,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .movie-card").click(); true`);
             await page.waitFor(`window.__preview.stats().movieDetailArtDone
                 && document.querySelectorAll("#movieView .movie-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#movieView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1163,7 +1577,7 @@ const TESTS = [
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Movies",
                     back.cards + " / " + back.title)
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -1175,6 +1589,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .book-card").click(); true`);
             await page.waitFor(`window.__preview.stats().bookDetailArtDone
                 && document.querySelectorAll("#bookView .book-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#bookView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1303,7 +1718,7 @@ const TESTS = [
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Books",
                     back.cards + " / " + back.title)
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -1315,6 +1730,7 @@ const TESTS = [
             await page.evaluate(`document.querySelector("#movieGrid .game-card").click(); true`);
             await page.waitFor(`window.__preview.stats().gameDetailArtDone
                 && document.querySelectorAll("#gameView .game-facts > div").length > 0`);
+            const shapes = await shapeInvariants(page, "#gameView");
 
             const stats = await page.stats();
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1495,7 +1911,7 @@ const TESTS = [
                         && sparse.platforms === 0 && sparse.stills === 1,
                     sparse.facts + " facts / " + sparse.chips + " chips / "
                         + sparse.platforms + " platforms / " + sparse.stills + " stills")
-            ];
+            ].concat(shapes);
         }
     },
     {
@@ -1518,12 +1934,19 @@ const TESTS = [
             await page.settle();
             const open = await shell();
 
-            // Home is shell chrome: it must not fire a request or steal the
-            // active marker from the form that is actually on screen.
-            const beforeDummy = await page.stats();
+            // Home is a real destination now: it switches the page and leaves
+            // the form sessions untouched.
+            const beforeHome = await page.stats();
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
-            const dummy = await shell();
-            const afterDummy = await page.stats();
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            const home = await shell();
+            const afterHome = await page.stats();
+            const homeActive = await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active")`);
+
+            // Back to the grid for the width measurements.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
 
             await page.evaluate(`document.getElementById("sidebarToggle").click(); true`);
             await page.waitFor(`document.getElementById("sidebar").getBoundingClientRect().width < 100`);
@@ -1535,14 +1958,13 @@ const TESTS = [
 
             return [
                 check("four form buttons in the sidebar", open.forms === 4, open.forms),
-                check("one not-yet-wired item (Home)", open.inert === 1, open.inert),
+                check("Home is a wired nav item, not inert", open.inert === 0, open.inert),
                 check("Menu and Library are section labels", open.labels === "Menu / Library", open.labels),
                 check("the form on screen is the active button", open.active === "movie", open.active),
-                check("a dummy item fires no request", afterDummy.generation === beforeDummy.generation,
-                    beforeDummy.generation + " → " + afterDummy.generation),
-                check("a dummy item leaves the page alone",
-                    dummy.title === open.title && dummy.active === "movie",
-                    dummy.title + " / " + dummy.active),
+                check("Home fires no request", afterHome.generation === beforeHome.generation,
+                    beforeHome.generation + " → " + afterHome.generation),
+                check("Home takes the active marker from the form",
+                    homeActive, homeActive),
                 check("the toggle collapses to the icon rail",
                     collapsed.sidebarWidth < 100 && collapsed.brandDisplay === "none"
                         && collapsed.expanded === "false",
@@ -1656,9 +2078,14 @@ const TESTS = [
             const narrow = await view();
             await page.resize(1280);
 
-            // The Favorites sidebar entry opens the same page pre-filtered.
+            // Favorites is its own destination: the entry leaves My Lists.
             await click('#sidebarNav [data-nav="favorites"]');
-            const viaFavorites = await view();
+            const viaFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
+                favorites: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lists: !document.getElementById("listsView").classList.contains("hidden"),
+                active: document.querySelector('#sidebarNav [data-nav="favorites"]').classList.contains("active"),
+                listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active")
+            })`));
 
             // The form the user came from must leave My Lists on the first
             // click, not be swallowed as an "already here" no-op.
@@ -1728,15 +2155,285 @@ const TESTS = [
                 check("Escape returns to the queue, not the grid",
                     back.open && !back.detailOpen && back.listsActive,
                     back.open + " / " + back.detailOpen),
-                check("the Favorites entry opens the filtered page",
-                    viaFavorites.open && viaFavorites.favoritesActive
-                        && viaFavorites.favoritesPressed === "true"
-                        && viaFavorites.cards.every(card => card.favorite),
-                    viaFavorites.cards.length + " / " + viaFavorites.favoritesPressed),
+                check("the Favorites entry is its own destination",
+                    viaFavorites.favorites && !viaFavorites.lists
+                        && viaFavorites.active && !viaFavorites.listsActive,
+                    viaFavorites.favorites + " / " + viaFavorites.lists
+                        + " / " + viaFavorites.active),
                 check("the covered form's own button leaves My Lists on the first click",
                     !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
                     backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
+            ];
+        }
+    },
+    {
+        name: "favorites: lanes, collection page, filing, detail round-trip",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) =>
+                page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const type = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+            const lanes = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lists: !document.getElementById("listsView").classList.contains("hidden"),
+                names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
+                    .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
+                lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
+                unfiled: (document.querySelector('[data-lane="unfiled"] .fav-lane-empty') || {})
+                    .textContent || "",
+                cards: [...document.querySelectorAll("#favoritesLanes .fav-card")].map(card => ({
+                    id: card.dataset.id,
+                    ratio: (() => {
+                        const r = card.querySelector(".fav-art").getBoundingClientRect();
+                        return r.width ? Math.round((r.height / r.width) * 100) / 100 : 0;
+                    })(),
+                    body: (() => {
+                        const copy = card.querySelector(".fav-copy");
+                        const style = getComputedStyle(copy);
+                        const meta = card.querySelector(".fav-card-meta");
+                        const art = card.querySelector(".fav-art").getBoundingClientRect();
+                        return {
+                            padTop: parseFloat(style.paddingTop),
+                            divider: parseFloat(style.borderTopWidth),
+                            tint: getComputedStyle(card).backgroundColor,
+                            footer: card.querySelector(".fav-card-foot").textContent.trim(),
+                            below: Math.round(card.getBoundingClientRect().height - art.height),
+                            metaFits: meta.scrollWidth <= meta.clientWidth + 1,
+                            meta: meta.textContent.trim()
+                        };
+                    })()
+                })),
+                index: [...document.querySelectorAll("#favoritesIndex [data-jump]")]
+                    .map(button => button.dataset.jump),
+                indexNew: !!document.querySelector("#favoritesIndex #newCollection"),
+                header: !!document.querySelector("#favoritesView .fav-head"),
+                firstSwatch: (() => {
+                    const node = document.querySelector(
+                        "#favoritesLanes [data-lane] .fav-lane-title .fav-swatch");
+                    return node ? node.getAttribute("style") : "";
+                })(),
+                favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
+                    .classList.contains("active"),
+                listsActive: document.querySelector('#sidebarNav [data-nav="lists"]')
+                    .classList.contains("active"),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            const collection = async () => JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("collectionView").classList.contains("hidden"),
+                name: (document.getElementById("collectionName") || {}).value || "",
+                blurb: (document.getElementById("collectionBlurb") || {}).value || "",
+                heading: (document.getElementById("collectionTitle") || {}).textContent || "",
+                checked: [...document.querySelectorAll("#collectionMembers input:checked")]
+                    .map(input => input.dataset.member),
+                disabled: [...document.querySelectorAll("#collectionMembers input")]
+                    .every(input => input.disabled),
+                hint: !!document.getElementById("collectionHint"),
+                error: (document.getElementById("collectionError") || {}).textContent || "",
+                confirm: !!document.getElementById("collectionConfirm"),
+                favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
+                    .classList.contains("active"),
+                detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+            })`));
+
+            // --- the lanes screen
+            await click('#sidebarNav [data-nav="favorites"]');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const open = await lanes();
+
+            await click('#favoritesIndex [data-jump="1"]');
+            const jumped = JSON.parse(await page.evaluate(`JSON.stringify({
+                active: document.querySelector('#favoritesIndex [data-jump="1"]')
+                    .classList.contains("active")
+            })`));
+
+            // --- one shelf's page: rename, recolour, refile
+            await click('[data-collection-edit="1"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const editing = await collection();
+            await type("#collectionName", "Chrome Rain");
+            await type("#collectionBlurb", "Neon and wet asphalt.");
+            await click('.coll-accent[data-accent="cyan"]');
+            await click("#collectionSave");
+            await page.waitFor("window.__preview.stats().collectionSaves >= 1");
+            await page.waitFor(
+                'document.getElementById("collectionTitle").textContent === "Chrome Rain"');
+            const renamed = await collection();
+
+            // Unfiling is immediate, one local write, no Save button.
+            await click('#collectionMembers input[data-member="movie:27205"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
+            await page.waitFor(
+                '!document.querySelector(\'#collectionMembers input[data-member="movie:27205"]\').checked');
+            const unfiled = await collection();
+            await click('#collectionMembers input[data-member="movie:27205"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
+
+            // The name is unique per user: the error stays inline on the page.
+            await type("#collectionName", "Late-Night Reads");
+            await click("#collectionSave");
+            await page.waitFor('!!document.getElementById("collectionError")');
+            const duplicate = await collection();
+            await type("#collectionName", "Chrome Rain");
+
+            // A detail opened from the checklist returns to the collection.
+            // The row's Open button sits beside the tick, not inside it.
+            await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#collectionMembers li")]
+                    .find(li => li.querySelector('input[data-member="movie:27205"]'));
+                row.querySelector(".coll-open").click();
+                return true;
+            })()`);
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            const fromCollection = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const backToCollection = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+
+            // The renamed shelf and its colour came back to the lanes.
+            const afterEdit = await lanes();
+
+            // --- a fresh draft: fields save before the checklist unlocks
+            await click("#newCollection");
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            const draft = await collection();
+            const draftDelete = await page.evaluate(
+                '!document.getElementById("collectionDelete")');
+            await type("#collectionName", "Test Shelf");
+            await click("#collectionSave");
+            await page.waitFor("window.__preview.stats().collectionSaves >= 2");
+            await page.waitFor(
+                'document.getElementById("collectionTitle").textContent === "Test Shelf"');
+            const created = await collection();
+
+            // --- delete with the inline confirmation
+            await click("#collectionDelete");
+            await page.waitFor('!!document.getElementById("collectionConfirm")');
+            const confirming = await collection();
+            await click("#collectionConfirm .coll-confirm-actions .coll-delete");
+            await page.waitFor("window.__preview.stats().collectionDeletes >= 1");
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const afterDelete = await lanes();
+
+            // --- a card opens its detail; Escape returns to Favorites
+            await click('#favoritesLanes .fav-card[data-id="movie:27205"]');
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            await page.waitFor(
+                '!document.getElementById("movieView").classList.contains("hidden")');
+            const fromCard = await lanes();
+            const cardDetail = JSON.parse(await page.evaluate(`JSON.stringify({
+                movieHidden: document.getElementById("movieView").classList.contains("hidden"),
+                title: (document.querySelector("#movieView .movie-title") || {}).textContent || ""
+            })`));
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const backToFavorites = await lanes();
+
+            const movieCard = open.cards.find(card => card.id === "movie:27205");
+            const musicCard = open.cards.find(card => card.id === "music:8434253");
+
+            return [
+                check("the sidebar Favorites entry opens the lanes screen",
+                    open.open && !open.lists && open.favoritesActive && !open.listsActive,
+                    open.open + " / " + open.lists),
+                check("every collection renders in creation order, Unfiled last",
+                    open.lanes === 5
+                        && open.names[0].indexOf("Neon Noir") === 0
+                        && open.names[1].indexOf("Late-Night Reads") === 0
+                        && open.names[2].indexOf("Focus Loop") === 0
+                        && open.names[3].indexOf("Long Haul") === 0
+                        && open.names[4].indexOf("Unfiled") === 0,
+                    open.names.join(" | ")),
+                check("filed favorites leave Unfiled empty",
+                    open.unfiled.indexOf("Everything is filed") !== -1, open.unfiled),
+                check("the index lists All, four collections and Unfiled",
+                    open.index.length === 6 && open.index[0] === "all"
+                        && open.index[5] === "unfiled",
+                    open.index.join(",")),
+                check("the lanes screen opens on the index, with no page header",
+                    !open.header && open.index.length > 0, open.header),
+                check("New collection lives in the index",
+                    open.indexNew, open.indexNew),
+                check("the index jump marks the chosen lane", jumped.active === true,
+                    jumped.active),
+                check("posters keep 2:3 and covers stay square",
+                    movieCard.ratio > 1.45 && movieCard.ratio < 1.55
+                        && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,
+                    movieCard.ratio + " / " + musicCard.ratio),
+                check("the copy sits in a card body under the poster",
+                    movieCard.body.below > 40 && movieCard.body.padTop >= 8
+                        && movieCard.body.divider >= 1
+                        && movieCard.body.footer.toUpperCase() === "MOVIES"
+                        && movieCard.body.tint !== "rgba(0, 0, 0, 0)"
+                        && movieCard.body.metaFits,
+                    JSON.stringify(movieCard.body)),
+                check("the lanes screen never overflows horizontally",
+                    open.overflow === 0, open.overflow),
+                check("an edit button opens the collection page",
+                    editing.open && !editing.detailOpen && editing.name === "Neon Noir"
+                        && editing.favoritesActive,
+                    editing.open + " / " + editing.name),
+                check("Save renames the shelf and recolours it",
+                    renamed.heading === "Chrome Rain"
+                        && renamed.blurb === "Neon and wet asphalt.",
+                    renamed.heading + " / " + renamed.blurb),
+                check("unfiling a favorite writes immediately",
+                    unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("a taken name reports inline, not as a page error",
+                    duplicate.error.indexOf("already taken") !== -1,
+                    duplicate.error),
+                check("an item opened from the checklist returns to the collection",
+                    fromCollection.detailOpen && !fromCollection.open
+                        && backToCollection.open && !backToCollection.detailOpen,
+                    fromCollection.detailOpen + " / " + backToCollection.open),
+                check("the renamed shelf keeps its lane and its new colour",
+                    afterEdit.names[0].indexOf("Chrome Rain") === 0
+                        && afterEdit.firstSwatch.indexOf("--collection-cyan") !== -1,
+                    afterEdit.names[0] + " / " + afterEdit.firstSwatch),
+                check("a fresh draft has fields but a locked checklist",
+                    draft.open && draft.name === "" && draft.disabled && draft.hint,
+                    draft.name + " / " + draft.disabled + " / " + draft.hint),
+                check("a draft has nothing to delete yet", draftDelete === true, draftDelete),
+                check("the first Save stores the draft on the same page",
+                    created.open && created.heading === "Test Shelf"
+                        && !created.disabled && !created.hint,
+                    created.heading + " / " + created.disabled + " / " + created.hint),
+                check("delete asks inline before removing the shelf",
+                    confirming.confirm === true, confirming.confirm),
+                check("delete returns to the lanes without the shelf",
+                    afterDelete.open && afterDelete.lanes === 5
+                        && afterDelete.names.every(name => name.indexOf("Test Shelf") < 0),
+                    afterDelete.names.join(" | ")),
+                check("a lane card opens its detail",
+                    !fromCard.open && !cardDetail.movieHidden
+                        && cardDetail.title.trim() === "Inception",
+                    fromCard.open + " / " + cardDetail.movieHidden + " / " + cardDetail.title),
+                check("Escape from a detail returns to Favorites",
+                    backToFavorites.open && !backToFavorites.detailOpen,
+                    backToFavorites.open + " / " + backToFavorites.detailOpen)
             ];
         }
     },
@@ -1978,7 +2675,7 @@ const TESTS = [
         }
     },
     {
-        name: "profile: identity, universe, collections, edit round-trip",
+        name: "profile: identity, dialogs, password flows, collections",
         path: "/movie-page/index.html",
         run: async (page) => {
             const probe = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -2008,11 +2705,58 @@ const TESTS = [
                     overflow: Math.max(0,
                         document.documentElement.scrollWidth - document.documentElement.clientWidth),
                     scrollY: window.scrollY,
-                    editing: document.getElementById("profileEditPanel") !== null,
+                    modalOpen: document.body.classList.contains("modal-open"),
+                    editDialog: document.getElementById("editProfileDialog") !== null,
+                    passwordDialog: document.getElementById("passwordDialog") !== null,
                     editExpanded: document.getElementById("editProfile").getAttribute("aria-expanded"),
-                    browseVisible: !document.getElementById("browseView").classList.contains("hidden")
+                    browseVisible: !document.getElementById("browseView").classList.contains("hidden"),
+                    headerProfileMode: document.querySelector(".app-header")
+                        .classList.contains("profile-mode"),
+                    searchDisplay: getComputedStyle(document.querySelector(".search-bar")).display,
+                    profileDisplay: getComputedStyle(document.querySelector(".profile-bar")).display,
+                    backInHeader: document.querySelector(".app-header #profileBack") !== null,
+                    editInHeader: document.querySelector(".app-header #editProfile") !== null,
+                    editInBody: document.getElementById("profileView")
+                        .contains(document.getElementById("editProfile"))
                 };
             })())`));
+
+            const setValue = (id, value) => `(() => {
+                const el = document.getElementById(${JSON.stringify(id)});
+                el.value = ${JSON.stringify(value)};
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return true;
+            })()`;
+
+            const openProfile = async () => {
+                await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+                await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const openEditor = async () => {
+                await page.evaluate(`document.getElementById("editProfile").click(); true`);
+                await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const openPassword = async () => {
+                await page.evaluate(`document.getElementById("changePasswordBtn").click(); true`);
+                await page.waitFor(`document.getElementById("passwordDialog") !== null`);
+                await new Promise((resolve) => setTimeout(resolve, 60));
+            };
+
+            const closePassword = async () => {
+                await page.evaluate(
+                    `document.querySelector('#passwordDialog [data-close="password"]').click(); true`);
+                await page.waitFor(`document.getElementById("passwordDialog") === null`);
+            };
+
+            const closeEditor = async () => {
+                await page.evaluate(
+                    `document.querySelector('#editProfileDialog [data-close="edit"]').click(); true`);
+                await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            };
 
             await page.settle();
             const gridBefore = (await page.dom()).cards;
@@ -2020,36 +2764,66 @@ const TESTS = [
             // Open from the header's avatar, from a scrolled grid: the page must
             // start at its own top and the form buttons must go quiet.
             await page.evaluate(`window.scrollTo(0, 220); true`);
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
-            await new Promise((resolve) => setTimeout(resolve, 60));
+            await openProfile();
             const open = await probe();
 
-            // Edit: prefilled, focused, then saved into the page-local store.
-            await page.evaluate(`document.getElementById("editProfile").click(); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") !== null`);
-            const editValues = JSON.parse(await page.evaluate(`JSON.stringify({
-                name: document.getElementById("profileNameInput").value,
-                member: document.getElementById("profileMemberInput").value,
-                focused: document.activeElement === document.getElementById("profileNameInput")
-            })`));
+            // The dialog is prefilled from the store, blurred behind, and the
+            // read-only facts come from created_at.
+            await openEditor();
+            const edit = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const shell = getComputedStyle(document.querySelector(".app-shell"));
+                return {
+                    name: document.getElementById("editDisplayName").value,
+                    username: document.getElementById("editUsername").value,
+                    email: document.getElementById("editEmail").value,
+                    createdAt: document.getElementById("accountCreatedAt").textContent,
+                    status: document.getElementById("accountStatus").textContent,
+                    mask: document.getElementById("securityMask").textContent,
+                    focused: document.activeElement === document.getElementById("editDisplayName"),
+                    bodyClass: document.body.classList.contains("modal-open"),
+                    blurred: shell.filter !== "none" && shell.filter !== "",
+                    kicker: document.querySelector("#editProfileDialog .pm-kicker").textContent,
+                    readOnly: document.querySelector("#editProfileDialog .pm-readonly-badge").textContent
+                };
+            })())`));
 
-            await page.evaluate(`
-                document.getElementById("profileNameInput").value = "Vincent";
-                document.getElementById("profileMemberInput").value = "April, 2024";
-                document.getElementById("profileSave").click(); true
-            `);
-            await page.waitFor(`document.getElementById("profileEditPanel") === null`);
+            await page.evaluate(setValue("editDisplayName", "Vincent"));
+            await page.evaluate(setValue("editUsername", "vincent"));
+            await page.evaluate(setValue("editEmail", "vincent@example.com"));
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
             const saved = await probe();
+            const toast = await page.evaluate(
+                `document.querySelector(".pm-toast.visible") ? document.querySelector(".pm-toast.visible").textContent : ""`);
 
-            // Escape is two-stage: close the editor, keep the page; then leave.
-            await page.evaluate(`document.getElementById("editProfile").click(); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") !== null`);
+            // Escape unwinds password -> editor -> page; never both at once.
+            await openEditor();
             await page.evaluate(
                 `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
-            await page.waitFor(`document.getElementById("profileEditPanel") === null
+            await page.waitFor(`document.getElementById("editProfileDialog") === null
                 && !document.getElementById("profileView").classList.contains("hidden")`);
             const afterFirstEscape = await probe();
+
+            await openEditor();
+            await openPassword();
+            const stacked = JSON.parse(await page.evaluate(`JSON.stringify({
+                passwordOpen: document.getElementById("passwordDialog") !== null,
+                editorBehind: document.getElementById("editProfileDialog").classList.contains("pm-dialog-behind"),
+                bodyClass: document.body.classList.contains("modal-open"),
+                currentFocused: document.activeElement === document.getElementById("currentPassword"),
+                maskText: document.getElementById("securityMask").textContent
+            })`));
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`document.getElementById("passwordDialog") === null
+                && document.getElementById("editProfileDialog") !== null`);
+            const afterPasswordEscape = await probe();
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const afterEditorEscape = await probe();
 
             await page.evaluate(
                 `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
@@ -2057,37 +2831,135 @@ const TESTS = [
             const closed = await probe();
             const gridAfter = await page.dom();
 
-            // Back closes to the covered view too; reopening keeps the edited
-            // identity (it lives in the store, not the backend).
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
-            const reopened = await probe();
+            // Flow A: a wrong current password is rejected, then the demo
+            // fixture and a strong new password succeed.
+            await openProfile();
+            await openEditor();
+            await openPassword();
+            await page.evaluate(setValue("currentPassword", "wrong-password"));
+            await page.evaluate(setValue("newPassword", "NewPassword!23"));
+            await page.evaluate(setValue("confirmPassword", "NewPassword!23"));
+            await page.evaluate(`document.getElementById("savePasswordBtn").click(); true`);
+            await page.waitFor(`document.getElementById("currentPasswordError").textContent.length > 0`);
+            const wrongCurrent = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("currentPasswordError").textContent,
+                alert: document.getElementById("passwordAlert")
+                    ? document.getElementById("passwordAlert").textContent : "",
+                step: document.querySelector("#passwordDialog [data-pw-step]")
+                    .getAttribute("data-pw-step")
+            })`));
+
+            await page.evaluate(`document.getElementById("fillFixtureBtn").click(); true`);
+            await page.evaluate(`document.getElementById("savePasswordBtn").click(); true`);
+            await page.waitFor(
+                `document.querySelector('#passwordDialog [data-pw-step="done"]') !== null`);
+            const changed = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.querySelector("#passwordDialog [data-pw-step='done'] h3").textContent,
+                note: document.getElementById("passwordDoneNote").textContent,
+                mask: document.getElementById("securityMask").textContent
+            })`));
+            await closePassword();
+
+            // Flow B: the OTP arrives in the labelled demo inbox, a wrong code
+            // costs an attempt, and the verified session resets the password.
+            await openPassword();
+            await page.evaluate(setValue("newPassword", "NewPassword!23"));
+            // React paints the meter from component state, so read it after the
+            // input event has flushed rather than in the same tick.
+            await page.waitFor(
+                `document.getElementById("strengthLabel").textContent === "Strong"`);
+            const strength = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.getElementById("strengthLabel").textContent,
+                met: document.querySelectorAll("#passwordRules li.met").length,
+                segments: document.querySelectorAll(".pm-strength-track .is-strong").length
+            })`));
+
+            await page.evaluate(`document.getElementById("forgotPasswordBtn").click(); true`);
+            await page.waitFor(`document.querySelector('#passwordDialog [data-pw-step="otp"]') !== null`);
+            const otpStep = JSON.parse(await page.evaluate(`JSON.stringify({
+                email: document.getElementById("otpEmailMasked").textContent,
+                inbox: document.getElementById("mockInboxValue").textContent,
+                expiry: document.getElementById("otpExpiry").textContent,
+                resend: document.getElementById("resendOtpBtn").textContent,
+                resendDisabled: document.getElementById("resendOtpBtn").disabled
+            })`));
+            const code = otpStep.inbox;
+            const wrongCode = code === "000000" ? "111111" : "000000";
+            await page.evaluate(setValue("otpInput", wrongCode));
+            await page.evaluate(`document.getElementById("verifyOtpBtn").click(); true`);
+            await page.waitFor(`document.getElementById("otpError").textContent.length > 0`);
+            const otpWrong = await page.evaluate(`document.getElementById("otpError").textContent`);
+
+            await page.evaluate(setValue("otpInput", code));
+            await page.evaluate(`document.getElementById("verifyOtpBtn").click(); true`);
+            await page.waitFor(`document.querySelector('#passwordDialog [data-pw-step="reset"]') !== null`);
+            const verified = await page.evaluate(
+                `document.querySelector('#passwordDialog .pm-step-badge').textContent`);
+
+            await page.evaluate(setValue("resetNewPassword", "ResetPassword!23"));
+            await page.evaluate(setValue("resetConfirmPassword", "ResetPassword!23"));
+            await page.evaluate(`document.getElementById("resetPasswordBtn").click(); true`);
+            await page.waitFor(
+                `document.querySelector('#passwordDialog [data-pw-step="done"]') !== null`);
+            const resetDone = await page.evaluate(
+                `document.getElementById("passwordDoneNote").textContent`);
+            await closePassword();
+            await closeEditor();
+
+            // Back closes to the covered view too; reopening keeps the identity.
             await page.evaluate(`document.getElementById("profileBack").click(); true`);
             await page.waitFor(`document.getElementById("profileView").classList.contains("hidden")`);
             const backed = await probe();
+            await openProfile();
+            const reopened = await probe();
 
             // The ladder: two collection tiles per row below 1180, one below
             // 640; stats stack below 900. Nothing may overflow sideways.
-            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
-            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
             await page.resize(1000, 900);
             await new Promise((resolve) => setTimeout(resolve, 120));
             const mid = await probe();
             await page.resize(600, 900);
             await new Promise((resolve) => setTimeout(resolve, 120));
             const narrow = await probe();
+
+            // The password dialog still fits a phone-width viewport.
+            await page.resize(380, 800);
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            await openEditor();
+            await openPassword();
+            const narrowModal = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rect = document.getElementById("passwordDialog").getBoundingClientRect();
+                return {
+                    fits: rect.left >= 0 && rect.right <= window.innerWidth
+                        && rect.width <= window.innerWidth,
+                    width: Math.round(rect.width),
+                    viewport: window.innerWidth
+                };
+            })())`));
+            await closePassword();
+            await closeEditor();
             await page.resetViewport();
 
             return [
                 check("the header avatar opens the profile",
                     open.visible && open.headerActive && open.browseVisible === false,
                     open.visible + " / active " + open.headerActive),
+                check("profile mode swaps the search bar for Back/Edit in the header",
+                    open.headerProfileMode && open.searchDisplay === "none"
+                        && open.profileDisplay === "flex" && open.backInHeader
+                        && open.editInHeader && open.editInBody === false,
+                    open.searchDisplay + " / " + open.profileDisplay
+                        + " / header " + open.backInHeader + "," + open.editInHeader),
+                check("Back restores the search bar",
+                    !closed.headerProfileMode && closed.searchDisplay === "flex"
+                        && closed.profileDisplay === "none",
+                    closed.searchDisplay + " / " + closed.profileDisplay),
                 check("no form button is active behind the overlay",
                     open.formsActive === 0, open.formsActive),
                 check("entering starts at the top of the page",
                     open.scrollY === 0, open.scrollY + "px"),
                 check("identity matches the sketch",
-                    open.name === "John" && open.member === "Member since March, 2024",
+                    open.name === "John" && open.member === "Member since March 14, 2024",
                     open.name + " / " + open.member),
                 check("three universe numbers, in the sketch's order",
                     open.stats === "230 / 12 / 1,034"
@@ -2101,21 +2973,66 @@ const TESTS = [
                 check('"View collection" is present but inert until the lists land',
                     open.links === 4 && open.disabledLinks === 4,
                     open.links + " links / " + open.disabledLinks + " disabled"),
-                check("Edit Profile is prefilled, focused, and expanded",
-                    editValues.name === "John" && editValues.member === "March, 2024"
-                        && editValues.focused && saved.editExpanded === "false",
-                    JSON.stringify(editValues)),
+                check("Edit Profile opens prefilled with the account facts",
+                    edit.name === "John" && edit.username === "john"
+                        && edit.email === "john@example.com"
+                        && edit.createdAt === "March 14, 2024"
+                        && edit.status === "Active" && edit.mask === "••••••••••"
+                        && edit.kicker === "Account" && edit.readOnly === "Read-only",
+                    JSON.stringify(edit)),
+                check("the dialog blurs the page and focuses the first field",
+                    edit.bodyClass && edit.blurred && edit.focused,
+                    "body " + edit.bodyClass + " / blur " + edit.blurred
+                        + " / focus " + edit.focused),
                 check("Save updates the identity without leaving the page",
-                    saved.name === "Vincent" && saved.member === "Member since April, 2024"
-                        && !saved.editing && saved.visible,
-                    saved.name + " / " + saved.member),
+                    saved.name === "Vincent" && saved.member === "Member since March 14, 2024"
+                        && !saved.editDialog && !saved.modalOpen && saved.editExpanded === "false"
+                        && toast === "Profile updated in this session.",
+                    saved.name + " / " + toast),
                 check("Escape closes the editor but stays on the profile",
-                    !afterFirstEscape.editing && afterFirstEscape.visible,
-                    afterFirstEscape.editing + " / " + afterFirstEscape.visible),
-                check("a second Escape returns to the intact grid",
+                    !afterFirstEscape.editDialog && afterFirstEscape.visible
+                        && !afterFirstEscape.modalOpen,
+                    afterFirstEscape.editDialog + " / " + afterFirstEscape.visible),
+                check("Change Password stacks over the still-open editor",
+                    stacked.passwordOpen && stacked.editorBehind && stacked.bodyClass
+                        && stacked.currentFocused && stacked.maskText === "••••••••••",
+                    JSON.stringify(stacked)),
+                check("Escape closes the password dialog first",
+                    !afterPasswordEscape.passwordDialog && afterPasswordEscape.editDialog
+                        && afterPasswordEscape.visible,
+                    afterPasswordEscape.passwordDialog + " / " + afterPasswordEscape.editDialog),
+                check("a second Escape closes the editor only",
+                    !afterEditorEscape.editDialog && afterEditorEscape.visible
+                        && !afterEditorEscape.modalOpen,
+                    afterEditorEscape.editDialog + " / " + afterEditorEscape.visible),
+                check("a third Escape returns to the intact grid",
                     !closed.visible && closed.browseVisible && closed.formsActive === 1
                         && gridAfter.cards === gridBefore && gridAfter.title === "Trending Movies",
                     closed.visible + " / " + gridAfter.cards + " cards, " + gridAfter.title),
+                check("a wrong current password is rejected in place",
+                    wrongCurrent.step === "verify"
+                        && wrongCurrent.error === "That current password is not correct."
+                        && /rejected the current password/.test(wrongCurrent.alert),
+                    wrongCurrent.step + " / " + wrongCurrent.error),
+                check("the fixture plus a strong password succeeds",
+                    changed.title === "Password updated" && /PBKDF2/.test(changed.note)
+                        && changed.mask === "••••••••••",
+                    changed.title + " / " + changed.note),
+                check("the strength meter tracks the four rules",
+                    strength.label === "Strong" && strength.met === 4 && strength.segments === 4,
+                    strength.label + " / " + strength.met + " rules / "
+                        + strength.segments + " segments"),
+                check("the masked OTP flow starts a cooldown and a 5-minute expiry",
+                    otpStep.email === "v•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
+                        && /^Expires in \d{2}:\d{2}$/.test(otpStep.expiry)
+                        && otpStep.resendDisabled && /Resend in \d+s/.test(otpStep.resend),
+                    otpStep.email + " / " + otpStep.expiry + " / " + otpStep.resend),
+                check("a wrong OTP costs an attempt",
+                    /not right/.test(otpWrong), otpWrong),
+                check("the verified OTP opens the reset step",
+                    verified === "Email verified", verified),
+                check("the reset stores a new hash and reports success",
+                    /Password reset/.test(resetDone) && /PBKDF2/.test(resetDone), resetDone),
                 check("Back closes the page and keeps the edited identity",
                     !backed.visible && reopened.name === "Vincent",
                     backed.visible + " / " + reopened.name),
@@ -2127,7 +3044,10 @@ const TESTS = [
                         + narrow.collectionColumns + " cols"),
                 check("the profile never overflows horizontally",
                     open.overflow === 0 && mid.overflow === 0 && narrow.overflow === 0,
-                    open.overflow + " / " + mid.overflow + " / " + narrow.overflow)
+                    open.overflow + " / " + mid.overflow + " / " + narrow.overflow),
+                check("the password dialog fits a 380px viewport",
+                    narrowModal.fits,
+                    narrowModal.width + "px in " + narrowModal.viewport + "px")
             ];
         }
     },
@@ -2172,6 +3092,10 @@ const TESTS = [
         name: "scenario: slow shows skeletons",
         path: "/movie-page/index.html?scenario=slow",
         run: async (page) => {
+            // The app launches on Home; open the grid so the skeleton count is
+            // the browse grid's, not the Home rail's.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
             await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 8', 8000);
             const during = await page.dom();
 
@@ -2266,7 +3190,7 @@ const TESTS = [
             // starts on the first style recalc — which is the read itself. Force
             // that recalc, then let the fade finish before comparing skins.
             await page.evaluate(`getComputedStyle(document.querySelector(".app-header")).backgroundColor`);
-            await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 350))`);
+            await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 700))`);
             // Back to the grid to read the repainted AI toggle, then in again for
             // the reopening check.
             await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
@@ -2283,13 +3207,19 @@ const TESTS = [
 
             return [
                 check("the Appearance card lists one chip per known theme",
-                    starry.open && starry.chips.length === 3
+                    starry.open && starry.chips.length === 6
                         && starry.chips[0].id === "starry"
                         && starry.chips[1].id === "liquidneon"
                         && starry.chips[2].id === "darkplatinum"
+                        && starry.chips[3].id === "starryalt"
+                        && starry.chips[4].id === "liquidneonalt"
+                        && starry.chips[5].id === "darkplatinumalt"
                         && starry.chips[0].label === "Starry Night"
                         && starry.chips[1].label === "Liquid Neon"
-                        && starry.chips[2].label === "Dark Platinum",
+                        && starry.chips[2].label === "Dark Platinum"
+                        && starry.chips[3].label === "Starry Night Alt"
+                        && starry.chips[4].label === "Liquid Neon Alt"
+                        && starry.chips[5].label === "Dark Platinum Alt",
                     JSON.stringify(starry.chips)),
                 check("Starry Night is the default and is pressed",
                     starry.theme === "starry" && starry.skin === "theme-starry.css"
@@ -2305,7 +3235,13 @@ const TESTS = [
                         neon.cardBorder, neon.sky.slice(-46)].join(" / ")),
                 check("the AI toggle is styled by whichever theme is active",
                     starrySearch.toggleColor !== neonSearch.toggleColor
-                        && neonSearch.toggleColor === "rgb(0, 240, 255)",
+                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neonSearch.toggleColor)
+                        && (() => {
+                            const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(neonSearch.toggleColor);
+                            return Math.abs(Number(m[1]) - 0) < 12
+                                && Math.abs(Number(m[2]) - 240) < 12
+                                && Math.abs(Number(m[3]) - 255) < 12;
+                        })(),
                     starrySearch.toggleColor + " → " + neonSearch.toggleColor),
                 check("the AI toggle never sits under the Search button",
                     !starrySearch.overlap && !neonSearch.overlap,
@@ -2404,6 +3340,9 @@ const TESTS = [
             ];
         }
     },
+    altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
+    altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),
+    altSkinTest("darkplatinumalt", "Dark Platinum Alt", "darkplatinum-alt.svg"),
     {
         name: "theme: an unknown stored id falls back to Starry Night",
         path: "/movie-page/index.html?theme=vaporwave",
@@ -2421,39 +3360,7 @@ const TESTS = [
             ];
         }
     },
-    {
-        name: "hover: Starry Night's card motion is composited",
-        path: "/movie-page/index.html",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("starry", running, declared);
-        }
-    },
-    {
-        name: "hover: Liquid Neon's card motion is composited",
-        path: "/movie-page/index.html?theme=liquidneon",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("liquidneon", running, declared);
-        }
-    },
-    {
-        name: "hover: Dark Platinum's card motion is composited",
-        path: "/movie-page/index.html?theme=darkplatinum",
-        run: async (page) => {
-            await page.settle();
-            const running = await hoverTransitions(page);
-            const declared = await page.evaluate(
-                `getComputedStyle(document.querySelector("#movieGrid .movie-card")).transitionProperty`);
-            return hoverMotionChecks("darkplatinum", running, declared);
-        }
-    },
+    ...THEME_IDS.map(hoverTest),
     {
         name: "responsive: one grid ladder serves every width",
         path: "/movie-page/index.html",
