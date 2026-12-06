@@ -845,6 +845,48 @@ const TESTS = [
         }
     },
     {
+        name: "home: a cached launch paints complete rails without a fetch",
+        path: "/movie-page/index.html?scenario=homecached",
+        run: async (page) => {
+            // No streaming at all: the set arrives with every cached image, so
+            // the launch is complete before the art drain is even asked.
+            await page.waitFor(`(() => {
+                const s = window.__preview && window.__preview.stats();
+                if (!s || !s.homeLoads) return false;
+                const view = document.getElementById("homeView");
+                return view && !view.classList.contains("hidden")
+                    && view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length > 0
+                    && view.querySelectorAll(".skeleton-card").length === 0
+                    && s.homeArtDone;
+            })()`, 10000);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                const rows = [...view.querySelectorAll(".home-row")];
+                const s = window.__preview.stats();
+                return {
+                    cached: s.homeCachedArt,
+                    emitted: s.homeArtEmitted,
+                    rows: rows.map((row) => ({
+                        cards: row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
+                        art: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-img:not(.hidden)").length
+                    }))
+                };
+            })())`));
+
+            const painted = d.rows.reduce((sum, row) => sum + row.art, 0);
+            return [
+                check("a cached launch streams no artwork", d.emitted === 0, d.emitted + " streamed"),
+                check("every cached image is painted on the first pass",
+                    painted === d.cached && d.cached > 0, painted + " of " + d.cached),
+                check("all four rails are complete", d.rows.every((row) => row.cards === 6),
+                    d.rows.map((row) => row.cards).join(","))
+            ];
+        }
+    },
+    {
         name: "home: one search fills all four rows",
         path: "/movie-page/index.html",
         run: async (page) => {

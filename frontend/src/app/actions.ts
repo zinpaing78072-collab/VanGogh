@@ -676,8 +676,8 @@ export function startHomeLoad(): void {
   );
 }
 
-/** The set is ready: paint its four rows and keep a copy for restores. */
-export function finishHomeSet(set: HomeSet): void {
+/** The set is ready: paint its four rows with any cached artwork, and keep a copy for restores. */
+export function finishHomeSet(set: HomeSet, art: Record<string, string> = {}): void {
   const rows = set.rows;
   setState((state) =>
     patchHome(state, (home) => ({
@@ -698,7 +698,7 @@ export function finishHomeSet(set: HomeSet): void {
         book: homeRow("ready", rows.book ?? []),
         game: homeRow("ready", rows.game ?? []),
       },
-      art: {},
+      art: { ...art },
       mode: "set",
       query: "",
       kind: "trending",

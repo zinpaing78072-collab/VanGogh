@@ -1131,6 +1131,10 @@
         set: fixtures.homeSet ? JSON.parse(JSON.stringify(fixtures.homeSet)) : null,
         loads: 0,
         saves: 0,
+        /* Cached artwork the launch hands back with the set, keyed form:id.
+         * The `homecached` scenario pre-fills it, so the harness can prove a
+         * cached launch paints complete rails and fetches nothing. */
+        art: {},
         artQueue: [],
         artEmitted: 0,
         artDone: true
@@ -1140,15 +1144,32 @@
         return value ? JSON.parse(JSON.stringify(value)) : null;
     }
 
+    /* What the real controller returns: the set plus every cached image. */
+    function homeSnapshot() {
+        return { set: cloneHomeSet(home.set), art: Object.assign({}, home.art) };
+    }
+
     function loadHomeMock() {
         home.loads += 1;
-        return cloneHomeSet(home.set);
+        if (scenario === "homecached" && Object.keys(home.art).length === 0) {
+            buildHomeArtQueue(home.set).forEach(function (entry) {
+                home.art[entry.id] = entry.dataUri;
+            });
+        }
+        return homeSnapshot();
     }
 
     function saveHomeMock(value) {
         home.saves += 1;
         home.set = cloneHomeSet(value);
-        return { status: "ok", error: null };
+        // The controller prunes the cache to the rows the new set can show.
+        var keys = buildHomeArtQueue(home.set).map(function (entry) { return entry.id; });
+        var kept = {};
+        keys.forEach(function (key) {
+            if (home.art[key]) kept[key] = home.art[key];
+        });
+        home.art = kept;
+        return { status: "ok", error: null, art: Object.assign({}, home.art) };
     }
 
     function buildHomeArtQueue(set) {
@@ -1167,7 +1188,9 @@
     }
 
     function refreshHomeArtMock() {
-        home.artQueue = buildHomeArtQueue(home.set);
+        home.artQueue = buildHomeArtQueue(home.set).filter(function (entry) {
+            return !home.art[entry.id];
+        });
         home.artEmitted = 0;
         home.artDone = home.artQueue.length === 0;
         return home.artDone ? -1 : home.artQueue.length;
@@ -1178,6 +1201,7 @@
         // Two per drain call, like the form poster streams.
         home.artQueue.splice(0, 2).forEach(function (entry) {
             home.artEmitted += 1;
+            home.art[entry.id] = entry.dataUri;
             emit("homeArt", { id: entry.id, dataUri: entry.dataUri });
         });
         if (home.artQueue.length === 0) {
@@ -1650,6 +1674,7 @@
                 homeSaves: home.saves,
                 homeArtEmitted: home.artEmitted,
                 homeArtDone: home.artDone,
+                homeCachedArt: Object.keys(home.art).length,
                 homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
                     return ((home.set.rows && home.set.rows[form]) || []).length;
                 }) : [],
