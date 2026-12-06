@@ -103,6 +103,18 @@ CREATE TABLE collection_item (
   UNIQUE (collection_id, saved_id)
 );
 
+-- Local song files imported into My Music, one row per user and path. uri is
+-- the absolute path on this machine; the page streams the file through the
+-- loopback media server rather than asking the webview to open a file:// URL.
+-- UNIQUE(user_id, uri) makes a rescan of the same folder idempotent for one
+-- user while letting another user index the same file.
+CREATE TABLE local_song (
+  local_song_id INTEGER PRIMARY KEY,
+  user_id       INTEGER NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  uri           TEXT    NOT NULL,
+  UNIQUE (user_id, uri)
+);
+
 CREATE INDEX item_form        ON item (form);
 CREATE INDEX saved_recent     ON saved (user_id, saved_at DESC);
 CREATE INDEX saved_queue      ON saved (user_id, status, saved_at DESC);

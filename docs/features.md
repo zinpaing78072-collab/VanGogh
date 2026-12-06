@@ -49,6 +49,18 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
+- **My Music** — a local library indexed in `local_song`. Import a folder or
+  drop files: dropped audio is copied under `~/.van-gogh/music`, tags and covers
+  are read with music-metadata, and the row is streamed back through a
+  token-gated loopback Range server (never `file://`). Search, album/artist/
+  genre/folder views, a play queue with drag-to-reorder and per-row remove
+  (Clear all drops every indexed path), and the dock with seek, volume, speed,
+  shuffle/repeat and a five-band equalizer. Now playing opens from the dock track
+  and carries the visualizer stage: canvas spectrum, circular and particle modes,
+  WaveSurfer waveform, Butterchurn MilkDrop presets and a Three.js scene, each
+  lazily loaded with a canvas fallback. The bundled 60-track demo library is the
+  empty-index fallback, not a second library. See
+  `docs/prototypes/music_player/` for the review prototype.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
