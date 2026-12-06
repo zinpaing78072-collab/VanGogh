@@ -29,7 +29,9 @@ contract.
   paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
   print. The header's search box fills all four rows at once. A Home card opens
-  its own detail, so the form tabs keep their sessions. See
+  its own detail, so the form tabs keep their sessions. Fetched posters are kept
+  in `~/.van-gogh/home-art.json` beside the set, so a launch paints complete
+  rails with no network; only a card with no cached image streams in. See
   `docs/superpowers/specs/2026-12-01-home-screen-design.md`.
 - **One query, four forms.** The sidebar switches form; each form keeps its own
   session (query, cards, artwork, open detail, scroll) in `app/store.ts`, so

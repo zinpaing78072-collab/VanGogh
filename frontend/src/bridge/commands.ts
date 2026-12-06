@@ -8,7 +8,7 @@ import type {
   Game,
   HomeSaveReply,
   HomeSeed,
-  HomeSet,
+  HomeSnapshot,
   LibraryDraft,
   LibraryForm,
   LibraryReply,
@@ -169,12 +169,12 @@ export function setCollectionMember(args: {
 
 // ---------------------------------------------------------------------- home
 
-/** The cached launch set: the stored file, the shipped sample, or null. */
-export function loadHomeSet(): Promise<HomeSet | null> {
+/** The cached launch set plus its cached artwork, or null when none is readable. */
+export function loadHomeSet(): Promise<HomeSnapshot | null> {
   return invoke("loadHomeSet", {});
 }
 
-/** Arm the artwork queue for the loaded set; −1 when there is nothing to fetch. */
+/** Arm the artwork queue for the loaded set; −1 when every card is cached. */
 export function refreshHomeArt(): Promise<number> {
   return invoke("refreshHomeArt", {});
 }

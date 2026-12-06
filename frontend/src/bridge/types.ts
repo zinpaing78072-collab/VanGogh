@@ -357,10 +357,22 @@ export interface HomeSet {
   rows: Record<LibraryForm, unknown[]>;
 }
 
+/**
+ * vangogh/home/HomeSnapshot.java — what a launch paints: the set plus every
+ * image already cached for it, keyed `form:id`. Cards without an entry stream
+ * in through the `homeArt` event as usual.
+ */
+export interface HomeSnapshot {
+  set: HomeSet;
+  art: Record<string, string>;
+}
+
 /** vangogh/controller/HomeController.java SaveReply */
 export interface HomeSaveReply {
   status: string;
   error: string | null;
+  /** The cached images the new set can still show, already pruned. */
+  art: Record<string, string>;
 }
 
 // -------------------------------------------------------------------- replies
@@ -496,7 +508,7 @@ export interface CommandMap {
   };
 
   // home
-  loadHomeSet: { args: Record<string, never>; reply: HomeSet | null };
+  loadHomeSet: { args: Record<string, never>; reply: HomeSnapshot | null };
   refreshHomeArt: { args: Record<string, never>; reply: number };
   pollHomeArt: { args: Record<string, never>; reply: number };
   saveHomeSet: {

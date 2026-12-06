@@ -26,7 +26,7 @@ import {
 import { switchHome } from "../app/navigation";
 import { getState, useStore } from "../app/store";
 import type { DomainKey, HomeSeed, QueryKind } from "../app/types";
-import type { HomeSet } from "../bridge/types";
+import type { HomeSet, HomeSnapshot } from "../bridge/types";
 import { DOMAINS } from "../bridge/domains";
 import { messageOf } from "../lib/format";
 
@@ -54,7 +54,7 @@ let printing = false;
 let printSeq = 0;
 let launchPrintTried = false;
 let surpriseQueued = false;
-let lastPrint: HomeSet | null = null;
+let lastPrint: HomeSnapshot | null = null;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -72,12 +72,14 @@ export async function loadHome(): Promise<void> {
   }
 
   try {
-    const set = await loadHomeSet();
-    if (!set) {
+    const snapshot = await loadHomeSet();
+    if (!snapshot) {
       failHomeSet("No Home set is available.");
       return;
     }
-    finishHomeSet(set);
+    // The cached images ride with the set, so the first paint is complete;
+    // only cards with no entry stream in afterwards.
+    finishHomeSet(snapshot.set, snapshot.art);
     void drainHomeArt();
   } catch (error) {
     failHomeSet("Could not load Home: " + messageOf(error));
@@ -270,7 +272,7 @@ async function runPrint(source: "launch" | "surprise"): Promise<void> {
   if (printing) return;
   printing = true;
   const token = ++printSeq;
-  let next: HomeSet | null = null;
+  let next: HomeSnapshot | null = null;
 
   try {
     await waitForLibrary();
@@ -323,8 +325,8 @@ async function runPrint(source: "launch" | "surprise"): Promise<void> {
       }
       return;
     }
-    lastPrint = set;
-    if (surpriseQueued) next = set;
+    lastPrint = { set, art: reply.art ?? {} };
+    if (surpriseQueued) next = lastPrint;
   } catch {
     if (source === "surprise") {
       setHomeNotice("Couldn't make a new set — press Surprise to try again.");
@@ -350,8 +352,8 @@ async function runPrint(source: "launch" | "surprise"): Promise<void> {
   }
 }
 
-function revealSet(set: HomeSet): void {
-  finishHomeSet(set);
+function revealSet(snapshot: HomeSnapshot): void {
+  finishHomeSet(snapshot.set, snapshot.art);
   void drainHomeArt();
 }
 
