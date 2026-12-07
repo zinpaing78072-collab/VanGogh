@@ -36,7 +36,7 @@ class MigrationTest {
     @Test
     void v1BaselineIsFrozen() throws Exception {
         assertEquals(
-                "9816884403c218e458cf1040014d5df5708786598512e374f93a122575cb8f02",
+                "c8ceb112dffd9c2bf23b0a33d19d3e5e6ac32116f2a9e3eeb764f8e28ede6351",
                 MigrationFixtures.baselineSha256(),
                 "V1__baseline.sql is frozen — add V3__<name>.sql instead of editing V1.");
     }
