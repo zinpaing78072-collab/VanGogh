@@ -32,7 +32,8 @@ real SQLite rows.
 
 ## Storage
 
-Two tables join a favorite to the shelves that hold it (`db/schema.sql`):
+Two tables join a favorite to the shelves that hold it
+(`src/main/resources/db/migration/V1__baseline.sql`):
 
 | Table | Purpose |
 |---|---|
@@ -45,11 +46,11 @@ Two tables join a favorite to the shelves that hold it (`db/schema.sql`):
 - `accent` stores a **theme role name** (`pink`, `violet`, `cyan`, `lime`), never
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
-- The schema version is now **2**. There is no migration runner: opening a file
-  with an older `PRAGMA user_version` renames it to `vangogh.db.v<old>.bak`,
-  deletes the WAL sidecars and creates a fresh database with the sample library
-  and collections. That keeps the old queue recoverable by hand and never leaves a
-  demo on an empty screen.
+- Flyway owns the schema: `V1__baseline.sql` is the pre-Flyway tables and
+  `V2__account.sql` adds the account columns and `password_reset`. A file
+  written before Flyway has no `flyway_schema_history`; it is baselined at V1
+  and the rest applies on top, so the file is upgraded in place and never
+  rebuilt or renamed.
 
 `src/main/resources/library/collections.json` seeds four shelves (`Neon Noir`,
 `Late-Night Reads`, `Focus Loop`, `Long Haul`) with members from the sample
