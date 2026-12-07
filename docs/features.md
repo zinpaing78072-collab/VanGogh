@@ -21,7 +21,7 @@ contract.
 | Movies | TMDB | poster grid | cast, stills, trailer, similar |
 | Music | Genius | square covers | credits, About, listen links, related |
 | Books | Open Library | Book Card (`year  Author · N pages`) | editions, subjects, author, archive sample |
-| Games | TheGamesDB | boxart grid | screenshots, platforms, related |
+| Games | IGDB | boxart grid | screenshots, platforms, similar |
 
 - **Home is the front door.** The launch screen paints four rails — Movies,
   Music, Books, Games — from a cached AI set in `~/.van-gogh/home.json`, falling

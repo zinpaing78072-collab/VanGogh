@@ -6,9 +6,16 @@ package vangogh.net;
  * always shipped with.
  *
  * <p>Kept separate from the controllers because the My Lists artwork fetcher
- * needs the same TMDB / TheGamesDB keys as the browse slices.
+ * needs the same TMDB / IGDB credentials as the browse slices.
  */
 public final class ApiKeys {
+
+    // Twitch application credentials for IGDB. The same demo-key treatment as
+    // TMDB/TheGamesDB: env vars win, the baked-in values are the fallback.
+    private static final String IGDB_CLIENT_ID_ENV = "IGDB_CLIENT_ID";
+    private static final String IGDB_CLIENT_SECRET_ENV = "IGDB_CLIENT_SECRET";
+    private static final String IGDB_CLIENT_ID = "";
+    private static final String IGDB_CLIENT_SECRET = "";
 
     private ApiKeys() {
     }
@@ -25,5 +32,17 @@ public final class ApiKeys {
         return key == null || key.isEmpty()
                 ? "d01f1342bb53e07d0b179622bdf26e2d68cac241069191f6c362a77c8de03615"
                 : key;
+    }
+
+    /** IGDB's Twitch client id; empty until the demo credentials are filled in. */
+    public static String igdbClientId() {
+        String value = System.getenv(IGDB_CLIENT_ID_ENV);
+        return value == null || value.isEmpty() ? IGDB_CLIENT_ID : value;
+    }
+
+    /** IGDB's Twitch client secret; empty until the demo credentials are filled in. */
+    public static String igdbClientSecret() {
+        String value = System.getenv(IGDB_CLIENT_SECRET_ENV);
+        return value == null || value.isEmpty() ? IGDB_CLIENT_SECRET : value;
     }
 }
