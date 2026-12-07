@@ -25,6 +25,17 @@ public sealed interface FetchError {
             case Payload p -> p.api() + " payload unreadable (" + p.where() + ")";
             case BadInput b -> b.field() + ": " + b.reason();
             case Storage s -> s.op() + " failed: " + s.cause().getMessage();
+            case Auth a -> switch (a.reason()) {
+                case INVALID_CREDENTIALS -> "email or password is incorrect";
+                case CODE_INVALID -> "that code is wrong or has expired";
+                case TOO_MANY_ATTEMPTS -> "too many attempts — request a new code";
+                case EMAIL_NOT_CONFIGURED -> "email is not configured; see docs/account.md";
+                case EMAIL_TAKEN -> "that email already has an account";
+                case WEAK_PASSWORD -> "password.tooCommon".equals(a.op())
+                        ? "that password is too common"
+                        : "choose a longer password";
+                case NOT_LOGGED_IN -> "you are not signed in";
+            };
         };
     }
 
@@ -55,4 +66,13 @@ public sealed interface FetchError {
 
     /** The local SQLite operation failed (open, constraint, or query). */
     record Storage(String op, Throwable cause) implements FetchError {}
+
+    /** An account-auth failure with a closed reason set, so the UI cannot invent wording. */
+    record Auth(String op, Reason reason) implements FetchError {
+        /** The closed set of auth failures. */
+        public enum Reason {
+            INVALID_CREDENTIALS, CODE_INVALID, TOO_MANY_ATTEMPTS,
+            EMAIL_NOT_CONFIGURED, EMAIL_TAKEN, WEAK_PASSWORD, NOT_LOGGED_IN
+        }
+    }
 }
