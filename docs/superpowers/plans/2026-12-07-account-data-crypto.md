@@ -431,6 +431,9 @@ names a deleted file is a bug report waiting to happen.
   `V1__baseline.sql` and `V2__account.sql`; opening a pre-Flyway file (one
   without `flyway_schema_history`) baselines it at V1 and then migrates, so the
   file is upgraded in place and never rebuilt or renamed.
+- The `## Tests` list still says `DatabaseTest` "(older file is backed up and
+  rebuilt)". That is the same deleted mechanism; fix the one parenthetical so it
+  names what the test does now, in the list's voice and length.
 - Leave every other section, table and line untouched. Do not touch
   `docs/features.md`, `README.md`, or `docs/superpowers/`.
 
