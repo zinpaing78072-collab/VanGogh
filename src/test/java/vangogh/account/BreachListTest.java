@@ -3,6 +3,7 @@ package vangogh.account;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -32,5 +33,14 @@ class BreachListTest {
     @Test
     void shipsTheFullList() {
         assertTrue(breaches.size() >= 9_000, "expected at least 9 000 entries");
+    }
+
+    @Test
+    void missingResourceThrowsIllegalStateWithItsName() {
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> new BreachList("/account/absent-test-list.txt"));
+
+        assertTrue(error.getMessage().contains("/account/absent-test-list.txt"),
+                "message should name the resource, was: " + error.getMessage());
     }
 }

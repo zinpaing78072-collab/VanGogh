@@ -23,15 +23,31 @@ public final class BreachList {
 
     private static final String RESOURCE = "/account/common-passwords.txt";
 
+    private static volatile BreachList bundled;
+
     private final Set<String> entries;
 
-    private BreachList(String resource) {
+    BreachList(String resource) {
         this.entries = load(resource);
     }
 
-    /** The list committed with the app. */
+    /**
+     * The list committed with the app, read once per JVM. A failed read throws
+     * {@link IllegalStateException} directly and caches nothing, so later calls
+     * retry and report the same error type.
+     */
     public static BreachList bundled() {
-        return Holder.BUNDLED;
+        BreachList list = bundled;
+        if (list == null) {
+            synchronized (BreachList.class) {
+                list = bundled;
+                if (list == null) {
+                    list = new BreachList(RESOURCE);
+                    bundled = list;
+                }
+            }
+        }
+        return list;
     }
 
     /** Whether the password (compared case-insensitively) is on the list. */
@@ -63,10 +79,5 @@ public final class BreachList {
         } catch (IOException e) {
             throw new IllegalStateException("unreadable resource " + resource, e);
         }
-    }
-
-    /** Delays the read until the first {@link #bundled()} call. */
-    private static final class Holder {
-        private static final BreachList BUNDLED = new BreachList(RESOURCE);
     }
 }
