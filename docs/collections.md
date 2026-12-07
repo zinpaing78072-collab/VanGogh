@@ -32,7 +32,8 @@ real SQLite rows.
 
 ## Storage
 
-Two tables join a favorite to the shelves that hold it (`db/schema.sql`):
+Two tables join a favorite to the shelves that hold it
+(`src/main/resources/db/migration/V1__baseline.sql`):
 
 | Table | Purpose |
 |---|---|
@@ -45,11 +46,12 @@ Two tables join a favorite to the shelves that hold it (`db/schema.sql`):
 - `accent` stores a **theme role name** (`pink`, `violet`, `cyan`, `lime`), never
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
-- The schema version is now **2**. There is no migration runner: opening a file
-  with an older `PRAGMA user_version` renames it to `vangogh.db.v<old>.bak`,
-  deletes the WAL sidecars and creates a fresh database with the sample library
-  and collections. That keeps the old queue recoverable by hand and never leaves a
-  demo on an empty screen.
+- Flyway owns the schema: `V1__baseline.sql` is the pre-Flyway tables and
+  `V2__account.sql` adds the account columns, `password_reset` and `session`. A
+  file written before Flyway has no `flyway_schema_history`: a v4 file is
+  baselined at V1 and the rest applies on top, so it is upgraded in place and
+  never replaced or renamed. A v1-v3 file is not V1's schema, so it is refused
+  with a message naming it rather than upgraded into a broken one.
 
 `src/main/resources/library/collections.json` seeds four shelves (`Neon Noir`,
 `Late-Night Reads`, `Focus Loop`, `Long Haul`) with members from the sample
@@ -96,6 +98,7 @@ is how the page knows an item's shelves without walking the join itself.
 
 `CollectionRepositoryTest` (many-to-many, duplicate names, cascades, user scope),
 `LibraryServiceTest` (filing, un-star clears memberships, seed-once, delete keeps
-items), `DatabaseTest` (older file is backed up and rebuilt), and
+items), `DatabaseTest` (bootstrap and seed, pragmas, pre-Flyway file baselined at
+V1), and
 `node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
 draft lock, delete confirmation, both detail round-trips).

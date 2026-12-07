@@ -7,6 +7,7 @@ import org.junit.jupiter.api.io.TempDir;
 import vangogh.error.FetchError;
 import vangogh.storage.model.User;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -60,43 +61,107 @@ class DatabaseTest {
     }
 
     @Test
-    void aNewerSchemaVersionIsRefused() throws Exception {        database.close();
-        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + file.toAbsolutePath());
-             Statement statement = raw.createStatement()) {
-            statement.execute("PRAGMA user_version = 99");
+    void aLegacyRowDatabaseIsBaselinedNotReplayed() throws Exception {
+        Path legacy = temp.resolve("legacy.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 4);
+
+        Database upgraded = Database.open(legacy);
+        try {
+            assertEquals(1L, new UserRepository(upgraded).local().get().id());
+            Integer legacyCreatedAt = upgraded.read(context -> context
+                    .fetchOne("select created_at from \"user\" where id = 1")
+                    .get(0, Integer.class));
+            assertEquals(1, legacyCreatedAt, "the legacy row was kept, not reseeded");
+            List<String> tables = upgraded.read(context -> context
+                    .fetch("select name from sqlite_master where type = 'table'")
+                    .getValues("name", String.class));
+            assertTrue(tables.contains("password_reset"), tables.toString());
+            assertTrue(tables.contains("session"), tables.toString());
+        } finally {
+            upgraded.close();
         }
 
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> Database.open(file));
-
-        assertTrue(error.getMessage().contains("schema is version 99"), error.getMessage());
+        try (var files = Files.list(temp)) {
+            assertTrue(files.noneMatch(path -> path.getFileName().toString().endsWith(".bak")),
+                    "no .bak file is written");
+        }
     }
 
     @Test
-    void anOlderSchemaIsBackedUpAndRebuiltWithTheCurrentTables() throws Exception {
-        database.close();
-        Path old = temp.resolve("old.db");
-        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + old);
-             Statement statement = raw.createStatement()) {
-            statement.execute("CREATE TABLE probe (id INTEGER)");
-            statement.execute("PRAGMA user_version = 1");
-        }
-        java.nio.file.Files.writeString(Path.of(old + "-wal"), "old wal");
-        java.nio.file.Files.writeString(Path.of(old + "-shm"), "old shm");
+    void aLegacyDatabaseOlderThanV4IsRefusedNotBaselined() throws Exception {
+        Path legacy = temp.resolve("v1.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 1);
 
-        Database rebuilt = Database.open(old);
-        try {
-            assertTrue(java.nio.file.Files.exists(temp.resolve("old.db.v1.bak")),
-                    "the previous file is kept next to the new one");
-            assertEquals(1L, new UserRepository(rebuilt).local().get().id());
-            List<String> tables = rebuilt.read(context -> context
-                    .fetch("select name from sqlite_master where type = 'table'")
-                    .getValues("name", String.class));
-            assertTrue(tables.contains("collection"), tables.toString());
-            assertTrue(tables.contains("collection_item"), tables.toString());
-        } finally {
-            rebuilt.close();
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(legacy));
+
+        assertTrue(refused.getMessage().contains(legacy.toAbsolutePath().toString()),
+                refused.getMessage());
+        assertTrue(refused.getMessage().contains("schema version 1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("predates v4"), refused.getMessage());
+    }
+
+    @Test
+    void aLegacyDatabaseOlderThanV4IsRefusedEvenWithAHistoryTable() throws Exception {
+        Path legacy = temp.resolve("v1-with-history.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 1);
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacy);
+             Statement statement = raw.createStatement()) {
+            // The state an earlier build of this branch could leave behind:
+            // a v1 file it baselined and migrated without knowing better.
+            statement.execute("create table flyway_schema_history (installed_rank integer)");
+            statement.execute("insert into flyway_schema_history values (1)");
         }
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(legacy));
+
+        assertTrue(refused.getMessage().contains("predates v4"), refused.getMessage());
+    }
+
+    @Test
+    void aDatabaseFromANewerBuildIsRefused() throws Exception {
+        Path future = temp.resolve("future.db");
+        MigrationFixtures.writeLegacyDatabase(future, 5);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(future));
+
+        assertTrue(refused.getMessage().contains("newer build"), refused.getMessage());
+    }
+
+    @Test
+    void reopeningAMigratedLegacyDatabaseDoesNotBaselineAgain() throws Exception {
+        Path legacy = temp.resolve("legacy-twice.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 4);
+        Database.open(legacy).close();
+
+        Database reopened = Database.open(legacy);
+        try {
+            Integer createdAt = reopened.read(context -> context
+                    .fetchOne("select created_at from \"user\" where id = 1")
+                    .get(0, Integer.class));
+            assertEquals(1, createdAt, "the legacy row is still the one that was kept");
+            List<String> versions = reopened.read(context -> context
+                    .fetch("select version from flyway_schema_history order by installed_rank")
+                    .getValues("version", String.class));
+            assertEquals(List.of("1", "2"), versions, "one baseline row, then V2");
+        } finally {
+            reopened.close();
+        }
+    }
+
+    @Test
+    void aFreshDatabaseRecordsItsMigrations() {
+        List<String> versions = database.read(context -> context
+                .fetch("select version from flyway_schema_history order by installed_rank")
+                .getValues("version", String.class));
+        assertEquals(List.of("1", "2"), versions);
+
+        List<Integer> success = database.read(context -> context
+                .fetch("select success from flyway_schema_history order by installed_rank")
+                .getValues("success", Integer.class));
+        assertEquals(List.of(1, 1), success);
     }
 
     @Test
