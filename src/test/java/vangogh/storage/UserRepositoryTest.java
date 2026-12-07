@@ -72,30 +72,49 @@ class UserRepositoryTest {
         assertEquals(FetchError.Auth.Reason.EMAIL_TAKEN, auth.reason());
         assertEquals("person@example.com", users.local().get().email());
         assertEquals("Person", users.local().get().name());
-        assertEquals(HASH, users.credentials("person@example.com").get().passwordHash());
+        assertEquals(HASH, users.credentials("person@example.com").get().get().passwordHash());
+    }
+
+    @Test
+    void aBlankSignUpEmailIsBadInput() {
+        var result = users.signUp("   ", "Person", HASH);
+
+        var bad = assertInstanceOf(FetchError.BadInput.class, result.getLeft());
+        assertEquals("email", bad.field());
+        assertNull(users.local().get().email());
+        assertTrue(users.credentials("person@example.com").get().isEmpty());
     }
 
     @Test
     void byEmailIgnoresCaseAndSurroundingWhitespace() {
         users.signUp("person@example.com", "Person", HASH).get();
 
-        assertEquals("person@example.com", users.byEmail("  PERSON@Example.Com\t").get().email());
-        assertEquals(1L, users.byEmail("Person@example.com").get().id());
-        assertTrue(users.byEmail("stranger@example.com").isEmpty());
-        assertTrue(users.byEmail("   ").isEmpty());
+        assertEquals("person@example.com",
+                users.byEmail("  PERSON@Example.Com\t").get().get().email());
+        assertEquals(1L, users.byEmail("Person@example.com").get().get().id());
+        assertTrue(users.byEmail("stranger@example.com").get().isEmpty());
+        assertTrue(users.byEmail("   ").get().isEmpty());
     }
 
     @Test
     void credentialsReturnsTheStoredHashForANormalisedEmail() {
-        assertTrue(users.credentials("person@example.com").isEmpty(), "unclaimed row has no credentials");
+        assertTrue(users.credentials("person@example.com").get().isEmpty(),
+                "unclaimed row has no credentials");
 
         users.signUp("person@example.com", "Person", HASH).get();
 
-        var stored = users.credentials("  PERSON@example.com ").get();
+        var stored = users.credentials("  PERSON@example.com ").get().get();
         assertEquals(1L, stored.id());
         assertEquals("person@example.com", stored.email());
         assertEquals(HASH, stored.passwordHash());
-        assertTrue(users.credentials("stranger@example.com").isEmpty());
+        assertTrue(users.credentials("stranger@example.com").get().isEmpty());
+    }
+
+    @Test
+    void byEmailOnAClosedDatabaseIsStorage() {
+        database.close();
+
+        assertInstanceOf(FetchError.Storage.class, users.byEmail("person@example.com").getLeft());
     }
 
     @Test
@@ -108,7 +127,7 @@ class UserRepositoryTest {
 
         User repassword = users.setPassword(1L, "$argon2id$new").get();
         assertEquals("Renamed", repassword.name());
-        assertEquals("$argon2id$new", users.credentials("person@example.com").get().passwordHash());
+        assertEquals("$argon2id$new", users.credentials("person@example.com").get().get().passwordHash());
     }
 
     @Test

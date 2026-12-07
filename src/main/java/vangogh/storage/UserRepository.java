@@ -40,9 +40,11 @@ public final class UserRepository {
     }
 
     /** Trims and lowercases the address; a blank or unknown one is {@code none()}. */
-    public Option<User> byEmail(String email) {
-        return normalise(email).flatMap(normalised -> database.read(context ->
-                userWhere(context, USER.EMAIL.eq(normalised))));
+    public Either<FetchError, Option<User>> byEmail(String email) {
+        return normalise(email).fold(
+                () -> Either.<FetchError, Option<User>>right(Option.none()),
+                normalised -> Database.attempt("user.byEmail", () -> database.read(context ->
+                        userWhere(context, USER.EMAIL.eq(normalised)))));
     }
 
     /**
@@ -57,16 +59,18 @@ public final class UserRepository {
     }
 
     /** The stored hash for a normalised email; {@code none()} when unclaimed or unknown. */
-    public Option<Credentials> credentials(String email) {
-        return normalise(email).flatMap(normalised -> database.read(context ->
-                Option.of(context.select(USER.ID, USER.EMAIL, USER.PASSWORD_HASH)
-                                .from(USER)
-                                .where(USER.EMAIL.eq(normalised))
-                                .fetchOne())
-                        .map(row -> new Credentials(
-                                row.get(USER.ID),
-                                row.get(USER.EMAIL),
-                                row.get(USER.PASSWORD_HASH)))));
+    public Either<FetchError, Option<Credentials>> credentials(String email) {
+        return normalise(email).fold(
+                () -> Either.<FetchError, Option<Credentials>>right(Option.none()),
+                normalised -> Database.attempt("user.credentials", () -> database.read(context ->
+                        Option.of(context.select(USER.ID, USER.EMAIL, USER.PASSWORD_HASH)
+                                        .from(USER)
+                                        .where(USER.EMAIL.eq(normalised))
+                                        .fetchOne())
+                                .map(row -> new Credentials(
+                                        row.get(USER.ID),
+                                        row.get(USER.EMAIL),
+                                        row.get(USER.PASSWORD_HASH))))));
     }
 
     public Either<FetchError, User> setDisplayName(long id, String name) {
