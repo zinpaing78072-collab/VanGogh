@@ -74,7 +74,9 @@ export function App() {
 
   return (
     <>
-      <div className="sky" aria-hidden="true" />
+      <div className="backdrop" aria-hidden="true">
+        <div className="sky" />
+      </div>
       <div className="veil" aria-hidden="true" />
 
       <div className="app-shell">

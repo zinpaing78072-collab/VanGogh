@@ -1,7 +1,8 @@
 package vangogh.game;
 
 /**
- * Everything the game-detail page shows for one TheGamesDB record.
+ * Everything the game-detail page shows for one catalogue record — IGDB in
+ * production, with TheGamesDB still behind the same contract.
  *
  * <p>TheGamesDB has no single rich detail endpoint: the identity, record and
  * stat band come from {@code Games/ByGameID}, the fanart / screenshots / boxart
@@ -50,7 +51,7 @@ public record GameDetail(
         java.util.List<String> stillUrls,
         /** The rail's record sheet, in display order. */
         java.util.List<Fact> facts,
-        /** Where the rail came from: {@code "series"} or {@code "catalogue"}. */
+        /** Where the rail came from: {@code "series"}, {@code "similar"} or {@code "catalogue"}. */
         String relatedSource,
         /** Up to six related-game cards; the rail hides itself when empty. */
         java.util.List<Related> related

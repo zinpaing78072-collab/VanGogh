@@ -203,6 +203,14 @@
     }
     var THEME_CONFIG_PATH = "~/.van-gogh/theme.conf";
 
+    // Per-theme backdrop tuning, mirroring BackdropConfig: defaults are not
+    // stored, so the map holds only themes the user has adjusted.
+    var backdrop = {
+        tunings: {},
+        saves: 0
+    };
+    var BACKDROP_CONFIG_PATH = "~/.van-gogh/backdrop.conf";
+
     // ---------------------------------------------------------------- artwork
 
     function initialsOf(title) {
@@ -1454,7 +1462,15 @@
             status: "ok",
             error: null,
             theme: id || theme.id,
-            themes: THEMES
+            themes: THEMES,
+            backdrops: THEMES.map(function (t) {
+                var tuning = backdrop.tunings[t.id];
+                return {
+                    theme: t.id,
+                    brightness: tuning ? tuning.brightness : 1,
+                    blur: tuning ? tuning.blur : 0
+                };
+            })
         };
     }
 
@@ -1467,17 +1483,36 @@
         var id = args && typeof args.theme === "string" ? args.theme.trim() : "";
         if (!THEMES.some(function (t) { return t.id === id; })) {
             theme.saves += 1;
-            return {
-                status: "error",
-                error: "theme: unknown theme: " + id,
-                theme: theme.id,
-                themes: THEMES
-            };
+            var rejected = themeReply();
+            rejected.status = "error";
+            rejected.error = "theme: unknown theme: " + id;
+            return rejected;
         }
         theme.id = id;
         theme.saves += 1;
         console.log("[preview] theme saved: " + id);
         return themeReply(id);
+    }
+
+    function saveBackdrop(args) {
+        var id = args && typeof args.theme === "string" ? args.theme.trim() : "";
+        if (!THEMES.some(function (t) { return t.id === id; })) {
+            var rejected = themeReply();
+            rejected.status = "error";
+            rejected.error = "theme: unknown theme: " + id;
+            return rejected;
+        }
+        var brightness = Number(args.brightness);
+        var blur = Number(args.blur);
+        backdrop.tunings[id] = {
+            brightness: isFinite(brightness) ? Math.min(1.5, Math.max(0.5, brightness)) : 1,
+            blur: isFinite(blur) ? Math.min(16, Math.max(0, blur)) : 0
+        };
+        backdrop.saves += 1;
+        console.log("[preview] backdrop saved: " + id
+            + " brightness=" + backdrop.tunings[id].brightness
+            + " blur=" + backdrop.tunings[id].blur);
+        return themeReply();
     }
 
     function saveLlm(args) {
@@ -1577,6 +1612,9 @@
             }
             if (command === "saveTheme") {
                 return Promise.resolve(saveTheme(args));
+            }
+            if (command === "saveBackdrop") {
+                return Promise.resolve(saveBackdrop(args));
             }
             if (command === "loadLibrary") {
                 return Promise.resolve(loadLibraryMock());
@@ -1689,7 +1727,9 @@
                 theme: theme.id,
                 themeLoads: theme.loads,
                 themeSaves: theme.saves,
-                themeConfigPath: THEME_CONFIG_PATH
+                themeConfigPath: THEME_CONFIG_PATH,
+                backdropSaves: backdrop.saves,
+                backdrops: backdrop.tunings
             };
         }
     };

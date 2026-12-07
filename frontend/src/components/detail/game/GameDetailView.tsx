@@ -169,7 +169,7 @@ function BackRow() {
       >
         <span aria-hidden="true">←</span> Back
       </button>
-      <span className="game-source-note">Data and artwork from TheGamesDB</span>
+      <span className="game-source-note">Data and artwork from IGDB</span>
     </div>
   );
 }
@@ -280,7 +280,7 @@ function Hero({
               target="_blank"
               rel="noopener noreferrer"
             >
-              TheGamesDB <span aria-hidden="true">↗</span>
+              IGDB <span aria-hidden="true">↗</span>
             </a>
           ) : null}
         </div>
@@ -318,6 +318,7 @@ function Stat({ label, big, small }: { label: string; big: string; small: string
 function StatBand({ detail }: { detail: GameDetail }) {
   const release = released(detail.releaseDate);
   const rating = ratingParts(detail.rating);
+  const score = (detail.facts || []).find((fact) => fact.label === "Rating")?.value || "";
   const platforms = (detail.platforms || []).join(", ");
   return (
     <dl className="game-stat-band" aria-label="Key facts">
@@ -326,7 +327,11 @@ function StatBand({ detail }: { detail: GameDetail }) {
         big={release.year || "–"}
         small={release.day || "not on the record"}
       />
-      <Stat label="Age rating" big={rating.big} small={rating.small} />
+      {score && rating.big === "–" ? (
+        <Stat label="Score" big={score} small="IGDB total rating" />
+      ) : (
+        <Stat label="Age rating" big={rating.big} small={rating.small} />
+      )}
       <Stat
         label="Players"
         big={detail.players > 0 ? String(detail.players) : "–"}
@@ -357,7 +362,7 @@ function Rail({
       <div className="game-panel">
         <div className="game-panel-head">
           <h2>The record</h2>
-          <span className="game-panel-sub">TheGamesDB</span>
+          <span className="game-panel-sub">IGDB</span>
         </div>
         <dl className="game-facts">
           {facts.length ? (
@@ -370,7 +375,7 @@ function Rail({
           ) : (
             <div>
               <dt>Record</dt>
-              <dd className="muted">TheGamesDB has no structured fields for this game.</dd>
+              <dd className="muted">IGDB has no structured fields for this game.</dd>
             </div>
           )}
         </dl>
@@ -383,7 +388,7 @@ function Rail({
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span aria-hidden="true">↗</span>TheGamesDB record
+            <span aria-hidden="true">↗</span>IGDB record
           </a>
         ) : null}
         {stills ? (
@@ -401,8 +406,8 @@ function Rail({
         ) : null}
       </div>
       <p className="game-rail-note">
-        Every field above is the TheGamesDB record. The page adds no price, playtime, store
-        link or review score; the age rating is the record&apos;s own string.
+        Every field above is the IGDB record. The page adds no price, playtime or store link;
+        the score is IGDB&apos;s weighted total rating.
       </p>
     </aside>
   );
@@ -484,7 +489,7 @@ function Stills({
                 placeholderTag="span"
               />
             </button>
-            <figcaption>Screenshot {index + 1} · TheGamesDB</figcaption>
+            <figcaption>Screenshot {index + 1} · IGDB</figcaption>
           </figure>
         ))}
       </div>
@@ -548,7 +553,7 @@ function SourceNote({ detail }: { detail: GameDetail }) {
         i
       </span>
       <span>
-        <b>Record data.</b> The copy above is TheGamesDB&apos;s overview for game {String(detail.id)},
+        <b>Record data.</b> The copy above is IGDB&apos;s overview for game {String(detail.id)},
         shown unedited apart from paragraph breaks. Artwork comes from the same API through the
         image proxy, so a missing image leaves its placeholder instead of a broken icon.
       </span>
@@ -559,7 +564,12 @@ function SourceNote({ detail }: { detail: GameDetail }) {
 function Related({ detail, art }: { detail: GameDetail; art: Record<string, string> }) {
   const related = detail.related || [];
   if (!related.length) return null;
-  const kicker = detail.relatedSource === "series" ? "Same series" : "From the catalogue";
+  const kicker =
+    detail.relatedSource === "series"
+      ? "Same series"
+      : detail.relatedSource === "similar"
+        ? "Players also liked"
+        : "From the catalogue";
 
   return (
     <section className="game-related" aria-labelledby="gameRelatedHeading">
@@ -659,7 +669,7 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
     setLightbox({
       src,
       alt: `${detail.title} screenshot ${index + 1}`,
-      caption: `Screenshot ${index + 1} · TheGamesDB`,
+      caption: `Screenshot ${index + 1} · IGDB`,
     });
   };
 
@@ -746,7 +756,7 @@ function LoadingMarkup({ game }: { game: GameLike }) {
           <div className="game-panel">
             <div className="game-panel-head">
               <h2>The record</h2>
-              <span className="game-panel-sub">TheGamesDB</span>
+              <span className="game-panel-sub">IGDB</span>
             </div>
             <div className="game-skeleton">
               <SkeletonLines count={6} step={7} start={76} />

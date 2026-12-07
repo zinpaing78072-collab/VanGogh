@@ -80,11 +80,16 @@ public class RecommendationService {
                     "LLM", "reply contained no titles", null));
         }
 
-        io.vavr.collection.Seq<Either<FetchError, Option<T>>> outcomes =
-                Future.traverse(executor, parsed.picks(), pick ->
-                        Future.of(executor, () -> resolveSafely(resolver, pick))).get();
-
-        List<Either<FetchError, Option<T>>> all = List.ofAll(outcomes);
+        // A batching resolver answers the whole list in one request (IGDB's
+        // multiquery); everything else keeps the parallel per-pick fan-out.
+        List<Either<FetchError, Option<T>>> all = resolver.batchesPicks()
+                ? Try.of(() -> resolver.resolveAll(parsed.picks()))
+                        .recover(error -> List.ofAll(parsed.picks())
+                                .map(pick -> Either.<FetchError, Option<T>>left(
+                                        new FetchError.Transport("recommendation resolve", error))))
+                        .get()
+                : List.ofAll(Future.traverse(executor, parsed.picks(), pick ->
+                        Future.of(executor, () -> resolveSafely(resolver, pick))).get());
         List<T> resolved = all.flatMap(outcome ->
                 outcome.getOrElse(Option.<T>none()).toList());
 

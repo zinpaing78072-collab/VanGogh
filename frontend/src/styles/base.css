@@ -5,7 +5,7 @@
    overrides role tokens plus the rules whose shape differs; it never re-declares
    structure. Backdrops (.sky/.veil), the backdrop-filter fallback and the search
    bar's right-hand offsets are theme-owned, so neither skin's geometry leaks
-   into the other.
+   into the other. Base owns only the user-tunable .backdrop wrapper around .sky.
 
    Cascade note: because theme sheets only add declarations, a theme that wants
    a base property gone (a shadow, a gradient) must set it explicitly — there is
@@ -116,6 +116,18 @@ body {
     color: var(--text);
 }
 
+
+/* The header control's grade, applied to the wrapper so a theme's own .sky
+   filter (Dark Platinum's resting grade) still composes inside it. The slight
+   scale overdraws the viewport, so a blur never softens an edge into the body
+   colour. Static — nothing here tweens or touches the card grid. */
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    filter: brightness(var(--backdrop-brightness, 1)) blur(var(--backdrop-blur, 0px));
+    transform: scale(1.06);
+}
 
 /* App shell — sidebar + content column. The sidebar is in normal flow (not an
  * overlay), so collapsing it hands the extra width straight back to the card
@@ -295,6 +307,7 @@ body {
     align-items: center;
     gap: 10px;
     flex: 0 0 auto;
+    position: relative;
 }
 
 .quick-actions .icon-btn.round {
@@ -310,6 +323,69 @@ body {
 .quick-actions .icon-btn.round svg {
     width: 19px;
     height: 19px;
+}
+
+/* Background tuning popover, docked under the round header controls. */
+.backdrop-control {
+    display: flex;
+}
+
+.backdrop-menu {
+    position: absolute;
+    top: calc(100% + 12px);
+    right: 0;
+    z-index: 140;
+    width: 232px;
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    background-color: var(--panel-firm-a88);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    box-shadow: 0 18px 40px -24px rgba(4, 8, 18, 0.9);
+}
+
+.backdrop-menu[hidden] {
+    display: none;
+}
+
+.backdrop-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.backdrop-field {
+    display: grid;
+    gap: 6px;
+}
+
+.backdrop-field-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.backdrop-field output {
+    color: var(--text-soft);
+    font-variant-numeric: tabular-nums;
+}
+
+.backdrop-field input[type="range"] {
+    width: 100%;
+}
+
+.backdrop-status:empty {
+    display: none;
+}
+
+.backdrop-status {
+    font-size: 12px;
+    color: var(--danger);
 }
 
 /* Header — frosted midnight glass bar */
