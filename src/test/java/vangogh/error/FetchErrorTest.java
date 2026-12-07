@@ -84,6 +84,13 @@ class FetchErrorTest {
     }
 
     @Test
+    void uiMessageForAuthWeakPasswordTooLong() {
+        assertEquals("choose a shorter password",
+                FetchError.uiMessage(new FetchError.Auth("password.tooLong",
+                        FetchError.Auth.Reason.WEAK_PASSWORD)));
+    }
+
+    @Test
     void uiMessageForAuthWeakPasswordOtherwise() {
         assertEquals("choose a longer password",
                 FetchError.uiMessage(new FetchError.Auth("requestSignUp",

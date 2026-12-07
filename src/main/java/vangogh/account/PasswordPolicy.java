@@ -23,11 +23,13 @@ public final class PasswordPolicy {
 
     /** The password unchanged when it is acceptable, otherwise the reason it is not. */
     public Either<FetchError, String> check(String password) {
-        if (password == null
-                || password.length() < MIN_LENGTH
-                || password.length() > MAX_LENGTH) {
+        if (password == null || password.length() < MIN_LENGTH) {
             return Either.left(new FetchError.Auth(
                     "password.tooShort", FetchError.Auth.Reason.WEAK_PASSWORD));
+        }
+        if (password.length() > MAX_LENGTH) {
+            return Either.left(new FetchError.Auth(
+                    "password.tooLong", FetchError.Auth.Reason.WEAK_PASSWORD));
         }
         if (breaches.contains(password)) {
             return Either.left(new FetchError.Auth(

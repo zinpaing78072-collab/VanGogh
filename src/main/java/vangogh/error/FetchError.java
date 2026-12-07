@@ -31,9 +31,11 @@ public sealed interface FetchError {
                 case TOO_MANY_ATTEMPTS -> "too many attempts — request a new code";
                 case EMAIL_NOT_CONFIGURED -> "email is not configured; see docs/account.md";
                 case EMAIL_TAKEN -> "that email already has an account";
-                case WEAK_PASSWORD -> "password.tooCommon".equals(a.op())
-                        ? "that password is too common"
-                        : "choose a longer password";
+                case WEAK_PASSWORD -> switch (a.op()) {
+                    case "password.tooCommon" -> "that password is too common";
+                    case "password.tooLong" -> "choose a shorter password";
+                    default -> "choose a longer password";
+                };
                 case NOT_LOGGED_IN -> "you are not signed in";
             };
         };

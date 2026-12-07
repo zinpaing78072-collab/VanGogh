@@ -38,7 +38,18 @@ class PasswordPolicyTest {
         Either<FetchError, String> result = policy.check("a".repeat(129));
 
         FetchError.Auth auth = assertInstanceOf(FetchError.Auth.class, result.getLeft());
-        assertEquals("password.tooShort", auth.op());
+        assertEquals("password.tooLong", auth.op());
+        assertEquals(FetchError.Auth.Reason.WEAK_PASSWORD, auth.reason());
+    }
+
+    @Test
+    void acceptsTheCeiling() {
+        String password = "a".repeat(128);
+
+        Either<FetchError, String> result = policy.check(password);
+
+        assertTrue(result.isRight(), result.toString());
+        assertEquals(password, result.get());
     }
 
     @Test
