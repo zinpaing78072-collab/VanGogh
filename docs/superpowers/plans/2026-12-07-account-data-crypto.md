@@ -442,6 +442,23 @@ returns nothing; `git show --stat` shows one file changed. No build required —
 say in the report which command you used to confirm no other doc still names
 the deleted paths (`grep -rn "schema.sql\|vangogh.db.v" docs/ README.md`).
 
+## Post-review amendments (2026-12-07)
+
+The whole-branch review changed two contracts after the tasks were done. They
+live here so the plan stays the truth about what shipped.
+
+1. **Hashes verify with their own parameters.** `PasswordHasher.verify` derives
+   the Argon2 function from the stored string instead of using the compiled
+   constant, bounded to m 8192-65536, t 1-8, p 1-4, len 32 so a damaged row
+   cannot force a huge allocation. `needsRehash` says when a stored hash predates
+   the current cost. The issuing cost is unchanged (m=19456, t=2, p=1, len=32).
+2. **A `user_version` 1-3 file is refused, not baselined.** Baseline at V1 is for
+   a v4 file only; older files throw a message naming the file and telling the
+   user to move it aside, and a version above 4 is refused as a newer build.
+   This replaces Task 2's `>= 1` rule: baselining a v1-v3 file "at the schema it
+   already has" was false, and the result was an app that launched with three
+   missing tables and failed every library query.
+
 ## Out of scope (slice 2+)
 
 Mail, `OtpCode`, `AccountService`, `SessionRepository`, every command, every
