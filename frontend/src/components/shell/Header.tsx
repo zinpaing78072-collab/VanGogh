@@ -12,6 +12,7 @@ import { loadContent } from "../../hooks/useContent";
 import { homeSearch, surprise } from "../../hooks/useHome";
 import { cn } from "../../lib/cn";
 import type { DomainKey } from "../../app/types";
+import { BackdropControls } from "./BackdropControls";
 
 interface HeaderProps {
   domain: DomainKey;
@@ -157,6 +158,7 @@ export function Header({ domain }: HeaderProps) {
       </div>
 
       <div className="quick-actions">
+        <BackdropControls />
         <button
           type="button"
           className="icon-btn round"

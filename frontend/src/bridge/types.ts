@@ -419,11 +419,18 @@ export interface ThemeChoice {
 }
 
 /** vangogh/controller/ThemeController.java ThemeReply */
+export interface ThemeBackdrop {
+  theme: string;
+  brightness: number;
+  blur: number;
+}
+
 export interface ThemeReply {
   status: string;
   error: string | null;
   theme: string;
   themes: ThemeChoice[];
+  backdrops: ThemeBackdrop[];
 }
 
 /** vangogh/controller/LocalMusicController.java LocalMusicReply */
@@ -524,6 +531,10 @@ export interface CommandMap {
   };
   loadTheme: { args: Record<string, never>; reply: ThemeReply };
   saveTheme: { args: { theme: string }; reply: ThemeReply };
+  saveBackdrop: {
+    args: { theme: string; brightness: number; blur: number };
+    reply: ThemeReply;
+  };
 
   // my lists
   loadLibrary: { args: Record<string, never>; reply: LibraryReply };

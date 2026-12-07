@@ -64,9 +64,11 @@ contract.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
-- **Three skins** — Starry Night (default), Liquid Neon, Dark Platinum, swapped
-  live from Settings. See `docs/themes.md`.
-- **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`. **Profile** keeps
+- **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
+  vector alt of each, swapped live from Settings. The header's sun control tunes
+  the backdrop's brightness and blur per skin. See `docs/themes.md`.
+- **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
+  **Profile** keeps
   its identity in the session store and ships the hand-drawn page with Edit
   Profile and Change Password dialogs; password verification and OTP delivery are
   a clearly labelled local mock until accounts land. Notifications, `Menu` and

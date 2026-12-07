@@ -3534,6 +3534,80 @@ const TESTS = [
         }
     },
     {
+        name: "theme: the backdrop control tunes one skin without touching the others",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            await page.evaluate(`document.getElementById("backdropBtn").click(); true`);
+            await page.waitFor('!document.getElementById("backdropPanel").hidden');
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                expanded: document.getElementById("backdropBtn").getAttribute("aria-expanded"),
+                brightness: document.getElementById("backdropBrightness").value,
+                blur: document.getElementById("backdropBlur").value
+            })`));
+
+            // React tracks a controlled range's value; assign through the
+            // prototype setter so the input event is not swallowed.
+            await page.evaluate(`(() => {
+                const set = (id, value) => {
+                    const el = document.getElementById(id);
+                    const setter = Object.getOwnPropertyDescriptor(
+                        HTMLInputElement.prototype, "value").set;
+                    setter.call(el, String(value));
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                };
+                set("backdropBrightness", 70);
+                set("backdropBlur", 6);
+                return true;
+            })()`);
+            await page.waitFor("window.__preview.stats().backdropSaves === 1");
+
+            const readVars = () => page.evaluate(`JSON.stringify({
+                brightness: document.documentElement.style.getPropertyValue("--backdrop-brightness"),
+                blur: document.documentElement.style.getPropertyValue("--backdrop-blur"),
+                filter: getComputedStyle(document.querySelector(".backdrop")).filter,
+                stats: window.__preview.stats().backdrops
+            })`);
+            const starry = JSON.parse(await readVars());
+            const saved = await page.stats();
+
+            // A different skin keeps its own pair; coming back restores Starry's.
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor("window.__preview.stats().themeLoads > 0");
+            await page.evaluate(`document.querySelector('#themeChips .theme-chip[data-theme-id="liquidneon"]').click(); true`);
+            await page.waitFor("window.__preview.stats().themeSaves === 1");
+            const neon = JSON.parse(await readVars());
+            await page.evaluate(`document.querySelector('#themeChips .theme-chip[data-theme-id="starry"]').click(); true`);
+            await page.waitFor("window.__preview.stats().themeSaves === 2");
+            const back = JSON.parse(await readVars());
+
+            return [
+                check("the toggle opens the panel on the two defaults",
+                    opened.expanded === "true" && opened.brightness === "100"
+                        && opened.blur === "0",
+                    opened.expanded + " / " + opened.brightness + "% / " + opened.blur + "px"),
+                check("moving the sliders paints the wrapper's filter",
+                    starry.brightness === "0.7" && starry.blur === "6px"
+                        && starry.filter.indexOf("brightness(0.7)") !== -1
+                        && starry.filter.indexOf("blur(6px)") !== -1,
+                    starry.brightness + " / " + starry.blur + " / " + starry.filter),
+                check("one drag ends in one save, for that theme only",
+                    saved.backdropSaves === 1
+                        && saved.backdrops.starry.brightness === 0.7
+                        && saved.backdrops.starry.blur === 6
+                        && !saved.backdrops.liquidneon,
+                    JSON.stringify(saved.backdrops)),
+                check("another skin starts from its own defaults",
+                    neon.brightness === "1" && neon.blur === "0px",
+                    neon.brightness + " / " + neon.blur),
+                check("returning to Starry Night restores its tuning",
+                    back.brightness === "0.7" && back.blur === "6px",
+                    back.brightness + " / " + back.blur)
+            ];
+        }
+    },
+    {
         name: "theme: a stored theme is painted at launch",
         path: "/movie-page/index.html?theme=liquidneon",
         run: async (page) => {
