@@ -31,13 +31,18 @@ public sealed interface FetchError {
                 case TOO_MANY_ATTEMPTS -> "too many attempts — request a new code";
                 case EMAIL_NOT_CONFIGURED -> "email is not configured; see docs/account.md";
                 case EMAIL_TAKEN -> "that email already has an account";
-                case WEAK_PASSWORD -> switch (a.op()) {
-                    case "password.tooCommon" -> "that password is too common";
-                    case "password.tooLong" -> "choose a shorter password";
-                    default -> "choose a longer password";
-                };
+                case WEAK_PASSWORD -> weakPasswordMessage(a.op());
                 case NOT_LOGGED_IN -> "you are not signed in";
             };
+        };
+    }
+
+    /** A weak-password error that somehow lost its op still renders something usable. */
+    private static String weakPasswordMessage(String op) {
+        return switch (op == null ? "" : op) {
+            case "password.tooCommon" -> "that password is too common";
+            case "password.tooLong" -> "choose a shorter password";
+            default -> "choose a longer password";
         };
     }
 
