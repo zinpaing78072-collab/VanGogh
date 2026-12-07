@@ -14,8 +14,8 @@ public final class ApiKeys {
     // TMDB/TheGamesDB: env vars win, the baked-in values are the fallback.
     private static final String IGDB_CLIENT_ID_ENV = "IGDB_CLIENT_ID";
     private static final String IGDB_CLIENT_SECRET_ENV = "IGDB_CLIENT_SECRET";
-    private static final String IGDB_CLIENT_ID = "";
-    private static final String IGDB_CLIENT_SECRET = "";
+    private static final String IGDB_CLIENT_ID = "ipx9xqift1u469c2jwwju3qlpob01a";
+    private static final String IGDB_CLIENT_SECRET = "sqpdryije0scdqrxsli5dq7ujin4yc";
 
     private ApiKeys() {
     }
@@ -34,13 +34,13 @@ public final class ApiKeys {
                 : key;
     }
 
-    /** IGDB's Twitch client id; empty until the demo credentials are filled in. */
+    /** IGDB's Twitch client id; env var wins, this demo value is the fallback. */
     public static String igdbClientId() {
         String value = System.getenv(IGDB_CLIENT_ID_ENV);
         return value == null || value.isEmpty() ? IGDB_CLIENT_ID : value;
     }
 
-    /** IGDB's Twitch client secret; empty until the demo credentials are filled in. */
+    /** IGDB's Twitch client secret; env var wins, this demo value is the fallback. */
     public static String igdbClientSecret() {
         String value = System.getenv(IGDB_CLIENT_SECRET_ENV);
         return value == null || value.isEmpty() ? IGDB_CLIENT_SECRET : value;
