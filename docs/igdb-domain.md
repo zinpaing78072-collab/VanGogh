@@ -39,7 +39,11 @@ limits are process-wide, so the gate lives in the one `IgdbClient`:
 
 - a rolling one-second window (`awaitPermit`) caps starts at 4/s;
 - a `Semaphore(8)` caps concurrent requests;
-- a 429 waits `Retry-After` (capped at 5 s) and retries twice.
+- a 429 waits `Retry-After` (capped at 5 s) and retries twice;
+- a transport failure (`IOException`: connect timeout, refused connection, a DNS
+  answer that points at a retired CloudFront edge) retries once after 400 ms.
+  Reads are idempotent, so the duplicate costs nothing; an interrupt or a
+  malformed body is not retried.
 
 Token calls do not count against the API budget; image downloads do not either.
 

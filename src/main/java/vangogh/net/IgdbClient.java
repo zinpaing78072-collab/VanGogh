@@ -7,6 +7,7 @@ import io.vavr.Tuple2;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
 
+import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -31,7 +32,9 @@ import java.util.concurrent.Semaphore;
  * <p>The API allows <b>4 requests per second</b> and <b>8 open requests</b> at
  * once. Both limits are process-wide, so the gate lives here, in the one
  * client the app constructs, rather than at call sites. A 429 backs off (the
- * {@code Retry-After} header when present); a 401 refreshes the token once.
+ * {@code Retry-After} header when present); a 401 refreshes the token once; a
+ * transport failure — a connect timeout, a refused connection, or a DNS answer
+ * that points at a retired edge — retries once after a short pause.
  *
  * <p>IGDB queries are Apicalypse bodies sent with POST, not URL parameters.
  * Image URLs live on {@code images.igdb.com} and do not count against the API
@@ -49,6 +52,7 @@ public class IgdbClient {
     private static final int MAX_OPEN_REQUESTS = 8;
     private static final long ONE_SECOND_NANOS = 1_000_000_000L;
     private static final int MAX_RETRIES = 2;
+    private static final long TRANSPORT_RETRY_PAUSE_MILLIS = 400L;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration IMAGE_TIMEOUT = Duration.ofSeconds(5);
     private static final Path PROXY_MARKER = Path.of(
@@ -130,8 +134,9 @@ public class IgdbClient {
     }
 
     /**
-     * One POST with token refresh on 401 and a bounded backoff on 429.
-     * Transport failures stay {@code Try.failure}; callers map them to
+     * One POST with token refresh on 401, a bounded backoff on 429, and one
+     * retry when the connection itself fails. Transport failures that survive
+     * that retry stay {@code Try.failure}; callers map them to
      * {@code FetchError.Transport}.
      */
     public Try<ApiResponse> post(String endpoint, String body) {
@@ -140,17 +145,43 @@ public class IgdbClient {
                     "IGDB credentials are not configured (IGDB_CLIENT_ID / IGDB_CLIENT_SECRET)"));
         }
         return Try.of(() -> {
-            Reply reply = sendOnce(endpoint, body);
+            Reply reply = retryTransportFailure(
+                    () -> sendOnce(endpoint, body), IgdbClient::sleepMillis);
             if (reply.status() == 401) {
                 invalidateToken();
-                reply = sendOnce(endpoint, body);
+                reply = retryTransportFailure(
+                        () -> sendOnce(endpoint, body), IgdbClient::sleepMillis);
             }
             for (int attempt = 1; attempt <= MAX_RETRIES && reply.status() == 429; attempt++) {
                 sleepBeforeRetry(reply.retryAfter(), attempt);
-                reply = sendOnce(endpoint, body);
+                reply = retryTransportFailure(
+                        () -> sendOnce(endpoint, body), IgdbClient::sleepMillis);
             }
             return new ApiResponse(reply.status(), reply.body(), null);
         });
+    }
+
+    /**
+     * Runs {@code attempt} once, and again after {@code pause} when the first
+     * try failed at the transport level. A stale DNS answer, a refused
+     * connection, or a connect timeout is the failure a plain retry fixes, and
+     * IGDB reads are idempotent so a duplicate request costs nothing. Anything
+     * that is not an {@link IOException} — an interrupted thread, a malformed
+     * body — is not a transport problem and propagates untouched.
+     */
+    static <T> T retryTransportFailure(java.util.concurrent.Callable<T> attempt,
+                                       java.util.function.LongConsumer pause) throws Exception {
+        try {
+            return attempt.call();
+        } catch (IOException first) {
+            pause.accept(TRANSPORT_RETRY_PAUSE_MILLIS);
+            try {
+                return attempt.call();
+            } catch (IOException second) {
+                second.addSuppressed(first);
+                throw second;
+            }
+        }
     }
 
     private Reply sendOnce(String endpoint, String body) throws Exception {
