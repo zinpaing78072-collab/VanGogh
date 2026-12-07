@@ -111,6 +111,42 @@ class UserRepositoryTest {
     }
 
     @Test
+    void aBlankOrNullSignUpNameIsBadInput() {
+        for (String name : new String[]{"   ", null}) {
+            var result = users.signUp("person@example.com", name, HASH);
+
+            var bad = assertInstanceOf(FetchError.BadInput.class, result.getLeft());
+            assertEquals("name", bad.field());
+        }
+        assertEquals("local", users.local().get().name(), "the seeded name is untouched");
+        assertNull(users.local().get().email(), "the row was not claimed");
+    }
+
+    @Test
+    void aSignUpWithoutAHashIsBadInput() {
+        for (String hash : new String[]{null, "   "}) {
+            var result = users.signUp("person@example.com", "Person", hash);
+
+            var bad = assertInstanceOf(FetchError.BadInput.class, result.getLeft());
+            assertEquals("password", bad.field());
+            assertNull(users.local().get().email());
+        }
+    }
+
+    @Test
+    void setPasswordWithoutAHashIsBadInput() {
+        users.signUp("person@example.com", "Person", HASH).get();
+
+        for (String hash : new String[]{null, "   "}) {
+            var result = users.setPassword(1L, hash);
+
+            var bad = assertInstanceOf(FetchError.BadInput.class, result.getLeft());
+            assertEquals("password", bad.field());
+        }
+        assertEquals(HASH, users.credentials("person@example.com").get().get().passwordHash());
+    }
+
+    @Test
     void byEmailOnAClosedDatabaseIsStorage() {
         database.close();
 

@@ -53,9 +53,17 @@ public final class UserRepository {
      * already claimed can only be a duplicate: {@code Auth EMAIL_TAKEN}.
      */
     public Either<FetchError, User> signUp(String email, String name, String passwordHash) {
-        return normalise(email).fold(
-                () -> Either.<FetchError, User>left(new FetchError.BadInput("email", "email is blank")),
-                normalised -> claim(normalised, name, passwordHash));
+        Option<String> normalised = normalise(email);
+        if (normalised.isEmpty()) {
+            return Either.left(new FetchError.BadInput("email", "email is blank"));
+        }
+        if (name == null || name.isBlank()) {
+            return Either.left(new FetchError.BadInput("name", "name is blank"));
+        }
+        if (passwordHash == null || passwordHash.isBlank()) {
+            return Either.left(new FetchError.BadInput("password", "password hash is blank"));
+        }
+        return claim(normalised.get(), name, passwordHash);
     }
 
     /** The stored hash for a normalised email; {@code none()} when unclaimed or unknown. */
@@ -87,6 +95,9 @@ public final class UserRepository {
     }
 
     public Either<FetchError, User> setPassword(long id, String passwordHash) {
+        if (passwordHash == null || passwordHash.isBlank()) {
+            return Either.left(new FetchError.BadInput("password", "password hash is blank"));
+        }
         return Database.attempt("user.setPassword", () -> database.write(context -> {
             requireUpdate(context.update(USER)
                     .set(USER.PASSWORD_HASH, passwordHash)
