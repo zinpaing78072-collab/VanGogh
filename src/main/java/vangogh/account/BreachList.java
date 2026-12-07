@@ -1,0 +1,72 @@
+package vangogh.account;
+
+import io.vavr.collection.HashSet;
+import io.vavr.collection.Set;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+/**
+ * The shipped list of the most common passwords, used to reject a password
+ * that has already appeared in every breach. The list is a committed classpath
+ * resource, so a check never touches the network.
+ *
+ * <p>Entries are lowercased while loading; {@link #contains} lowercases the
+ * candidate too, so the comparison is case-insensitive. The bundled instance
+ * is read once on first use.
+ */
+public final class BreachList {
+
+    private static final String RESOURCE = "/account/common-passwords.txt";
+
+    private final Set<String> entries;
+
+    private BreachList(String resource) {
+        this.entries = load(resource);
+    }
+
+    /** The list committed with the app. */
+    public static BreachList bundled() {
+        return Holder.BUNDLED;
+    }
+
+    /** Whether the password (compared case-insensitively) is on the list. */
+    public boolean contains(String password) {
+        return password != null && entries.contains(password.toLowerCase(Locale.ROOT));
+    }
+
+    /** How many distinct entries the list holds. */
+    public int size() {
+        return entries.size();
+    }
+
+    private static Set<String> load(String resource) {
+        try (InputStream in = BreachList.class.getResourceAsStream(resource)) {
+            if (in == null) {
+                throw new IllegalStateException("missing resource " + resource);
+            }
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(in, StandardCharsets.UTF_8))) {
+                Set<String> loaded = HashSet.empty();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.isEmpty()) {
+                        loaded = loaded.add(line.toLowerCase(Locale.ROOT));
+                    }
+                }
+                return loaded;
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("unreadable resource " + resource, e);
+        }
+    }
+
+    /** Delays the read until the first {@link #bundled()} call. */
+    private static final class Holder {
+        private static final BreachList BUNDLED = new BreachList(RESOURCE);
+    }
+}
