@@ -1,3 +1,4 @@
+-- V1 baseline: the v1 schema as shipped before Flyway.
 -- VanGogh storage schema (SQLite).
 --
 -- This file is the single source of truth: the build applies it to a throwaway
