@@ -50,7 +50,7 @@ Two tables join a favorite to the shelves that hold it
   `V2__account.sql` adds the account columns and `password_reset`. A file
   written before Flyway has no `flyway_schema_history`; it is baselined at V1
   and the rest applies on top, so the file is upgraded in place and never
-  rebuilt or renamed.
+  replaced or renamed.
 
 `src/main/resources/library/collections.json` seeds four shelves (`Neon Noir`,
 `Late-Night Reads`, `Focus Loop`, `Long Haul`) with members from the sample
@@ -97,6 +97,7 @@ is how the page knows an item's shelves without walking the join itself.
 
 `CollectionRepositoryTest` (many-to-many, duplicate names, cascades, user scope),
 `LibraryServiceTest` (filing, un-star clears memberships, seed-once, delete keeps
-items), `DatabaseTest` (older file is backed up and rebuilt), and
+items), `DatabaseTest` (bootstrap and seed, pragmas, pre-Flyway file baselined at
+V1), and
 `node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
 draft lock, delete confirmation, both detail round-trips).
