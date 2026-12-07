@@ -19,7 +19,12 @@ function themeLast(): Plugin {
     name: "vangogh-theme-last",
     transformIndexHtml: {
       order: "post",
-      handler(html) {
+      handler(rawHtml) {
+        // Normalise to LF first: the template on disk is CRLF on Windows
+        // checkouts, and Vite's own html pass can then leave `\r\r\n` and bare
+        // CRs in the output. The shipped page must be byte-identical on every
+        // platform (`npm run check:dist`).
+        const html = rawHtml.replace(/\r/g, "");
         const match = html.match(/[ \t]*<link[^>]*id="themeSkin"[^>]*>[ \t]*\r?\n?/);
         if (!match) return html;
         const tag = match[0].trim();

@@ -400,7 +400,11 @@
                     title: x.title,
                     artist: x.artist || "Unknown Artist",
                     relation: i % 2 ? "Remix" : "Cover",
-                    posterUrl: "",
+                    // A real over-the-wire URL (served by the preview server),
+                    // not a data URI: the detail's related thumbnails are the
+                    // one artwork painted straight from a URL, and a hidden,
+                    // lazy image would never start its fetch.
+                    posterUrl: "posters/forrest_gump.jpg",
                     durationSeconds: 180 + i * 13
                 };
             });
