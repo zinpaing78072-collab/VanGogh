@@ -7,8 +7,6 @@ import org.junit.jupiter.api.io.TempDir;
 import vangogh.error.FetchError;
 import vangogh.storage.model.User;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -67,7 +65,7 @@ class DatabaseTest {
         Path legacy = temp.resolve("legacy.db");
         try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacy);
              Statement statement = raw.createStatement()) {
-            executeScript(raw, baselineSql());
+            MigrationFixtures.executeScript(raw, MigrationFixtures.baselineSql());
             statement.execute(
                     "INSERT INTO \"user\" (id, name, created_at) VALUES (1, 'local', 1)");
             statement.execute("PRAGMA user_version = 4");
@@ -144,29 +142,5 @@ class DatabaseTest {
         }
 
         assertEquals(1, saved.queue(1L, TestData.all()).get().size());
-    }
-
-    // ------------------------------------------------ legacy fixture helpers
-
-    private static String baselineSql() throws Exception {
-        try (InputStream stream =
-                     DatabaseTest.class.getResourceAsStream("/db/migration/V1__baseline.sql")) {
-            assertNotNull(stream, "V1__baseline.sql is on the test classpath");
-            return new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-        }
-    }
-
-    private static void executeScript(Connection connection, String script) throws Exception {
-        String withoutComments = script.lines()
-                .map(String::strip)
-                .filter(line -> !line.startsWith("--"))
-                .reduce("", (left, right) -> left + right + "\n");
-        try (Statement statement = connection.createStatement()) {
-            for (String sql : withoutComments.split(";")) {
-                if (!sql.isBlank()) {
-                    statement.execute(sql);
-                }
-            }
-        }
     }
 }
