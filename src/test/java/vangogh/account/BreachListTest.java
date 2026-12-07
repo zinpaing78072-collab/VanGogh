@@ -2,6 +2,7 @@ package vangogh.account;
 
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -32,7 +33,8 @@ class BreachListTest {
 
     @Test
     void shipsTheFullList() {
-        assertTrue(breaches.size() >= 9_000, "expected at least 9 000 entries");
+        assertEquals(9_913, breaches.size(),
+                "10,000 lines, 9,913 distinct after lowercasing");
     }
 
     @Test

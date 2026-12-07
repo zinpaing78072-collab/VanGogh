@@ -15,6 +15,12 @@ import java.util.Locale;
  * that has already appeared in every breach. The list is a committed classpath
  * resource, so a check never touches the network.
  *
+ * <p>Provenance: SecLists {@code 10-million-password-list-top-10000.txt} at
+ * commit {@code 2d5dc75}, fetched 2026-12-07, 10,000 lines, SHA-256
+ * {@code 0279e0e7d854dc40460db18a7cf2e09fb661837dc0ae7d3b8dc6e783ba5d84b4}.
+ * SecLists is MIT-licensed. The pin exists so a truncated or hand-edited list
+ * is visible in review rather than silently weakening the check.
+ *
  * <p>Entries are lowercased while loading; {@link #contains} lowercases the
  * candidate too, so the comparison is case-insensitive. The bundled instance
  * is read once on first use.
