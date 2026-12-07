@@ -1385,6 +1385,19 @@ const TESTS = [
 
             await page.evaluate(`document.querySelector("#movieGrid .music-card").click(); true`);
             await page.waitFor(`document.querySelectorAll("#songView .lyrics-line").length > 0`);
+            // The related thumbnails are the one artwork in the detail that is a
+            // plain URL, so give the browser up to 3s to fetch/decode them before
+            // sampling. A `display:none` + loading="lazy" image never gets there.
+            await page.evaluate(`(async () => {
+                const deadline = Date.now() + 3000;
+                while (Date.now() < deadline) {
+                    if (Array.prototype.every.call(
+                        document.querySelectorAll("#songView .related-img"),
+                        function (img) { return img.complete && img.naturalWidth > 0; })) return true;
+                    await new Promise(function (resolve) { setTimeout(resolve, 25); });
+                }
+                return false;
+            })()`);
             const shapes = await shapeInvariants(page, "#songView");
 
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1395,6 +1408,10 @@ const TESTS = [
                 credits: document.querySelectorAll("#songView .credit-row").length,
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
+                relatedArt: document.querySelectorAll("#songView .related-img:not(.hidden)").length,
+                relatedLoaded: Array.prototype.filter.call(
+                    document.querySelectorAll("#songView .related-img"),
+                    function (img) { return img.naturalWidth > 0; }).length,
                 dummyMarks: document.querySelectorAll("#songView .dummy-mark").length,
                 artShown: !!document.querySelector("#songView .song-art-img:not(.hidden)"),
                 language: ((document.querySelector("#songView .song-lang") || {}).textContent || "")
@@ -1453,6 +1470,9 @@ const TESTS = [
                 check("credits rows rendered", d.credits >= 2, d.credits),
                 check("dummy lyrics render with timings", d.lyrics >= 6, d.lyrics),
                 check("related rail resolves rows", d.related === 5, d.related),
+                check("related rail paints a thumbnail per row",
+                    d.relatedArt === 5 && d.relatedLoaded === 5,
+                    d.relatedArt + "/" + d.relatedLoaded),
                 check("duration is marked as demo data", d.dummyMarks === 1, d.dummyMarks),
                 check("language pill carries the translation count",
                     d.language === "English · 22 translations", d.language),
