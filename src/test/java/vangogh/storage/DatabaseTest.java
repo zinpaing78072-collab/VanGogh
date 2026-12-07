@@ -9,6 +9,9 @@ import vangogh.storage.model.User;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -95,6 +98,24 @@ class DatabaseTest {
         assertTrue(refused.getMessage().contains(legacy.toAbsolutePath().toString()),
                 refused.getMessage());
         assertTrue(refused.getMessage().contains("schema version 1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("predates v4"), refused.getMessage());
+    }
+
+    @Test
+    void aLegacyDatabaseOlderThanV4IsRefusedEvenWithAHistoryTable() throws Exception {
+        Path legacy = temp.resolve("v1-with-history.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 1);
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacy);
+             Statement statement = raw.createStatement()) {
+            // The state an earlier build of this branch could leave behind:
+            // a v1 file it baselined and migrated without knowing better.
+            statement.execute("create table flyway_schema_history (installed_rank integer)");
+            statement.execute("insert into flyway_schema_history values (1)");
+        }
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(legacy));
+
         assertTrue(refused.getMessage().contains("predates v4"), refused.getMessage());
     }
 

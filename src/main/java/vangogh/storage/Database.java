@@ -163,17 +163,15 @@ public final class Database implements AutoCloseable {
             throw new IllegalStateException("cannot open database " + file
                     + ": schema version " + version + " was created by a newer build");
         }
-        if (!hasSchemaHistory()) {
-            if (version >= 1 && version < LEGACY_SCHEMA_VERSION) {
-                throw new IllegalStateException("cannot upgrade database " + file
-                        + ": schema version " + version + " predates v"
-                        + LEGACY_SCHEMA_VERSION + ". This build cannot upgrade a database"
-                        + " older than v" + LEGACY_SCHEMA_VERSION
-                        + "; rename or move the file and relaunch to create a fresh one.");
-            }
-            if (version == LEGACY_SCHEMA_VERSION) {
-                flyway.baseline();
-            }
+        if (version >= 1 && version < LEGACY_SCHEMA_VERSION) {
+            throw new IllegalStateException("cannot upgrade database " + file
+                    + ": schema version " + version + " predates v"
+                    + LEGACY_SCHEMA_VERSION + ". This build cannot upgrade a database"
+                    + " older than v" + LEGACY_SCHEMA_VERSION
+                    + "; rename or move the file and relaunch to create a fresh one.");
+        }
+        if (!hasSchemaHistory() && version == LEGACY_SCHEMA_VERSION) {
+            flyway.baseline();
         }
         flyway.migrate();
     }
