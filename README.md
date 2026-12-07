@@ -11,7 +11,7 @@ front.
 ## What it does
 
 - **Four content forms, one search box.** Films come from TMDB, songs from
-  Genius, books from Open Library, games from TheGamesDB. The sidebar switches
+  Genius, books from Open Library, games from IGDB. The sidebar switches
   form; each form keeps its own session, so leaving and returning restores the
   cards, artwork, scroll position and open detail.
 - **AI mode, opt-in.** Flip the **AI** toggle and a model composes the picks for
@@ -42,8 +42,8 @@ macOS the pom's `macos` profile adds `-XstartOnFirstThread`, which must be the
 first JVM argument — without it the process runs but no window appears.
 
 Browsing needs no keys. Each source ships with a course-demo key, and
-`TMDB_API_KEY`, `TGDB_API_KEY` and `GENIUS_ACCESS_TOKEN` override them. Open
-Library is keyless.
+`TMDB_API_KEY`, `IGDB_CLIENT_ID` / `IGDB_CLIENT_SECRET` and `GENIUS_ACCESS_TOKEN`
+override them. Open Library is keyless.
 
 ```sh
 mvn test        # JUnit 5, network stubbed

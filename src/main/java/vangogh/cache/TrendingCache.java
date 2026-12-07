@@ -33,7 +33,8 @@ import java.util.Map;
 public final class TrendingCache {
 
     /** Bump when the stored card shape changes; older files then read as a miss. */
-    static final int VERSION = 1;
+    // 2: games moved from TheGamesDB ids to IGDB ids, so the old snapshot must not paint.
+    static final int VERSION = 2;
 
     private static final Gson GSON = new Gson();
 
