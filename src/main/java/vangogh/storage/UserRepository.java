@@ -2,14 +2,23 @@ package vangogh.storage;
 
 import io.vavr.control.Either;
 import io.vavr.control.Option;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.Record;
 import vangogh.error.FetchError;
+import vangogh.storage.model.Credentials;
 import vangogh.storage.model.User;
 
 import java.time.Instant;
+import java.util.Locale;
 
 import static vangogh.db.Tables.USER;
 
-/** The identity row. Accounts/login are parked; this is the single local user. */
+/**
+ * The identity row. One profile per machine: {@code id = 1} is seeded unclaimed
+ * ({@code email IS NULL}) and {@link #signUp} claims it exactly once, so every
+ * later account operation addresses {@link Database#LOCAL_USER_ID}.
+ */
 public final class UserRepository {
 
     private final Database database;
@@ -27,17 +36,63 @@ public final class UserRepository {
 
     public Either<FetchError, Option<User>> find(long id) {
         return Database.attempt("user.find", () -> database.read(context ->
-                Option.of(context.select(USER.ID, USER.NAME, USER.CREATED_AT)
-                                .from(USER)
-                                .where(USER.ID.eq((int) id))
-                                .fetchOne())
-                        .map(row -> new User(
-                                row.get(USER.ID),
-                                row.get(USER.NAME),
-                                row.get(USER.CREATED_AT)))));
+                userWhere(context, USER.ID.eq((int) id))));
     }
 
-    /** Ensures the seeded row exists; idempotent. */
+    /** Trims and lowercases the address; a blank or unknown one is {@code none()}. */
+    public Option<User> byEmail(String email) {
+        return normalise(email).flatMap(normalised -> database.read(context ->
+                userWhere(context, USER.EMAIL.eq(normalised))));
+    }
+
+    /**
+     * Claims the seeded row with {@code email}, {@code name} and
+     * {@code passwordHash}. The one profile per machine means a row that is
+     * already claimed can only be a duplicate: {@code Auth EMAIL_TAKEN}.
+     */
+    public Either<FetchError, User> signUp(String email, String name, String passwordHash) {
+        return normalise(email).fold(
+                () -> Either.<FetchError, User>left(new FetchError.BadInput("email", "email is blank")),
+                normalised -> claim(normalised, name, passwordHash));
+    }
+
+    /** The stored hash for a normalised email; {@code none()} when unclaimed or unknown. */
+    public Option<Credentials> credentials(String email) {
+        return normalise(email).flatMap(normalised -> database.read(context ->
+                Option.of(context.select(USER.ID, USER.EMAIL, USER.PASSWORD_HASH)
+                                .from(USER)
+                                .where(USER.EMAIL.eq(normalised))
+                                .fetchOne())
+                        .map(row -> new Credentials(
+                                row.get(USER.ID),
+                                row.get(USER.EMAIL),
+                                row.get(USER.PASSWORD_HASH)))));
+    }
+
+    public Either<FetchError, User> setDisplayName(long id, String name) {
+        if (name == null || name.isBlank()) {
+            return Either.left(new FetchError.BadInput("name", "name is blank"));
+        }
+        return Database.attempt("user.setDisplayName", () -> database.write(context -> {
+            requireUpdate(context.update(USER)
+                    .set(USER.NAME, name)
+                    .where(USER.ID.eq((int) id))
+                    .execute(), id);
+            return requireUser(context, id);
+        }));
+    }
+
+    public Either<FetchError, User> setPassword(long id, String passwordHash) {
+        return Database.attempt("user.setPassword", () -> database.write(context -> {
+            requireUpdate(context.update(USER)
+                    .set(USER.PASSWORD_HASH, passwordHash)
+                    .where(USER.ID.eq((int) id))
+                    .execute(), id);
+            return requireUser(context, id);
+        }));
+    }
+
+    /** Ensures the seeded row exists; idempotent, and never clears a claim. */
     public Either<FetchError, User> ensureLocal() {
         return Database.attempt("user.ensureLocal", () -> database.write(context -> {
             context.insertInto(USER)
@@ -47,14 +102,64 @@ public final class UserRepository {
                     .onConflict(USER.ID)
                     .doNothing()
                     .execute();
-            var row = context.select(USER.ID, USER.NAME, USER.CREATED_AT)
-                    .from(USER)
-                    .where(USER.ID.eq((int) Database.LOCAL_USER_ID))
-                    .fetchOne();
-            if (row == null) {
-                throw new IllegalStateException("local user row is missing after ensure");
-            }
-            return new User(row.get(USER.ID), row.get(USER.NAME), row.get(USER.CREATED_AT));
+            return requireUser(context, Database.LOCAL_USER_ID);
         }));
+    }
+
+    // --------------------------------------------------------------- helpers
+
+    private Either<FetchError, User> claim(String email, String name, String passwordHash) {
+        Either<FetchError, Option<User>> claimed = Database.attempt(
+                "user.signUp", () -> database.write(context -> {
+                    int changed = context.update(USER)
+                            .set(USER.EMAIL, email)
+                            .set(USER.PASSWORD_HASH, passwordHash)
+                            .set(USER.NAME, name)
+                            .where(USER.ID.eq((int) Database.LOCAL_USER_ID))
+                            .and(USER.EMAIL.isNull())
+                            .execute();
+                    return changed == 0
+                            ? Option.<User>none()
+                            : Option.some(requireUser(context, Database.LOCAL_USER_ID));
+                }));
+        return claimed.flatMap(user -> user.isEmpty()
+                ? Either.<FetchError, User>left(new FetchError.Auth(
+                        "user.signUp", FetchError.Auth.Reason.EMAIL_TAKEN))
+                : Either.<FetchError, User>right(user.get()));
+    }
+
+    /** Trims, then lowercases with {@code Locale.ROOT}; blank or null has no value. */
+    private static Option<String> normalise(String email) {
+        return Option.of(email)
+                .map(String::trim)
+                .filter(trimmed -> !trimmed.isEmpty())
+                .map(trimmed -> trimmed.toLowerCase(Locale.ROOT));
+    }
+
+    private static Option<User> userWhere(DSLContext context, Condition condition) {
+        return Option.of(context.select(USER.ID, USER.NAME, USER.EMAIL, USER.CREATED_AT)
+                        .from(USER)
+                        .where(condition)
+                        .fetchOne())
+                .map(UserRepository::toUser);
+    }
+
+    private static User requireUser(DSLContext context, long id) {
+        return userWhere(context, USER.ID.eq((int) id))
+                .getOrElseThrow(() -> new IllegalStateException("user row " + id + " is missing"));
+    }
+
+    private static void requireUpdate(int changed, long id) {
+        if (changed == 0) {
+            throw new IllegalStateException("user row " + id + " is missing");
+        }
+    }
+
+    private static User toUser(Record row) {
+        return new User(
+                row.get(USER.ID),
+                row.get(USER.NAME),
+                row.get(USER.EMAIL),
+                row.get(USER.CREATED_AT));
     }
 }
