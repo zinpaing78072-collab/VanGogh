@@ -102,6 +102,24 @@ class PasswordResetRepositoryTest {
     }
 
     @Test
+    void aMillisecondTimestampIsRejectedNotTruncated() {
+        long millis = NOW * 1_000L;
+
+        assertRejectedTimestamp(resets.issue(1L, "hash-one", millis, TTL));
+        assertRejectedTimestamp(resets.consume(1L, millis));
+        assertRejectedTimestamp(resets.sendsInLastHour(1L, millis));
+        assertEquals(0, resets.sendsInLastHour(1L, NOW).get().intValue(),
+                "nothing was written");
+    }
+
+    private static void assertRejectedTimestamp(
+            io.vavr.control.Either<vangogh.error.FetchError, ?> result) {
+        var storage = assertInstanceOf(vangogh.error.FetchError.Storage.class, result.getLeft());
+        assertTrue(storage.cause().getMessage().contains("epoch seconds"),
+                storage.cause().getMessage());
+    }
+
+    @Test
     void rowsDisappearWithTheirUser() {
         long userId = 2L;
         database.write(context -> context.insertInto(USER)

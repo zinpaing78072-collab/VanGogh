@@ -33,6 +33,9 @@ public final class PasswordResetRepository {
      * rows still count toward {@link #sendsInLastHour}.
      */
     public Either<FetchError, Long> issue(long userId, String codeHash, long now, long ttlSeconds) {
+        if (!isEpochSeconds(now)) {
+            return badTimestamp("passwordReset.issue", now);
+        }
         return Database.attempt("passwordReset.issue", () -> database.write(context -> {
             context.update(PASSWORD_RESET)
                     .set(PASSWORD_RESET.CONSUMED_AT, (int) now)
@@ -79,6 +82,9 @@ public final class PasswordResetRepository {
      * replay can never succeed.
      */
     public Either<FetchError, Boolean> consume(long id, long now) {
+        if (!isEpochSeconds(now)) {
+            return badTimestamp("passwordReset.consume", now);
+        }
         return Database.attempt("passwordReset.consume", () -> database.write(context ->
                 context.update(PASSWORD_RESET)
                         .set(PASSWORD_RESET.CONSUMED_AT, (int) now)
@@ -99,6 +105,9 @@ public final class PasswordResetRepository {
 
     /** Every row issued in the last hour, spent or not — the send cap's source. */
     public Either<FetchError, Integer> sendsInLastHour(long userId, long now) {
+        if (!isEpochSeconds(now)) {
+            return badTimestamp("passwordReset.sendsInLastHour", now);
+        }
         return Database.attempt("passwordReset.sendsInLastHour", () -> database.read(context ->
                 context.fetchCount(PASSWORD_RESET,
                         PASSWORD_RESET.USER_ID.eq((int) userId)
@@ -107,6 +116,19 @@ public final class PasswordResetRepository {
     }
 
     // --------------------------------------------------------------- helpers
+
+    /**
+     * The columns are INTEGER seconds, so a millisecond value would be truncated
+     * into a plausible-looking wrong second. Refuse it instead.
+     */
+    private static boolean isEpochSeconds(long now) {
+        return now >= 0 && now <= Integer.MAX_VALUE;
+    }
+
+    private static <T> Either<FetchError, T> badTimestamp(String op, long now) {
+        return Either.left(new FetchError.Storage(op, new IllegalArgumentException(
+                "now must be epoch seconds, got " + now)));
+    }
 
     private static ResetCode toCode(Record row) {
         Integer consumedAt = row.get(PASSWORD_RESET.CONSUMED_AT);
