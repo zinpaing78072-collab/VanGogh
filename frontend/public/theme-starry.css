@@ -3,8 +3,9 @@
    The default theme. It adds what base.css deliberately leaves to a theme:
    the starry backdrop, the frosted veil over it, the backdrop-filter fallback
    (that block rewrites panel tokens, so it cannot live in base), and the search
-   bar's right-hand offsets. Most role tokens keep base's defaults; muted text
-   roles are brightened here to stay legible over the backdrop.
+   bar's right-hand offsets. The role tokens themselves keep base's defaults —
+   this sheet is the proof that a theme does not need to re-declare a palette it
+   agrees with.
 
    Loaded last by index.html so its declarations win without !important.
  */
@@ -24,14 +25,7 @@
     }
 }
 
-/* Keep the bright artwork subdued enough for the white foreground text. */
-:root[data-theme="starry"] {
-    --text-muted: #B7CDE2;
-    --label: #B7CDE2;
-    --placeholder: #ADC4DA;
-}
-
-/* Starry Night backdrop — starry.png behind a darker frosted veil */
+/* Starry Night backdrop — starry.png behind a lighter frosted veil */
 .sky {
     position: fixed;
     inset: 0;
@@ -47,8 +41,8 @@
     -webkit-backdrop-filter: blur(10px) saturate(1.25) brightness(1.04);
     backdrop-filter: blur(10px) saturate(1.25) brightness(1.04);
     background: linear-gradient(180deg,
-        rgba(8, 15, 28, 0.56),
-        rgba(8, 15, 28, 0.64));
+        rgba(127, 166, 201, 0.07),
+        rgba(127, 166, 201, 0.14));
 }
 
 .veil::before { /* ice grain */
