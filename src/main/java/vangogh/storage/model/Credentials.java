@@ -5,4 +5,13 @@ package vangogh.storage.model;
  * encoded password hash. A plaintext password never reaches this record.
  */
 public record Credentials(long id, String email, String passwordHash) {
+
+    /**
+     * Redacts the hash: a record's generated {@code toString} would otherwise
+     * put a credential into any log line that prints the record.
+     */
+    @Override
+    public String toString() {
+        return "Credentials[id=" + id + ", email=" + email + ", passwordHash=<redacted>]";
+    }
 }
