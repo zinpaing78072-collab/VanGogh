@@ -34,6 +34,14 @@ class MigrationTest {
     Path temp;
 
     @Test
+    void v1BaselineIsFrozen() throws Exception {
+        assertEquals(
+                "9816884403c218e458cf1040014d5df5708786598512e374f93a122575cb8f02",
+                MigrationFixtures.baselineSha256(),
+                "V1__baseline.sql is frozen — add V3__<name>.sql instead of editing V1.");
+    }
+
+    @Test
     void aFreshDatabaseAndALegacyDatabaseHaveIdenticalColumns() throws Exception {
         Path freshFile = temp.resolve("fresh.db");
         Path legacyFile = temp.resolve("legacy.db");
@@ -84,7 +92,7 @@ class MigrationTest {
     private static void writeLegacyDatabase(Path file) throws Exception {
         try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + file);
              Statement statement = raw.createStatement()) {
-            MigrationFixtures.executeScript(raw, MigrationFixtures.baselineSql());
+            MigrationFixtures.executeScript(raw);
             statement.execute(
                     "INSERT INTO \"user\" (id, name, created_at) VALUES (1, 'local', 1)");
             statement.execute("PRAGMA user_version = 4");
