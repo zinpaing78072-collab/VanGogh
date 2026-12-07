@@ -18,9 +18,16 @@ import vangogh.recommend.PickResolver;
 
 /**
  * IGDB resolution for a whole recommendation batch. Each pick becomes one
- * labeled {@code search} sub-query inside a single {@code /multiquery} POST
- * (at most ten per request), so six suggestions cost one unit of the 4/s
- * budget instead of six.
+ * labeled case-insensitive substring sub-query inside a single
+ * {@code /multiquery} POST (at most ten per request), so six suggestions cost
+ * one unit of the 4/s budget instead of six.
+ *
+ * <p><b>Multiquery rejects {@code search}.</b> A sub-query that uses
+ * {@code search} is silently dropped and the whole reply comes back
+ * {@code []} with HTTP 200 — verified against the live API. Picks therefore
+ * use Apicalypse's case-insensitive infix matcher
+ * ({@code where name ~ *"title"*}), sorted by {@code total_rating_count} so
+ * the game readers mean sits inside the small window.
  *
  * <p>Matching stays as strict as the TheGamesDB resolver: normalized title
  * equality, the model's year when it supplied one, and editions excluded by
@@ -31,7 +38,7 @@ import vangogh.recommend.PickResolver;
 public class IgdbGameResolver implements PickResolver<Game> {
 
     private static final int BATCH_SIZE = 10;
-    private static final int PER_PICK_LIMIT = 5;
+    private static final int PER_PICK_LIMIT = 10;
 
     private final IgdbClient client;
 
@@ -156,8 +163,9 @@ public class IgdbGameResolver implements PickResolver<Game> {
     private static String subQuery(String label, Pick pick) {
         return "query games \"" + label + "\" {\n"
                 + "  fields " + IgdbClient.CARD_FIELDS + ";\n"
-                + "  search \"" + IgdbClient.escape(pick.title()) + "\";\n"
-                + "  where version_parent = null;\n"
+                + "  where name ~ *\"" + IgdbClient.escape(pick.title()) + "\"*"
+                + " & version_parent = null;\n"
+                + "  sort total_rating_count desc;\n"
                 + "  limit " + PER_PICK_LIMIT + ";\n"
                 + "};";
     }

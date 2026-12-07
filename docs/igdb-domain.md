@@ -57,7 +57,8 @@ limit 20;
 
 - `search "..."` is fuzzy and ranked; exact-title filtering happens client-side
   in `IgdbGameResolver` (`Normalize.key` + the model's year + highest
-  `total_rating_count`).
+  `total_rating_count`). It is only valid on a normal endpoint, never inside a
+  multiquery (see below).
 - Editions are excluded with `version_parent = null`.
 - Trending has no curated list; "most rated" is the honest equivalent.
 - One detail request expands every relation the page needs
@@ -71,6 +72,24 @@ with `[{name, result}]`. `IgdbGameResolver` groups picks ten at a time, so six
 suggestions cost one unit of the 4/s budget instead of six. Labels restart at
 `pick_0` inside each request; the resolver maps rows back by label, not by
 position.
+
+> **Trap: multiquery silently rejects `search`.** A sub-query that uses
+> `search "..."` is dropped and the entire reply is `[]` with HTTP 200 — no
+> error, no partial results (verified 2026-12-07). Picks therefore use the
+> case-insensitive infix matcher and sort by popularity:
+>
+> ```
+> query games "pick_0" {
+>   fields name,first_release_date,summary,genres.name,cover.image_id,
+>          total_rating,total_rating_count;
+>   where name ~ *"Halo"* & version_parent = null;
+>   sort total_rating_count desc;
+>   limit 10;
+> };
+> ```
+>
+> Bare `~ "..."` is case-insensitive equality; the `*` wildcards make it a
+> substring match. Sorting keeps the intended game inside the small window.
 
 `PickResolver.batchesPicks()` / `resolveAll(...)` is the seam: IGDB overrides
 both, every other form keeps the parallel per-pick default.

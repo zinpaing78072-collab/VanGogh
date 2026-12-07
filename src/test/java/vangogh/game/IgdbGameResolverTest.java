@@ -75,12 +75,27 @@ class IgdbGameResolverTest {
         // Labels restart at pick_0 inside each request; the tenth query is the
         // last one in the first body and the eleventh pick opens the second.
         assertTrue(client.multiBodies.get(0).contains("\"pick_9\""));
-        assertTrue(client.multiBodies.get(0).contains("search \"Game 9\""));
+        assertTrue(client.multiBodies.get(0).contains("name ~ *\"Game 9\"*"));
         assertFalse(client.multiBodies.get(0).contains("Game 10"));
         assertTrue(client.multiBodies.get(1).contains("\"pick_1\""));
-        assertTrue(client.multiBodies.get(1).contains("search \"Game 10\""));
+        assertTrue(client.multiBodies.get(1).contains("name ~ *\"Game 10\"*"));
         assertTrue(outcomes.forAll(outcome -> outcome.isRight()
                 && outcome.get().isEmpty()));
+    }
+
+    @Test
+    void multiqueryNeverUsesSearchBecauseIgdbDropsThoseSubqueries() {
+        StubIgdbClient client = new StubIgdbClient();
+        client.reply("[]");
+
+        new IgdbGameResolver(client).resolveAll(List.of(pick("Halo"), pick("Hades")));
+
+        assertEquals(1, client.multiBodies.size());
+        assertFalse(client.multiBodies.get(0).contains("search "),
+                "multiquery silently returns [] when a sub-query uses search");
+        assertTrue(client.multiBodies.get(0).contains("name ~ *\"Halo\"*"));
+        assertTrue(client.multiBodies.get(0).contains("sort total_rating_count desc"));
+        assertTrue(client.multiBodies.get(0).contains("version_parent = null"));
     }
 
     @Test
