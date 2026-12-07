@@ -45,7 +45,7 @@ class MigrationTest {
     void aFreshDatabaseAndALegacyDatabaseHaveIdenticalColumns() throws Exception {
         Path freshFile = temp.resolve("fresh.db");
         Path legacyFile = temp.resolve("legacy.db");
-        writeLegacyDatabase(legacyFile);
+        MigrationFixtures.writeLegacyDatabase(legacyFile, 4);
 
         try (Database fresh = Database.open(freshFile);
              Database legacy = Database.open(legacyFile)) {
@@ -70,7 +70,7 @@ class MigrationTest {
     @Test
     void aLegacySeededRowSurvivesTheMigration() throws Exception {
         Path legacyFile = temp.resolve("legacy.db");
-        writeLegacyDatabase(legacyFile);
+        MigrationFixtures.writeLegacyDatabase(legacyFile, 4);
 
         try (Database legacy = Database.open(legacyFile);
              Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacyFile)) {
@@ -83,19 +83,6 @@ class MigrationTest {
                 assertEquals(1, row.getInt("created_at"), "the legacy row was kept, not reseeded");
             }
             assertEquals(0, count(legacy, "session"), "no session is seeded");
-        }
-    }
-
-    // ------------------------------------------------------------ legacy side
-
-    /** A pre-Flyway file: V1's tables, one local row, and a user_version. */
-    private static void writeLegacyDatabase(Path file) throws Exception {
-        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + file);
-             Statement statement = raw.createStatement()) {
-            MigrationFixtures.executeScript(raw);
-            statement.execute(
-                    "INSERT INTO \"user\" (id, name, created_at) VALUES (1, 'local', 1)");
-            statement.execute("PRAGMA user_version = 4");
         }
     }
 

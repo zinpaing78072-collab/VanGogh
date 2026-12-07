@@ -47,10 +47,11 @@ Two tables join a favorite to the shelves that hold it
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
 - Flyway owns the schema: `V1__baseline.sql` is the pre-Flyway tables and
-  `V2__account.sql` adds the account columns and `password_reset`. A file
-  written before Flyway has no `flyway_schema_history`; it is baselined at V1
-  and the rest applies on top, so the file is upgraded in place and never
-  replaced or renamed.
+  `V2__account.sql` adds the account columns, `password_reset` and `session`. A
+  file written before Flyway has no `flyway_schema_history`: a v4 file is
+  baselined at V1 and the rest applies on top, so it is upgraded in place and
+  never replaced or renamed. A v1-v3 file is not V1's schema, so it is refused
+  with a message naming it rather than upgraded into a broken one.
 
 `src/main/resources/library/collections.json` seeds four shelves (`Neon Noir`,
 `Late-Night Reads`, `Focus Loop`, `Long Haul`) with members from the sample

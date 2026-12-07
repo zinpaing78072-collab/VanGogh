@@ -36,14 +36,22 @@ import static vangogh.db.Tables.USER;
  * forward in place.
  *
  * <p>A file written before Flyway existed is recognised by
- * {@code PRAGMA user_version >= 1} with no history table. It is baselined at
+ * {@code PRAGMA user_version} with no history table. A v4 file is baselined at
  * version 1, the schema it already has, so V1 is not replayed over its tables;
- * V2 onward then applies normally. {@code user_version} is read for that
- * decision and never written.
+ * V2 onward then applies normally. A v1-v3 file is refused because it is not
+ * V1's schema, and a version above 4 is refused as a newer build.
+ * {@code user_version} is read for that decision and never written.
  */
 public final class Database implements AutoCloseable {
 
     static final long LOCAL_USER_ID = 1L;
+
+    /**
+     * The {@code user_version} the last pre-Flyway build wrote. Only a file at
+     * exactly this version is baselined: older files have a different schema,
+     * and newer ones came from a build this one does not know.
+     */
+    private static final int LEGACY_SCHEMA_VERSION = 4;
 
     private final Connection connection;
     private final DSLContext dsl;
@@ -75,20 +83,15 @@ public final class Database implements AutoCloseable {
             connection = DriverManager.getConnection("jdbc:sqlite:" + target);
             Database database = new Database(connection);
             database.applyPragmas();
-
-            Flyway flyway = Flyway.configure()
-                    .dataSource("jdbc:sqlite:" + target, null, null)
-                    .locations("classpath:db/migration")
-                    .load();
-            if (database.isLegacyWithoutHistory()) {
-                flyway.baseline();
-            }
-            flyway.migrate();
+            database.migrate(target);
 
             // Flyway may have used its own short-lived connection.
             database.applyPragmas();
             database.seedLocalUser();
             return database;
+        } catch (IllegalStateException refusal) {
+            closeQuietly(connection);
+            throw refusal;
         } catch (Exception error) {
             closeQuietly(connection);
             throw new IllegalStateException(
@@ -149,16 +152,38 @@ public final class Database implements AutoCloseable {
         }
     }
 
-    /** A pre-Flyway file: it has a schema version but no history table. */
-    private boolean isLegacyWithoutHistory() throws Exception {
-        if (userVersion() < 1) {
-            return false;
+    /** Refuses an un-upgradable file, baselines a v4 file's existing schema, then migrates. */
+    private void migrate(Path file) throws Exception {
+        Flyway flyway = Flyway.configure()
+                .dataSource("jdbc:sqlite:" + file, null, null)
+                .locations("classpath:db/migration")
+                .load();
+        int version = userVersion();
+        if (version > LEGACY_SCHEMA_VERSION) {
+            throw new IllegalStateException("cannot open database " + file
+                    + ": schema version " + version + " was created by a newer build");
         }
+        if (!hasSchemaHistory()) {
+            if (version >= 1 && version < LEGACY_SCHEMA_VERSION) {
+                throw new IllegalStateException("cannot upgrade database " + file
+                        + ": schema version " + version + " predates v"
+                        + LEGACY_SCHEMA_VERSION + ". This build cannot upgrade a database"
+                        + " older than v" + LEGACY_SCHEMA_VERSION
+                        + "; rename or move the file and relaunch to create a fresh one.");
+            }
+            if (version == LEGACY_SCHEMA_VERSION) {
+                flyway.baseline();
+            }
+        }
+        flyway.migrate();
+    }
+
+    private boolean hasSchemaHistory() throws Exception {
         try (Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(
                      "select count(*) from sqlite_master"
                              + " where type = 'table' and name = 'flyway_schema_history'")) {
-            return rows.next() && rows.getInt(1) == 0;
+            return rows.next() && rows.getInt(1) > 0;
         }
     }
 

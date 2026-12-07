@@ -9,9 +9,6 @@ import vangogh.storage.model.User;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -63,13 +60,7 @@ class DatabaseTest {
     @Test
     void aLegacyRowDatabaseIsBaselinedNotReplayed() throws Exception {
         Path legacy = temp.resolve("legacy.db");
-        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacy);
-             Statement statement = raw.createStatement()) {
-            MigrationFixtures.executeScript(raw, MigrationFixtures.baselineSql());
-            statement.execute(
-                    "INSERT INTO \"user\" (id, name, created_at) VALUES (1, 'local', 1)");
-            statement.execute("PRAGMA user_version = 4");
-        }
+        MigrationFixtures.writeLegacyDatabase(legacy, 4);
 
         Database upgraded = Database.open(legacy);
         try {
@@ -90,6 +81,52 @@ class DatabaseTest {
         try (var files = Files.list(temp)) {
             assertTrue(files.noneMatch(path -> path.getFileName().toString().endsWith(".bak")),
                     "no .bak file is written");
+        }
+    }
+
+    @Test
+    void aLegacyDatabaseOlderThanV4IsRefusedNotBaselined() throws Exception {
+        Path legacy = temp.resolve("v1.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 1);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(legacy));
+
+        assertTrue(refused.getMessage().contains(legacy.toAbsolutePath().toString()),
+                refused.getMessage());
+        assertTrue(refused.getMessage().contains("schema version 1"), refused.getMessage());
+        assertTrue(refused.getMessage().contains("predates v4"), refused.getMessage());
+    }
+
+    @Test
+    void aDatabaseFromANewerBuildIsRefused() throws Exception {
+        Path future = temp.resolve("future.db");
+        MigrationFixtures.writeLegacyDatabase(future, 5);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Database.open(future));
+
+        assertTrue(refused.getMessage().contains("newer build"), refused.getMessage());
+    }
+
+    @Test
+    void reopeningAMigratedLegacyDatabaseDoesNotBaselineAgain() throws Exception {
+        Path legacy = temp.resolve("legacy-twice.db");
+        MigrationFixtures.writeLegacyDatabase(legacy, 4);
+        Database.open(legacy).close();
+
+        Database reopened = Database.open(legacy);
+        try {
+            Integer createdAt = reopened.read(context -> context
+                    .fetchOne("select created_at from \"user\" where id = 1")
+                    .get(0, Integer.class));
+            assertEquals(1, createdAt, "the legacy row is still the one that was kept");
+            List<String> versions = reopened.read(context -> context
+                    .fetch("select version from flyway_schema_history order by installed_rank")
+                    .getValues("version", String.class));
+            assertEquals(List.of("1", "2"), versions, "one baseline row, then V2");
+        } finally {
+            reopened.close();
         }
     }
 

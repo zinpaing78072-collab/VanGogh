@@ -2,8 +2,10 @@ package vangogh.storage;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.sql.Connection;
+import java.sql.DriverManager;
 import java.sql.Statement;
 
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -11,12 +13,24 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 /**
  * Builds a pre-Flyway database from the V1 baseline, the way the app shipped it.
  *
- * <p>One home for the classpath read and the comment-stripping splitter, so the
- * migration tests and {@link DatabaseTest} cannot drift apart.
+ * <p>One home for the classpath read, the comment-stripping splitter and the
+ * fixture itself, so {@link DatabaseTest} and {@link MigrationTest} cannot drift
+ * apart.
  */
 final class MigrationFixtures {
 
     private MigrationFixtures() {
+    }
+
+    /** A pre-Flyway file: V1's tables, one local row, and {@code user_version}. */
+    static void writeLegacyDatabase(Path file, int version) throws Exception {
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + file);
+             Statement statement = raw.createStatement()) {
+            executeScript(raw, baselineSql());
+            statement.execute(
+                    "INSERT INTO \"user\" (id, name, created_at) VALUES (1, 'local', 1)");
+            statement.execute("PRAGMA user_version = " + version);
+        }
     }
 
     /** The only place the classpath is read; everything else goes through here. */
@@ -41,10 +55,6 @@ final class MigrationFixtures {
                     .append(Character.forDigit(b & 0xf, 16));
         }
         return hex.toString();
-    }
-
-    static void executeScript(Connection connection) throws Exception {
-        executeScript(connection, baselineSql());
     }
 
     static void executeScript(Connection connection, String script) throws Exception {
