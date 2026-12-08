@@ -78,10 +78,13 @@ without a network call. A row without a bundled file stays on the artwork stream
   button under My Lists still leaves the queue on the first click, and leaving
   does not overwrite the covered form's saved scroll.
 - Detail pages share `useSavedItem` (`hooks/useLibrary.ts`), so their
-  bookmark/star buttons read and write the same rows the queue paints. The browse
-  grid's `CardSaveActions.tsx` carries the same two controls; a grid save uses only
-  what the card knows (`movieCardDraft` etc.), and starring an unsaved card also
-  queues it, because a `saved` row is the membership.
+  Save/Favorite/Collections controls read and write the same rows the queue
+  paints. Every form labels the bookmark **+ Save** / **✓ Saved**; the song
+  detail's Save is a real My Lists bookmark (its old local-only "Add to
+  playlist" is gone). The browse grid's `CardSaveActions.tsx` carries the same
+  two save controls; a grid save uses only what the card knows
+  (`movieCardDraft` etc.), and starring an unsaved card also queues it, because
+  a `saved` row is the membership.
 - A write paints its row before the IPC round-trip (`upsertLibraryItem` /
   `dropLibraryItem`, then the reply replaces the list). Waiting for the bridge made
   a click look dead and let an older reply land after a newer one; `writeSeq` in

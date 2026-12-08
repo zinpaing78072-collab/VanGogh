@@ -88,7 +88,7 @@ library, only on an empty queue, and only once.
   `display: flex; flex-direction: column; align-items: stretch` card so WebKit
   does not collapse the artwork.
 
-## Card menu
+## Card and detail menus
 
 Right-clicking any browse card — or any card on a Home rail (or `⋯` in its
 top-right corner) opens a menu at the pointer listing every collection with a
@@ -108,6 +108,11 @@ right-click, so any card the reader can see opens the menu.
 - `⋯` is the keyboard/discoverable path (Shift+F10 opens the same menu at the
   card); Escape or an outside pointerdown closes it. The card never opens its
   detail from a right-click.
+- Every detail page carries the same menu behind a **Collections** action after
+  Favorite (`components/detail/CollectionMenuButton.tsx`). It is lit while the
+  item sits in a shelf and never hidden; an unsaved item is saved on the first
+  tick, so the action also files a plain save. Detail pages have no right-click
+  entry.
 
 ## IPC
 
@@ -128,4 +133,5 @@ memberships, seed-once, delete keeps items), `DatabaseTest` (bootstrap and seed,
 pragmas, pre-Flyway file baselined at V1), and
 `node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
 draft lock, delete confirmation, filing an unstarred save, the right-click card
-menu on the grid and on a Home rail, both detail round-trips).
+menu on the grid and on a Home rail, the detail Collections action in all four
+forms, both detail round-trips).

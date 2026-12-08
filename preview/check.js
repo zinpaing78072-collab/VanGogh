@@ -567,6 +567,44 @@ async function rightClickPoint(page, x, y) {
     });
 }
 
+// A detail page's Collections button opens the same menu a card right-click
+// does. Escape is a real key press, so the menu's capture handler closes it
+// before the detail page's own Escape handler can leave the page.
+async function collectionMenuOn(page, viewSelector) {
+    const viewId = viewSelector.slice(1);
+    await page.evaluate(`document.querySelector('${viewSelector} [data-action="collections"]').click(); true`);
+    await page.waitFor('!!document.getElementById("cardMenu")');
+    const open = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const button = document.querySelector('${viewSelector} [data-action="collections"]');
+        const menu = document.getElementById("cardMenu");
+        const b = button.getBoundingClientRect();
+        const m = menu.getBoundingClientRect();
+        // CardMenu clamps to an 8px viewport margin after measuring, so a
+        // button near an edge shifts the menu rather than overflowing.
+        const wantLeft = Math.max(8, Math.min(b.left, window.innerWidth - m.width - 8));
+        const wantTop = Math.max(8, Math.min(b.bottom + 6, window.innerHeight - m.height - 8));
+        return {
+            shelves: menu.querySelectorAll(".card-menu-item[data-collection]").length,
+            pressed: [...menu.querySelectorAll('.card-menu-item[aria-pressed="true"]')]
+                .map((item) => item.dataset.collection),
+            anchored: Math.abs(m.left - wantLeft) <= 2 && Math.abs(m.top - wantTop) <= 2,
+            viewVisible: !document.getElementById(${JSON.stringify(viewId)}).classList.contains("hidden")
+        };
+    })())`));
+    await page.send("Input.dispatchKeyEvent", {
+        type: "keyDown", key: "Escape", code: "Escape",
+        windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await page.send("Input.dispatchKeyEvent", {
+        type: "keyUp", key: "Escape", code: "Escape",
+        windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await page.waitFor('!document.getElementById("cardMenu")');
+    const closed = await page.evaluate(
+        `!document.getElementById(${JSON.stringify(viewId)}).classList.contains("hidden")`);
+    return { ...open, closed };
+}
+
 // A real right-click: Chrome fires contextmenu on the release, after the
 // pointerdown a browser menu would consume. The hit test proves the card
 // itself was under the pointer, not a control or another card.
@@ -1742,9 +1780,20 @@ const TESTS = [
                 paletteChips: document.querySelectorAll("#songView .song-palette .palette-chip").length,
                 headPlay: document.querySelectorAll("#songView .t-head .song-action-primary").length,
                 headGenius: document.querySelectorAll("#songView .t-head a.song-action").length,
+                actionOrder: [...document.querySelectorAll("#songView .song-actions > .song-action")]
+                    .map(function (el) {
+                        return el.tagName === "A" ? "genius" : (el.dataset.action || "?");
+                    }),
+                saveText: document.querySelector('#songView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#songView [data-action="collections"].active'),
+                hasPlaylist: document.querySelectorAll('#songView [data-action="playlist"]').length,
                 overflow: Math.max(0, document.getElementById("songView").scrollWidth
                     - document.getElementById("songView").clientWidth)
             })`));
+
+            // Rumours is not seeded in My Lists, so the Collections action starts
+            // unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#songView");
 
             await page.evaluate(`document.querySelector('#songView [data-action="credits"]').click(); true`);
             const creditsOpen = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1826,8 +1875,19 @@ const TESTS = [
                 check("identity tile carries the local-play pill and Genius link",
                     d.headPlay === 1 && d.headGenius === 1,
                     d.headPlay + "/" + d.headGenius),
+                check("identity actions run play, save, favorite, collections, Genius",
+                    d.actionOrder.join(",") === "play-local,watchlist,favorite,collections,genius"
+                        && d.saveText === "+ Save" && d.hasPlaylist === 0,
+                    d.actionOrder.join(",") + " / " + d.saveText + " / playlists " + d.hasPlaylist),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("the primary action searches My Music and reports a miss",
-                    localLookup.label.indexOf("Find in local and play") !== -1
+                    localLookup.label.indexOf("Play") !== -1
+                        && localLookup.label.indexOf("local") === -1
                         && localLookup.note.indexOf("Not found in My Music") !== -1
                         && localLookup.picker === 0,
                     localLookup.label + " / " + localLookup.note + " / choices " + localLookup.picker),
@@ -1882,12 +1942,18 @@ const TESTS = [
                 broken: [...document.querySelectorAll("#movieView img")]
                     .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length,
                 trailerButton: !!document.querySelector('#movieView [data-action="trailer"]'),
+                collectionsActive: !!document.querySelector('#movieView [data-action="collections"].active'),
                 tmdb: [...document.querySelectorAll("#movieView a.movie-action")]
                     .map(a => a.href).filter(h => h.indexOf("themoviedb.org") !== -1).length,
                 actions: document.querySelectorAll("#movieView .movie-action").length,
                 overflow: Math.max(0, document.getElementById("movieView").scrollWidth
                     - document.getElementById("movieView").clientWidth)
             })`));
+
+            // Inception is seeded in Neon Noir, so the Collections action is lit
+            // and its menu paints that shelf as ticked. Escape closes the menu
+            // and leaves the detail open.
+            const menu = await collectionMenuOn(page, "#movieView");
 
             // The saved row *is* the watchlist membership (storage has no
             // separate flag), so the first click removes the row and the second
@@ -1986,8 +2052,8 @@ const TESTS = [
                     d.visiblePlaceholders + " placeholders / " + d.broken + " broken"),
                 check("every queued image was emitted", stats.movieDetailArtEmitted === 17,
                     stats.movieDetailArtEmitted),
-                check("identity carries trailer, watchlist, favorite and TMDB actions",
-                    d.trailerButton && d.tmdb === 1 && d.actions === 4,
+                check("identity carries trailer, save, favorite, collections and TMDB actions",
+                    d.trailerButton && d.tmdb === 1 && d.actions === 5,
                     d.trailerButton + " / " + d.tmdb + " / " + d.actions),
                 check("the trailer opens an in-page YouTube embed",
                     trailer.overlay && trailer.dialog === "dialog" && trailer.lightbox === "true"
@@ -2001,10 +2067,16 @@ const TESTS = [
                 check("Escape closes the player and stays on the detail",
                     trailerClosed === true, trailerClosed),
                 check("watchlist toggles off, then back on and says so",
-                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Watchlist") !== -1
+                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Save") !== -1
                         && watchlist.pressed === "true"
-                        && watchlist.text.indexOf("In watchlist") !== -1,
+                        && watchlist.text.indexOf("Saved") !== -1,
                     watchlistOff.text + " → " + watchlist.text),
+                check("the Collections action opens the shelf menu in place",
+                    d.collectionsActive && menu.shelves === 4 && menu.pressed.indexOf("1") >= 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("a similar card opens that film in the same view",
                     related.title === relatedTitle && related.generation === firstGen + 1,
@@ -2044,6 +2116,8 @@ const TESTS = [
                 tiles: document.querySelectorAll("#bookView .book-bento > .book-tile").length,
                 actions: document.querySelectorAll("#bookView .book-action").length,
                 sampleButton: !!document.querySelector('#bookView [data-action="sample"]'),
+                saveText: document.querySelector('#bookView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#bookView [data-action="collections"].active'),
                 coverArt: document.querySelectorAll("#bookView .book-cover-img:not(.hidden)").length,
                 authorArt: document.querySelectorAll("#bookView .book-author-img:not(.hidden)").length,
                 editionArt: document.querySelectorAll("#bookView .book-edition-img:not(.hidden)").length,
@@ -2059,6 +2133,10 @@ const TESTS = [
                 overflow: Math.max(0, document.getElementById("bookView").scrollWidth
                     - document.getElementById("bookView").clientWidth)
             })`));
+
+            // The Lord of the Rings is not seeded in My Lists, so the Collections
+            // action starts unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#bookView");
 
             // Browse sample opens the Internet Archive reader in an overlay;
             // Escape closes the reader without leaving the detail.
@@ -2122,8 +2200,15 @@ const TESTS = [
                     d.editions + " / " + d.expenses),
                 check("similar rail renders", d.similar === 5, d.similar),
                 check("detail lays out as seven bento tiles", d.tiles === 7, d.tiles),
-                check("identity carries sample, want-to-read, favorite and Open Library actions",
-                    d.sampleButton && d.actions === 4, d.sampleButton + " / " + d.actions),
+                check("identity carries sample, save, favorite, collections and Open Library actions",
+                    d.sampleButton && d.actions === 5 && d.saveText === "+ Save",
+                    d.sampleButton + " / " + d.actions + " / " + d.saveText),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("cover streams into its slot", d.coverArt === 1, d.coverArt),
                 check("the author photo paints the byline and the author tile", d.authorArt === 2, d.authorArt),
                 check("every covered edition streams into its slot", d.editionArt === 3, d.editionArt),
@@ -2189,6 +2274,8 @@ const TESTS = [
                 related: document.querySelectorAll("#gameView .game-rel-card").length,
                 relatedKicker: ((document.querySelector("#gameView .game-related .game-kicker") || {}).textContent || "").trim(),
                 actions: document.querySelectorAll("#gameView .game-action").length,
+                saveText: document.querySelector('#gameView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#gameView [data-action="collections"].active'),
                 recordLink: [...document.querySelectorAll("#gameView a")]
                     .filter(a => a.href.indexOf("thegamesdb.net") !== -1).length,
                 boxartArt: document.querySelectorAll("#gameView .game-cover-img:not(.hidden)").length,
@@ -2208,7 +2295,11 @@ const TESTS = [
                     - document.getElementById("gameView").clientWidth)
             })`));
 
-            // The save pills toggle locally, like the other detail views.
+            // Minecraft is not seeded in My Lists, so the Collections action
+            // starts unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#gameView");
+
+            // The save pill writes to the library store, not local state.
             await page.evaluate(`document.querySelector('#gameView [data-action="watchlist"]').click(); true`);
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#gameView [data-action="watchlist"]').getAttribute("aria-pressed"),
@@ -2303,8 +2394,9 @@ const TESTS = [
                 check("the related rail labels itself as same-series",
                     d.related === 4 && d.relatedKicker === "Same series",
                     d.related + " / " + d.relatedKicker),
-                check("hero carries trailer, watchlist, favorite and record actions",
-                    d.actions === 4 && d.recordLink >= 1, d.actions + " / " + d.recordLink),
+                check("hero carries trailer, save, favorite, collections and record actions",
+                    d.actions === 5 && d.recordLink >= 1 && d.saveText === "+ Save",
+                    d.actions + " / " + d.recordLink + " / " + d.saveText),
                 check("boxart and fanart stream into their slots",
                     d.boxartArt === 1 && d.heroArt === 1, d.boxartArt + " / " + d.heroArt),
                 check("every screenshot streams into its slot", d.stillArt === 3, d.stillArt),
@@ -2317,9 +2409,15 @@ const TESTS = [
                     d.visiblePlaceholders + " placeholders / " + d.broken + " broken"),
                 check("every queued image was emitted", stats.gameDetailArtEmitted === 9,
                     stats.gameDetailArtEmitted),
-                check("watchlist toggles on and says so",
-                    watchlist.pressed === "true" && watchlist.text.indexOf("In My Lists") !== -1,
+                check("save toggles on and says so",
+                    watchlist.pressed === "true" && watchlist.text.indexOf("Saved") !== -1,
                     watchlist.pressed + " / " + watchlist.text),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("a screenshot opens the lightbox with the same image",
                     lightbox.open && lightbox.src.indexOf("data:image/svg") === 0
                         && lightbox.caption.indexOf("Screenshot 1") !== -1,

@@ -75,7 +75,8 @@ contract.
 - **Favorites** — a destination of its own: the saved rows filed into named
   collections, with many-to-many membership and an Unfiled lane for starred rows.
   A collection's page has the full checklist; a browse card's right-click menu
-  files it in place (and can create a shelf inline). See `docs/collections.md`.
+  files it in place (and can create a shelf inline), and every detail page
+  carries the same menu behind a Collections action. See `docs/collections.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
