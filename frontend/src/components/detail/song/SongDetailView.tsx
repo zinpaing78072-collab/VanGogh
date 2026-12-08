@@ -1,7 +1,13 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useStore } from "../../../app/store";
 import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
-import type { Credit, SongDetail, Song, RelatedSong } from "../../../bridge/types";
+import type {
+  Credit,
+  SongDetail,
+  Song,
+  SongLyricsReply,
+  RelatedSong,
+} from "../../../bridge/types";
 import { formatCount, formatStat, formatTime, isHexColor, secureLink } from "../../../lib/format";
 import { cn } from "../../../lib/cn";
 import { useSavedItem } from "../../../hooks/useLibrary";
@@ -12,9 +18,12 @@ import { hidePlayer, resetPlayer, seekPlayer, togglePlayer } from "./player";
  * Song detail: the bento layout — a 12-column dashboard of artwork, credits
  * and the player.
  *
- * Data arrives from the Genius detail pair; the reply carries the hero artwork
- * as a data URI, so there is no separate art drain. Lyrics, duration and audio
- * are dummy data (the backend marks them so); the player is a UI-only timer.
+ * Data arrives from the Genius detail pair; the hero artwork follows on the
+ * musicDetailArt stream (`art` slot), so the page paints before the image
+ * download finishes. Lyrics come from LRCLIB through their own drain
+ * (`pollSongDetailLyrics`): the page shows a skeleton until they land and an
+ * honest "not found" when LRCLIB has no record. Duration and audio are still
+ * dummy data (the backend marks them so); the player is a UI-only timer.
  */
 
 const DISC = (
@@ -84,7 +93,7 @@ function SkeletonLines({ count, step }: { count: number; step: number }) {
 function LoadingMarkup({ song }: { song: Pick<Song, "title" | "artist"> }) {
   return (
     <>
-      <BackRow note="Demo lyrics, duration and audio" />
+      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
       <div className="song-bento">
         <div className="song-tile t-cover">
           <div className="song-artwork loading">
@@ -136,7 +145,7 @@ function LoadingMarkup({ song }: { song: Pick<Song, "title" | "artist"> }) {
 function ErrorMarkup({ song, error }: { song: Pick<Song, "title" | "artist">; error: string }) {
   return (
     <>
-      <BackRow note="Demo lyrics, duration and audio" />
+      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
       <div className="song-error">
         <h1 className="song-title">{song.title || "Untitled"}</h1>
         <p>Could not load this song&apos;s details: {error || "unknown error"}</p>
@@ -406,25 +415,39 @@ function Credits({ detail }: { detail: SongDetail }) {
 function RelatedArt({ song }: { song: RelatedSong }) {
   // A failed URL is the state, not a boolean: a new URL is a fresh attempt.
   //
-  // Do NOT start the img hidden and reveal it from onLoad. An img with
-  // `display: none` and `loading="lazy"` is never considered visible, so the
-  // browser never fetches it — onLoad never fires and every related thumbnail
-  // stays on its disc forever. Show the img as soon as a URL exists (the
-  // placeholder sits under it until the pixels arrive) and only hide it on
-  // error, the same contract as CardArtwork. The thumbnails are 46px and at
-  // most eight, so they load eagerly rather than through the lazy queue.
+  // Keep the img mounted and laid out from the first render and fade it in on
+  // its own onLoad. Do NOT hide it with `display: none` while it loads: WebKit
+  // never starts a fetch for a display:none image (and `loading="lazy"` makes
+  // that worse), so onLoad would never fire and the thumbnail would stay blank.
+  // `opacity: 0` still fetches.
+  //
+  // While it loads the box is simply blank (the art frame's own gradient), and
+  // there is deliberately no timeout: a slow CDN keeps the blank box until the
+  // bytes arrive, and only an error falls back to the disc. The detail page
+  // itself never waits for these thumbnails.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showImage = Boolean(song.posterUrl) && failedUrl !== song.posterUrl;
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const hasPoster = Boolean(song.posterUrl);
+  const failed = hasPoster && failedUrl === song.posterUrl;
+  const loaded = hasPoster && loadedUrl === song.posterUrl;
+  const showImage = hasPoster && !failed && loaded;
   return (
     <span className="related-art">
-      <img
-        className={cn("related-img", !showImage && "hidden")}
-        src={showImage ? song.posterUrl : undefined}
-        alt=""
-        decoding="async"
-        onError={() => setFailedUrl(song.posterUrl)}
-      />
-      <span className={cn("related-placeholder", showImage && "hidden")}>{DISC}</span>
+      {hasPoster && !failed ? (
+        <img
+          className={cn("related-img", showImage && "loaded")}
+          src={song.posterUrl}
+          alt=""
+          decoding="async"
+          onLoad={() => setLoadedUrl(song.posterUrl)}
+          onError={() => setFailedUrl(song.posterUrl)}
+        />
+      ) : null}
+      {hasPoster && !failed ? null : (
+        <span className="related-placeholder" aria-hidden="true">
+          {DISC}
+        </span>
+      )}
     </span>
   );
 }
@@ -497,7 +520,96 @@ function HeroArtwork({ uri, alt }: { uri: string; alt: string }) {
   );
 }
 
-function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string }) {
+/** The lyrics tile's source line, so the panel never implies demo text. */
+function lyricsNote(lyrics: SongLyricsReply | null): string {
+  if (!lyrics) return "LRCLIB · searching…";
+  switch (lyrics.status) {
+    case "found":
+      return lyrics.timed ? "LRCLIB · synced" : "LRCLIB · plain text";
+    case "instrumental":
+      return "LRCLIB · instrumental";
+    case "notfound":
+      return "LRCLIB · not found";
+    case "error":
+      return "LRCLIB · unavailable";
+    default:
+      return "LRCLIB · searching…";
+  }
+}
+
+/**
+ * The lyrics tile's body. Four honest states instead of invented text: still
+ * searching, not found, instrumental, and the two found shapes (timed lines
+ * that seek, plain lines that do not).
+ */
+function LyricsBody({
+  lyrics,
+  onSeek,
+}: {
+  lyrics: SongLyricsReply | null;
+  onSeek: (time: string) => void;
+}) {
+  if (!lyrics || lyrics.status === "pending") {
+    return (
+      <div className="lyrics-skeleton">
+        <SkeletonLines count={6} step={6} />
+      </div>
+    );
+  }
+  if (lyrics.status === "notfound") {
+    return <p className="lyrics-empty">No lyrics found for this song.</p>;
+  }
+  if (lyrics.status === "instrumental") {
+    return <p className="lyrics-empty">This track is instrumental — no lyrics to show.</p>;
+  }
+  if (lyrics.status === "error") {
+    return (
+      <p className="lyrics-empty">
+        Could not load lyrics: {lyrics.error || "unknown error"}
+      </p>
+    );
+  }
+  if (!lyrics.lines.length) {
+    return <p className="lyrics-empty">No lyrics found for this song.</p>;
+  }
+  if (!lyrics.timed) {
+    return (
+      <div className="lyrics-list lyrics-plain">
+        {lyrics.lines.map((line, index) => (
+          <p className="lyrics-plain-line" key={index}>
+            {line.text || "\u00A0"}
+          </p>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="lyrics-list">
+      {lyrics.lines.map((line, index) => (
+        <button
+          key={index}
+          type="button"
+          className="lyrics-line"
+          data-time={line.time || "0:00"}
+          onClick={() => onSeek(line.time || "0:00")}
+        >
+          <span className="lyrics-time">{line.time || ""}</span>
+          <span className="lyrics-text">{line.text || "\u00A0"}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ReadyMarkup({
+  detail,
+  artUri,
+  lyrics,
+}: {
+  detail: SongDetail;
+  artUri: string;
+  lyrics: SongLyricsReply | null;
+}) {
   const saved = useSavedItem("music", String(detail.id), () => songDraft(detail));
   const [playlist, setPlaylist] = useState(false);
   const geniusHref = secureLink(detail.geniusUrl);
@@ -509,7 +621,7 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
 
   return (
     <>
-      <BackRow note="Demo lyrics, duration and audio" />
+      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
       <div className="song-bento">
         <div className="song-tile t-cover">
           <div className="song-artwork" style={paletteStyle(detail)}>
@@ -607,27 +719,10 @@ function ReadyMarkup({ detail, artUri }: { detail: SongDetail; artUri: string })
             <h2 id="lyricsHeading">Lyrics</h2>
             <span className="song-panel-meta">
               <LanguagePill detail={detail} />
-              <span className="song-panel-sub">Demo copy · placeholder timings</span>
+              <span className="song-panel-sub">{lyricsNote(lyrics)}</span>
             </span>
           </div>
-          <div className="lyrics-list">
-            {(detail.lyrics || []).length ? (
-              (detail.lyrics || []).map((line, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  className="lyrics-line"
-                  data-time={line.time || "0:00"}
-                  onClick={() => onLyricSeek(line.time || "0:00")}
-                >
-                  <span className="lyrics-time">{line.time || ""}</span>
-                  <span className="lyrics-text">{line.text || ""}</span>
-                </button>
-              ))
-            ) : (
-              <p className="lyrics-empty">No lyrics for this song yet.</p>
-            )}
-          </div>
+          <LyricsBody lyrics={lyrics} onSeek={onLyricSeek} />
         </section>
 
         <About detail={detail} />
@@ -673,5 +768,11 @@ export function SongDetailView() {
     );
   }
 
-  return <ReadyMarkup detail={detail} artUri={artUri || detail.artUrl || ""} />;
+  return (
+    <ReadyMarkup
+      detail={detail}
+      artUri={artUri || detail.artUrl || ""}
+      lyrics={detailState.lyrics ?? null}
+    />
+  );
 }

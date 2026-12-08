@@ -122,16 +122,17 @@ describe("pollDetail", () => {
 });
 
 describe("pollDetailArt", () => {
-  it("drains artwork for three forms and resolves -1 for songs", async () => {
+  it("maps each form to its detail-art drain", async () => {
     await pollDetailArt("movie");
     await pollDetailArt("game");
     await pollDetailArt("book");
-    await expect(pollDetailArt("music")).resolves.toBe(-1);
+    await pollDetailArt("music");
 
     expect(calls.map((call) => call.command)).toEqual([
       "pollMovieDetailArt",
       "pollGameDetailArt",
       "pollBookDetailArt",
+      "pollSongDetailArt",
     ]);
   });
 });

@@ -1408,7 +1408,7 @@ const TESTS = [
                 credits: document.querySelectorAll("#songView .credit-row").length,
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
-                relatedArt: document.querySelectorAll("#songView .related-img:not(.hidden)").length,
+                relatedArt: document.querySelectorAll("#songView .related-img").length,
                 relatedLoaded: Array.prototype.filter.call(
                     document.querySelectorAll("#songView .related-img"),
                     function (img) { return img.naturalWidth > 0; }).length,
@@ -1468,7 +1468,7 @@ const TESTS = [
                     d.title + " / " + d.artist),
                 check("detail streams the hero artwork", d.artShown, d.artShown),
                 check("credits rows rendered", d.credits >= 2, d.credits),
-                check("dummy lyrics render with timings", d.lyrics >= 6, d.lyrics),
+                check("lyrics stream in from the LRCLIB lookup", d.lyrics === 8, d.lyrics),
                 check("related rail resolves rows", d.related === 5, d.related),
                 check("related rail paints a thumbnail per row",
                     d.relatedArt === 5 && d.relatedLoaded === 5,

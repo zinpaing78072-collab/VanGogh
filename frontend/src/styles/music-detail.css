@@ -707,6 +707,24 @@ a.song-artist:hover {
     font-size: 13px;
 }
 
+/* Plain (untimed) LRCLIB records: no gutter and no seeking, so the lines are
+   quiet paragraphs rather than buttons. */
+.lyrics-plain {
+    gap: 0;
+    mask-image: none;
+    -webkit-mask-image: none;
+}
+
+.lyrics-plain-line {
+    margin: 0;
+    padding: 1px 10px;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
 .lyrics-skeleton,
 .related-skeleton {
     display: flex;
@@ -768,12 +786,21 @@ a.song-artist:hover {
     justify-content: center;
 }
 
+/* The rail paints a 46px thumbnail only once its own load event fires; until
+ * then the art box stays blank (its own gradient). There is no timer, so a slow
+ * image keeps the blank box instead of falling back to the disc. */
 .related-img {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.related-img.loaded {
+    opacity: 1;
 }
 
 .related-placeholder {
@@ -916,4 +943,5 @@ a.song-artist:hover {
 /* Reduced motion: the entrance animation is the only movement here. */
 @media (prefers-reduced-motion: reduce) {
     .song-view { animation: none; }
+    .related-img { transition: none; }
 }

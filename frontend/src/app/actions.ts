@@ -1,5 +1,5 @@
 import { DOMAINS } from "../bridge/domains";
-import type { HomeSet } from "../bridge/types";
+import type { HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
 import { getState, setState } from "./store";
 import type {
@@ -280,6 +280,7 @@ export function finishDetail(
       item: current?.item ?? null,
       detail: detail as never,
       art: { ...(current?.art ?? {}), ...(art ?? {}) },
+      lyrics: null,
       error: null,
     }))
   );
@@ -313,6 +314,20 @@ export function setDetailArt(
     patchDetailOwner(state, key, owner, (current) => {
       if (!current || current.art[slot] === dataUri) return current;
       return { ...current, art: { ...current.art, [slot]: dataUri } };
+    })
+  );
+}
+
+/** The LRCLIB answer for the open song (music only). */
+export function setDetailLyrics(
+  key: DomainKey,
+  lyrics: SongLyricsReply,
+  owner: DetailOwner = "form"
+): void {
+  setState((state) =>
+    patchDetailOwner(state, key, owner, (current) => {
+      if (!current || current.lyrics === lyrics) return current;
+      return { ...current, lyrics };
     })
   );
 }

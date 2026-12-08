@@ -27,9 +27,8 @@ export interface DomainIpc {
   event: "poster" | "gamePoster" | "musicPoster" | "bookCover";
   detailRequest: "requestMovieDetail" | "requestGameDetail" | "requestSongDetail" | "requestBookDetail";
   detailPoll: "pollMovieDetail" | "pollGameDetail" | "pollSongDetail" | "pollBookDetail";
-  /** Songs carry their artwork in the detail reply and have no art drain. */
-  detailArt: "pollMovieDetailArt" | "pollGameDetailArt" | "pollBookDetailArt" | null;
-  detailArtEvent: "movieDetailArt" | "gameDetailArt" | "bookDetailArt" | null;
+  detailArt: "pollMovieDetailArt" | "pollGameDetailArt" | "pollBookDetailArt" | "pollSongDetailArt";
+  detailArtEvent: "movieDetailArt" | "gameDetailArt" | "bookDetailArt" | "musicDetailArt";
   /** The card's identity field, used for artwork routing. */
   idField: "id" | "workKey";
 }
@@ -65,8 +64,8 @@ export const DOMAINS: Record<DomainKey, DomainIpc> = {
     event: "musicPoster",
     detailRequest: "requestSongDetail",
     detailPoll: "pollSongDetail",
-    detailArt: null,
-    detailArtEvent: null,
+    detailArt: "pollSongDetailArt",
+    detailArtEvent: "musicDetailArt",
     idField: "id",
   },
   book: {

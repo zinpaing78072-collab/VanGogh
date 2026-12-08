@@ -12,6 +12,7 @@ import type {
   MovieDetail,
   Song,
   SongDetail,
+  SongLyricsReply,
   QueryKind,
 } from "../bridge/types";
 
@@ -60,6 +61,11 @@ export interface DetailState<D> {
   detail: D | null;
   /** slot -> data URI ("poster", "cast:0", "still:1", …). */
   art: Record<string, string>;
+  /**
+   * Music only: the LRCLIB lookup that runs after the detail. Null until the
+   * first poll lands (the panel shows "searching" for that state).
+   */
+  lyrics?: SongLyricsReply | null;
   error: string | null;
 }
 

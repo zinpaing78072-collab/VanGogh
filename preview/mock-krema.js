@@ -10,7 +10,9 @@
  *   invoke("poll<Form>Data", { generation })  → { status, items?, error? }
  *   invoke("poll<Form>Art", {})               → remaining posters, −1 when done
  *   invoke("requestSongDetail", { id })       → song-detail generation
- *   invoke("pollSongDetail", { generation })  → { status, detail?, artDataUri?, error? }
+ *   invoke("pollSongDetail", { generation })  → { status, detail?, error? }
+ *   invoke("pollSongDetailArt", {})           → remaining song art, −1 when done
+ *   invoke("pollSongDetailLyrics", {})        → { status, error, lines, timed }
  *   invoke("requestMovieDetail", { id })      → movie-detail generation
  *   invoke("pollMovieDetail", { generation }) → { status, detail?, error? }
  *   invoke("pollMovieDetailArt", {})          → remaining detail art, −1 when done
@@ -34,6 +36,7 @@
  *   invoke("setCollectionMember", { … })      → the whole page
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
+ *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("gameDetailArt", handler)              → { payload: { slot, dataUri }, timestamp }
  *   on("libraryArt", handler)                 → { payload: { id, dataUri }, timestamp }
  *
@@ -123,7 +126,20 @@
 
     // Detail has its own generation counter, like the real controller: opening
     // a song must not supersede the browse request (or its artwork stream).
-    var detail = { gen: 0, polls: 0, status: "idle", id: null };
+    // The hero art streams through musicDetailArt after the detail is delivered.
+    var detail = {
+        gen: 0,
+        polls: 0,
+        status: "idle",
+        id: null,
+        value: null,
+        delivered: false,
+        artQueue: null,
+        artEmitted: 0,
+        artDone: false,
+        lyricsPolls: 0,
+        lyrics: null
+    };
 
     // Movie detail is its own pair too (poster, headshots, stills and similar
     // posters stream as data URIs through the movieDetailArt event).
@@ -432,7 +448,6 @@
             pageviews: 2364330,
             lyricsState: "complete",
             artUrl: "",
-            lyrics: dummy.lyrics || [],
             durationSeconds: dummy.durationSeconds || 252,
             audioUrl: dummy.audioUrl || "",
             related: related,
@@ -466,7 +481,14 @@
             gen: detail.gen + 1,
             polls: 0,
             status: "pending",
-            id: (args && args.id) || null
+            id: (args && args.id) || null,
+            value: null,
+            delivered: false,
+            artQueue: null,
+            artEmitted: 0,
+            artDone: false,
+            lyricsPolls: 0,
+            lyrics: null
         };
         console.log("[preview] song detail request gen=" + detail.gen + " id=" + detail.id);
         return detail.gen;
@@ -492,13 +514,74 @@
             return { generation: generation, status: "error", error: "No song fixture for id " + detail.id, detail: null };
         }
         detail.status = "done";
+        detail.value = song;
+        detail.delivered = true;
         console.log("[preview] song detail done gen=" + generation + " title=" + song.title);
         return {
             generation: generation,
             status: "done",
-            detail: song,
-            artDataUri: svgCover(song.title, 600, 600, hueOf(song.id))
+            detail: song
         };
+    }
+
+    function pollSongDetailArt() {
+        if (!detail.delivered || !detail.value || scenario === "noposters") {
+            detail.artDone = true;
+            return -1;
+        }
+        if (detail.artQueue === null) {
+            detail.artQueue = [{
+                slot: "art",
+                dataUri: svgCover(detail.value.title, 600, 600, hueOf(detail.value.id))
+            }];
+        }
+
+        var batch = detail.artQueue.splice(0, 2);
+        batch.forEach(function (entry) {
+            detail.artEmitted += 1;
+            emit("musicDetailArt", { slot: entry.slot, dataUri: entry.dataUri });
+        });
+
+        if (detail.artQueue.length === 0) {
+            detail.artDone = true;
+            return -1;
+        }
+        return detail.artQueue.length;
+    }
+
+    /* LRCLIB's answer, idempotent like the real controller: the once-resolved
+     * reply keeps answering, so a page that comes back still paints lyrics. */
+    var SONG_LYRICS = [
+        { time: "0:12", text: "Starlight on the water, city lights below," },
+        { time: "0:20", text: "we were only passing through the afterglow." },
+        { time: "0:28", text: "Every quiet corner keeps a little flame," },
+        { time: "0:36", text: "every open window calls me by my name." },
+        { time: "0:46", text: "Hold the night a little longer," },
+        { time: "0:54", text: "let the morning wait its turn." },
+        { time: "1:02", text: "We are made of borrowed light and slow-burning embers," },
+        { time: "1:12", text: "painted in the colours that the sky remembers." }
+    ];
+
+    function pollSongDetailLyrics() {
+        if (!detail.delivered || !detail.value) {
+            return { status: "pending", error: null, lines: [], timed: false };
+        }
+        if (detail.lyrics) {
+            return detail.lyrics;
+        }
+        detail.lyricsPolls += 1;
+        if (detail.lyricsPolls <= (scenario === "slow" ? 20 : 1)) {
+            return { status: "pending", error: null, lines: [], timed: false };
+        }
+        if (scenario === "error") {
+            detail.lyrics = { status: "error", error: "Simulated lyrics lookup failure (scenario=error).", lines: [], timed: false };
+        } else if (scenario === "nolyrics") {
+            detail.lyrics = { status: "notfound", error: null, lines: [], timed: false };
+        } else {
+            detail.lyrics = { status: "found", error: null, lines: SONG_LYRICS, timed: true };
+        }
+        console.log("[preview] song lyrics " + detail.lyrics.status + " gen=" + detail.gen);
+        return detail.lyrics;
     }
 
     // ----------------------------------------------------------- movie detail
@@ -1574,6 +1657,12 @@
             if (command === "pollSongDetail") {
                 return Promise.resolve(pollDetail(args));
             }
+            if (command === "pollSongDetailArt") {
+                return Promise.resolve(pollSongDetailArt());
+            }
+            if (command === "pollSongDetailLyrics") {
+                return Promise.resolve(pollSongDetailLyrics());
+            }
             if (command === "requestMovieDetail") {
                 return Promise.resolve(requestMovieDetail(args));
             }
@@ -1688,6 +1777,9 @@
                 detailGeneration: detail.gen,
                 detailStatus: detail.status,
                 detailPolls: detail.polls,
+                detailArtEmitted: detail.artEmitted,
+                detailArtDone: detail.artDone,
+                detailLyrics: detail.lyrics ? detail.lyrics.status : "pending",
                 movieDetailGeneration: movieDetail.gen,
                 movieDetailStatus: movieDetail.status,
                 movieDetailPolls: movieDetail.polls,
