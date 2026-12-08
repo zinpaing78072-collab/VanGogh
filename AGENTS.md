@@ -98,6 +98,7 @@ rules.
 | Feature inventory, roadmap decisions | `docs/features.md` |
 | Wiring a content domain | `architecture.md` |
 | LLM engine config and errors | `docs/llm-engine.md` |
+| Account signup, mail setup, OTP rules | `docs/account.md` |
 | Themes, role tokens, adding a skin | `docs/themes.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |
 | My Lists queue and storage mapping | `docs/my-lists.md` |

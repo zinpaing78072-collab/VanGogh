@@ -1,0 +1,157 @@
+---
+title: "Accounts — mail setup and the signup ceremony"
+date: 2026-12-08
+project: "[[VanGogh]]"
+tags: [account, mail, resend, otp, sqlite]
+status: current
+---
+
+# Accounts — mail setup and the signup ceremony
+
+First run shows an account gate: one profile per machine, confirmed by a
+six-digit code mailed through [Resend](https://resend.com). This slice ships
+**signup only**; sign-in and logout are slice 3, password reset is slice 4.
+
+## Quick start
+
+1. Create a Resend account at <https://resend.com> (the free tier is enough).
+2. **API Keys → Create API Key**, sending access, and copy the value — Resend
+   shows it once.
+3. Write it to `~/.van-gogh/mail.conf` (`%USERPROFILE%\.van-gogh\mail.conf` on
+   Windows):
+
+   ```ini
+   # ~/.van-gogh/mail.conf — never commit this file
+   apiKey = re_xxxxxxxxxxxxxxxx
+   from = onboarding@resend.dev
+   ```
+
+4. Restart the app. There is no in-app mail settings screen and the file is read
+   once at startup, so an edit while the app runs changes nothing until the next
+   launch.
+
+The key stays on the Java side: no reply contains it, and the page only learns
+that a send succeeded or failed.
+
+## Config file
+
+`MailConfig` reads `~/.van-gogh/mail.conf`, the same `key=value` shape as
+`llm.conf`: `#`/`;` comments, `=` split at the first occurrence, blank values
+ignored, CRLF and a UTF-8 BOM tolerated. **Environment variables are not
+consulted** — the key typed into the file is the key the sender uses. A missing
+file is a normal state, not an error: the config simply has no key.
+
+| File key | Default | Meaning |
+|---|---|---|
+| `apiKey` | — | Required; a non-blank value is the one thing sending needs |
+| `from` | `onboarding@resend.dev` | The sender address; a blank value falls back to the default |
+
+## The `onboarding@resend.dev` limit
+
+`onboarding@resend.dev` is Resend's shared test sender and needs no domain, but
+Resend will only deliver from it **to the address that owns the Resend
+account**. Sign up with that same address, or verify a domain (Resend →
+Domains → add the DNS records) and set `from` to an address on it. Anything
+else comes back as an HTTP error from Resend, not as a silent success.
+
+## The signup ceremony
+
+The page sends name, email and password to `requestSignUp`; the service mails a
+code and parks the pending signup in memory. `VerifyCodeView` posts the six
+digits back, and `confirmSignUp` claims the profile row, writes the session and
+answers with the profile.
+
+The code rules are constants in `OtpCode`:
+
+| Rule | Value | Constant |
+|---|---|---|
+| Code lifetime | 10 minutes (600 s) | `TTL_SECONDS` |
+| Wrong guesses before the code dies | 5 | `MAX_ATTEMPTS` |
+| Wait between sends | 60 s | `RESEND_COOLDOWN_SECONDS` |
+| Sends per user per hour | 5 | `SEND_CAP_PER_HOUR` |
+
+- **Six digits, one live code.** A resend issues a new row, and only the newest
+  unconsumed row can be confirmed; the old code stops working immediately.
+- **Expiry is not a guess.** An expired code answers `CODE_INVALID` without
+  spending an attempt. The fifth wrong guess answers `TOO_MANY_ATTEMPTS`, and a
+  locked code rejects even the correct digits.
+- **The cooldown is measured from the newest mail**, and a resend inside it
+  answers `resend: wait a minute before requesting another code`. The hourly
+  cap counts spent rows too; it exists to stop the app being used as a relay,
+  not to pace the UI.
+- **Mail goes out before the row is issued.** A provider failure leaves no live
+  code and no claimed profile.
+- **The password is hashed, never stored.** 8–128 characters, no composition
+  rules, no trimming, checked against a bundled breach list, then Argon2id
+  (`PasswordHasher`). Codes are stored as salted HMAC-SHA256 (`OtpCode`), never
+  in the clear.
+
+The outcomes the page can print:
+
+| Outcome | Text |
+|---|---|
+| Email already claimed | `that email already has an account` |
+| Wrong or expired code | `that code is wrong or has expired` |
+| Fifth wrong guess, or hourly cap | `too many attempts — request a new code` |
+| Password too short / long / common | `choose a longer password` / `choose a shorter password` / `that password is too common` |
+
+## Troubleshooting `EMAIL_NOT_CONFIGURED`
+
+The page prints exactly:
+
+```
+email is not configured; see docs/account.md
+```
+
+That means the sender was built with no key: `mail.conf` is missing, `apiKey` is
+blank, or the file could not be read. Create the file as in Quick start, check
+the key name is `apiKey` (case-sensitive) and the value is on the same line after
+`=`, then relaunch. Tighten permissions with `chmod 600 ~/.van-gogh/mail.conf`.
+
+Other mail failures are rendered from the provider answer:
+
+| Text | Meaning |
+|---|---|
+| `Resend failed: HTTP 401 …` | The API key is wrong or revoked |
+| `Resend failed: HTTP 403 …` | `from` is on an unverified domain, or the key lacks sending permission |
+| `Resend failed: HTTP 422 …` | Resend rejected the sender or recipient; check `from` and the address typed |
+| `mail send failed: …` | The request never completed — no network, DNS, or a timeout |
+
+If the gate says `that email already has an account`, the profile row is
+claimed: this slice has no login screen, so use a different address or wait for
+slice 3. Do not hand-edit the row.
+
+## Where the state lives
+
+Everything is in `~/.van-gogh/vangogh.db` (one SQLite file, WAL mode), migrated
+by Flyway from `db/migration`:
+
+- `user` — one seeded row with `id = 1`. Signup claims it: `email`,
+  `name` and `password_hash` are written once, and a partial unique index on
+  `email` enforces one account per address.
+- `password_reset` — one row per mailed code: the HMAC hash, `created_at`,
+  `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a signup
+  row exists only while `user.email IS NULL`, and slice 4 will reuse it for
+  reset codes once the profile is claimed.
+- `session` — `CHECK (id = 1)`, so it is a switch, not a history: one row means
+  logged in, no row means logged out. Logout (slice 3) and a password change
+  delete it.
+
+## The session rule in this slice
+
+A confirmed signup writes the session row, and a relaunch reads it back and
+opens straight into the app — **this slice has no login screen**. A relaunch
+*during* signup loses the in-memory pending password, so the gate starts signup
+again; the next send supersedes the old code.
+
+Slice 3 replaces resume-on-launch with ask-on-launch plus an `autoResume` opt-in
+(`account.conf`), and adds login, logout, change-password and the account-aware
+profile. Slice 4 adds password reset. Treat the rule above as slice-2 behaviour,
+not a promise about the shipped app.
+
+## Proof
+
+`mvn test` is fully offline (the sender is faked) and `cd frontend && npm run
+verify` covers the page. The real end-to-end proof is one signup mail reaching a
+real inbox with a real `mail.conf` key — a human step, because it needs the
+secret.

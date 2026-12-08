@@ -59,6 +59,15 @@ without a restart. Headless setup: `scripts/setup-llm.sh` on macOS/Linux,
 The config lives in `~/.van-gogh/llm.conf` and is never committed. Defaults,
 clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engine.md).
 
+## Accounts
+
+First run creates the one profile on this machine: name, email and password,
+confirmed by a six-digit code mailed through Resend. The mail settings live in
+`~/.van-gogh/mail.conf` and are never committed; without a key the gate answers
+`email is not configured; see docs/account.md` and signup cannot complete.
+Setup, the `onboarding@resend.dev` own-address limit, the code rules and
+troubleshooting: [docs/account.md](docs/account.md).
+
 ## Layout
 
 | Path | Holds |
@@ -79,6 +88,7 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 | [docs/features.md](docs/features.md) | What ships and the settled roadmap |
 | [architecture.md](architecture.md) | How a content domain is wired, end to end, and how to add one |
 | [docs/llm-engine.md](docs/llm-engine.md) | AI configuration, prompts, resolution, errors |
+| [docs/account.md](docs/account.md) | Mail setup, the signup code rules, and where account state lives |
 | [docs/themes.md](docs/themes.md) | Theme layers, the role-token contract, and how to add a skin |
 | [docs/preview-harness.md](docs/preview-harness.md) | The browser harness, its scenarios and its headless checks |
 | [docs/music-domain.md](docs/music-domain.md) | The MusicBrainz album slice and its pacing rules |
