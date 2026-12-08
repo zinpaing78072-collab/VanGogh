@@ -1,7 +1,8 @@
 # Themes
 
-The app ships three skins — **Starry Night** (default), **Liquid Neon**, **Dark
-Platinum** — and a theme is a CSS file, not a mode in the code.
+The app ships three base skins — **Starry Night** (default), **Liquid Neon**,
+**Dark Platinum** — plus a vector alt of each, and a theme is a CSS file, not a
+mode in the code.
 
 ## The files
 
@@ -75,6 +76,29 @@ the same atomic replace as `llm.conf` — deliberately not `localStorage`, becau
 the config dir is already the single source of truth and survives a webview cache
 clear. `main.tsx` awaits `initTheme()` before the first render, so the saved skin
 lands while the grid still shows skeletons.
+
+## Backdrop tuning
+
+The header's sun toggle opens two sliders — brightness and blur — that apply to
+the background artwork only. `App` wraps the theme-painted `.sky` in a
+`.backdrop` wrapper and `base.css` gives that wrapper the filter
+(`brightness(var(--backdrop-brightness)) blur(var(--backdrop-blur))`). A theme's
+own `.sky` filter composes inside it, so Dark Platinum's resting grade survives,
+and no card ever carries a filter or a tween.
+
+Each skin keeps its own pair:
+
+- `frontend/src/theme/theme.ts` holds the live map, paints the two custom
+  properties on `<html>`, and re-applies them from `applyTheme`.
+- `BackdropConfig` stores only the adjusted themes in
+  `~/.van-gogh/backdrop.conf` (`liquidneon = 1.0, 4.0`), separately from
+  `theme.conf`, so switching skins never wipes another skin's tuning. Values are
+  clamped (brightness 0.5–1.5, blur 0–16 px) on both sides of the bridge.
+- `saveBackdrop` rides on `ThemeController`; its reply carries every theme's
+  tuning, the same way a theme reply carries the whole chip list.
+
+A new theme needs nothing here: an untuned skin reads `1` / `0` and looks
+exactly as authored.
 
 ## Traps
 

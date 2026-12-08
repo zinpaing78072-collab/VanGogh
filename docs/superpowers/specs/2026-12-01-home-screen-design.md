@@ -181,9 +181,13 @@ commands. No new prompt path in Java.
 
 **File.** `~/.van-gogh/home.json`, atomic (same pattern as `llm.conf` and
 `theme.conf`), versioned, one row array per form, each item the source's own card
-shape plus its artwork URL. Artwork at launch streams through a new `homeArt`
-drain, mirroring `LibraryController`'s URL→data-URI path; the file never stores
-image bytes.
+shape plus its artwork URL. Fetched artwork is kept beside it in
+`~/.van-gogh/home-art.json`, keyed `form:id`, as the same data URI the `homeArt`
+stream emits; the set file itself stores URLs only. `loadHomeSet` returns the
+cached images with the set, so a launch paints complete rails with no network,
+and `refreshHomeArt` only fetches cards with no entry. The cache is pruned to
+the new rows when a set is written, so it never holds a picture the current set
+cannot show.
 
 **Sample set.** `src/main/resources/home/sample-set.json`, four rows of real
 cards, seeds named after the library seed rows. The library seed grows so every
@@ -193,13 +197,14 @@ form has enough saved rows to draw from (~10 per form instead of 18 total).
 
 | Command | Args | Reply |
 |---|---|---|
-| `loadHomeSet` | none | the stored set, or the sample set, or `null` |
-| `refreshHomeArt` | none | arms the artwork queue for the loaded set (the library's `refreshLibraryArt` pair) |
+| `loadHomeSet` | none | `{ set, art }` for the stored set (or the sample), or `null` |
+| `refreshHomeArt` | none | arms the artwork queue for the loaded set (the library's `refreshLibraryArt` pair); −1 when every card is cached |
 | `pollHomeArt` | none | pending count, emitting `homeArt` `{ id: "form:id", dataUri }` |
-| `saveHomeSet` | `{ builtAt, seeds, rows }` | `ok` / error |
+| `saveHomeSet` | `{ builtAt, seeds, rows }` | `{ status, error, art }`, `art` being the pruned cache the new set can still show |
 
 `loadHomeSet` is a pure read; it does not side-effect an artwork queue. The page
-arms art explicitly after painting the rows.
+arms art explicitly after painting the rows, and the cached entries it already
+holds never stream again.
 
 The print and the four-form search use the existing per-form `request*` commands;
 no new content command is added. Commands are synchronous on the UI thread, as

@@ -13,6 +13,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <jooq.version>3.21.10</jooq.version>
         <sqlite.version>3.54.1.0</sqlite.version>
+        <flyway.version>10.22.0</flyway.version>
     </properties>
 
     <dependencies>
@@ -39,8 +40,22 @@
             <artifactId>openai-java</artifactId>
             <version>4.109.0</version>
         </dependency>
+        <!-- Schema migrations are the single source of truth for storage DDL.
+             flyway-core 10.22.0 bundles SQLite support, so no
+             flyway-database-sqlite artifact exists (or is needed). -->
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-core</artifactId>
+            <version>${flyway.version}</version>
+        </dependency>
+        <!-- Password hashing for the account slice. -->
+        <dependency>
+            <groupId>com.password4j</groupId>
+            <artifactId>password4j</artifactId>
+            <version>1.8.4</version>
+        </dependency>
         <!-- Storage: jOOQ OSS supports SQLite since 3.19. The generated schema
-             classes are produced from db/schema.sql at build time (see build). -->
+             classes are produced from the Flyway-built database (see build). -->
         <dependency>
             <groupId>org.jooq</groupId>
             <artifactId>jooq</artifactId>
@@ -80,35 +95,58 @@
                     <parameters>true</parameters>
                 </configuration>
             </plugin>
-            <!-- Storage codegen, step 1: apply the committed DDL to a throwaway
-                 SQLite database. Using real SQLite (not jOOQ's H2-backed
-                 DDLDatabase) keeps the generated metadata exact: SQLite's
-                 INTEGER PRIMARY KEY identity, partial indexes, and the quoted
-                 "user" table all survive. This also fails the build when the
-                 DDL is not valid SQLite. -->
+            <!-- Storage codegen, step 0: start from nothing. Maven does not create
+                 target/ before generate-sources, and SQLite cannot create a
+                 database file in a missing directory, so one mkdir keeps
+                 `mvn clean compile` working. The codegen database is also
+                 deleted here: it is derived output, and a file built by an
+                 earlier schema has no Flyway history table, which makes
+                 `migrate` refuse a non-empty schema. It applies no DDL. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-antrun-plugin</artifactId>
                 <version>3.1.0</version>
                 <executions>
                     <execution>
-                        <id>build-codegen-database</id>
+                        <id>reset-codegen-database</id>
                         <phase>initialize</phase>
                         <goals>
                             <goal>run</goal>
                         </goals>
                         <configuration>
                             <target>
+                                <mkdir dir="${project.build.directory}"/>
                                 <delete file="${project.build.directory}/codegen.db" quiet="true"/>
-                                <sql driver="org.sqlite.JDBC"
-                                     url="jdbc:sqlite:${project.build.directory}/codegen.db"
-                                     userid="vangogh"
-                                     password=""
-                                     src="${project.basedir}/src/main/resources/db/schema.sql"
-                                     autocommit="true"
-                                     onerror="abort"
-                                     print="false"/>
+                                <delete file="${project.build.directory}/codegen.db-wal" quiet="true"/>
+                                <delete file="${project.build.directory}/codegen.db-shm" quiet="true"/>
                             </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- Storage codegen, step 1: replay the Flyway migrations into a
+                 throwaway SQLite database. Using real SQLite (not jOOQ's
+                 H2-backed DDLDatabase) keeps the generated metadata exact:
+                 SQLite's INTEGER PRIMARY KEY identity, partial indexes, and the
+                 quoted "user" table all survive. This also fails the build when
+                 a migration is not valid SQLite. -->
+            <plugin>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-maven-plugin</artifactId>
+                <version>${flyway.version}</version>
+                <executions>
+                    <execution>
+                        <id>migrate-codegen-database</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>migrate</goal>
+                        </goals>
+                        <configuration>
+                            <url>jdbc:sqlite:${project.build.directory}/codegen.db</url>
+                            <locations>
+                                <location>filesystem:${project.basedir}/src/main/resources/db/migration</location>
+                            </locations>
+                            <cleanDisabled>true</cleanDisabled>
                         </configuration>
                     </execution>
                 </executions>

@@ -203,6 +203,14 @@
     }
     var THEME_CONFIG_PATH = "~/.van-gogh/theme.conf";
 
+    // Per-theme backdrop tuning, mirroring BackdropConfig: defaults are not
+    // stored, so the map holds only themes the user has adjusted.
+    var backdrop = {
+        tunings: {},
+        saves: 0
+    };
+    var BACKDROP_CONFIG_PATH = "~/.van-gogh/backdrop.conf";
+
     // ---------------------------------------------------------------- artwork
 
     function initialsOf(title) {
@@ -400,7 +408,11 @@
                     title: x.title,
                     artist: x.artist || "Unknown Artist",
                     relation: i % 2 ? "Remix" : "Cover",
-                    posterUrl: "",
+                    // A real over-the-wire URL (served by the preview server),
+                    // not a data URI: the detail's related thumbnails are the
+                    // one artwork painted straight from a URL, and a hidden,
+                    // lazy image would never start its fetch.
+                    posterUrl: "posters/forrest_gump.jpg",
                     durationSeconds: 180 + i * 13
                 };
             });
@@ -1131,6 +1143,10 @@
         set: fixtures.homeSet ? JSON.parse(JSON.stringify(fixtures.homeSet)) : null,
         loads: 0,
         saves: 0,
+        /* Cached artwork the launch hands back with the set, keyed form:id.
+         * The `homecached` scenario pre-fills it, so the harness can prove a
+         * cached launch paints complete rails and fetches nothing. */
+        art: {},
         artQueue: [],
         artEmitted: 0,
         artDone: true
@@ -1140,15 +1156,32 @@
         return value ? JSON.parse(JSON.stringify(value)) : null;
     }
 
+    /* What the real controller returns: the set plus every cached image. */
+    function homeSnapshot() {
+        return { set: cloneHomeSet(home.set), art: Object.assign({}, home.art) };
+    }
+
     function loadHomeMock() {
         home.loads += 1;
-        return cloneHomeSet(home.set);
+        if (scenario === "homecached" && Object.keys(home.art).length === 0) {
+            buildHomeArtQueue(home.set).forEach(function (entry) {
+                home.art[entry.id] = entry.dataUri;
+            });
+        }
+        return homeSnapshot();
     }
 
     function saveHomeMock(value) {
         home.saves += 1;
         home.set = cloneHomeSet(value);
-        return { status: "ok", error: null };
+        // The controller prunes the cache to the rows the new set can show.
+        var keys = buildHomeArtQueue(home.set).map(function (entry) { return entry.id; });
+        var kept = {};
+        keys.forEach(function (key) {
+            if (home.art[key]) kept[key] = home.art[key];
+        });
+        home.art = kept;
+        return { status: "ok", error: null, art: Object.assign({}, home.art) };
     }
 
     function buildHomeArtQueue(set) {
@@ -1167,7 +1200,9 @@
     }
 
     function refreshHomeArtMock() {
-        home.artQueue = buildHomeArtQueue(home.set);
+        home.artQueue = buildHomeArtQueue(home.set).filter(function (entry) {
+            return !home.art[entry.id];
+        });
         home.artEmitted = 0;
         home.artDone = home.artQueue.length === 0;
         return home.artDone ? -1 : home.artQueue.length;
@@ -1178,6 +1213,7 @@
         // Two per drain call, like the form poster streams.
         home.artQueue.splice(0, 2).forEach(function (entry) {
             home.artEmitted += 1;
+            home.art[entry.id] = entry.dataUri;
             emit("homeArt", { id: entry.id, dataUri: entry.dataUri });
         });
         if (home.artQueue.length === 0) {
@@ -1426,7 +1462,15 @@
             status: "ok",
             error: null,
             theme: id || theme.id,
-            themes: THEMES
+            themes: THEMES,
+            backdrops: THEMES.map(function (t) {
+                var tuning = backdrop.tunings[t.id];
+                return {
+                    theme: t.id,
+                    brightness: tuning ? tuning.brightness : 1,
+                    blur: tuning ? tuning.blur : 0
+                };
+            })
         };
     }
 
@@ -1439,17 +1483,36 @@
         var id = args && typeof args.theme === "string" ? args.theme.trim() : "";
         if (!THEMES.some(function (t) { return t.id === id; })) {
             theme.saves += 1;
-            return {
-                status: "error",
-                error: "theme: unknown theme: " + id,
-                theme: theme.id,
-                themes: THEMES
-            };
+            var rejected = themeReply();
+            rejected.status = "error";
+            rejected.error = "theme: unknown theme: " + id;
+            return rejected;
         }
         theme.id = id;
         theme.saves += 1;
         console.log("[preview] theme saved: " + id);
         return themeReply(id);
+    }
+
+    function saveBackdrop(args) {
+        var id = args && typeof args.theme === "string" ? args.theme.trim() : "";
+        if (!THEMES.some(function (t) { return t.id === id; })) {
+            var rejected = themeReply();
+            rejected.status = "error";
+            rejected.error = "theme: unknown theme: " + id;
+            return rejected;
+        }
+        var brightness = Number(args.brightness);
+        var blur = Number(args.blur);
+        backdrop.tunings[id] = {
+            brightness: isFinite(brightness) ? Math.min(1.5, Math.max(0.5, brightness)) : 1,
+            blur: isFinite(blur) ? Math.min(16, Math.max(0, blur)) : 0
+        };
+        backdrop.saves += 1;
+        console.log("[preview] backdrop saved: " + id
+            + " brightness=" + backdrop.tunings[id].brightness
+            + " blur=" + backdrop.tunings[id].blur);
+        return themeReply();
     }
 
     function saveLlm(args) {
@@ -1549,6 +1612,9 @@
             }
             if (command === "saveTheme") {
                 return Promise.resolve(saveTheme(args));
+            }
+            if (command === "saveBackdrop") {
+                return Promise.resolve(saveBackdrop(args));
             }
             if (command === "loadLibrary") {
                 return Promise.resolve(loadLibraryMock());
@@ -1650,6 +1716,7 @@
                 homeSaves: home.saves,
                 homeArtEmitted: home.artEmitted,
                 homeArtDone: home.artDone,
+                homeCachedArt: Object.keys(home.art).length,
                 homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
                     return ((home.set.rows && home.set.rows[form]) || []).length;
                 }) : [],
@@ -1660,7 +1727,9 @@
                 theme: theme.id,
                 themeLoads: theme.loads,
                 themeSaves: theme.saves,
-                themeConfigPath: THEME_CONFIG_PATH
+                themeConfigPath: THEME_CONFIG_PATH,
+                backdropSaves: backdrop.saves,
+                backdrops: backdrop.tunings
             };
         }
     };

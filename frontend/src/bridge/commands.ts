@@ -8,10 +8,14 @@ import type {
   Game,
   HomeSaveReply,
   HomeSeed,
-  HomeSet,
+  HomeSnapshot,
   LibraryDraft,
   LibraryForm,
   LibraryReply,
+  LocalImportReply,
+  LocalImportStartReply,
+  LocalMusicReply,
+  LocalScanReply,
   LlmSettingsReply,
   Movie,
   QueryKind,
@@ -167,14 +171,62 @@ export function setCollectionMember(args: {
   return invoke("setCollectionMember", args);
 }
 
+// ----------------------------------------------------------------- local music
+
+/** The native folder picker; null when the user cancels. */
+export function chooseMusicFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a music folder" });
+}
+
+export function loadLocalMusic(): Promise<LocalMusicReply> {
+  return invoke("loadLocalMusic", {});
+}
+
+/** Starts the recursive scan; the reply is the poll generation. */
+export function requestLocalMusicScan(path: string): Promise<number> {
+  return invoke("requestLocalMusicScan", { path });
+}
+
+export function pollLocalMusicScan(generation: number): Promise<LocalScanReply> {
+  return invoke("pollLocalMusicScan", { generation });
+}
+
+export function removeLocalSong(uri: string): Promise<LocalMusicReply> {
+  return invoke("removeLocalSong", { uri });
+}
+
+export function clearLocalMusic(): Promise<LocalMusicReply> {
+  return invoke("clearLocalMusic", {});
+}
+
+/** Dropped files are uploaded in chunks because the webview has no file path. */
+export function beginLocalMusicImport(name: string): Promise<LocalImportStartReply> {
+  return invoke("beginLocalMusicImport", { name });
+}
+
+export function appendLocalMusicImport(
+  importId: string,
+  data: string
+): Promise<LocalImportReply> {
+  return invoke("appendLocalMusicImport", { importId, data });
+}
+
+export function finishLocalMusicImport(importId: string): Promise<LocalImportReply> {
+  return invoke("finishLocalMusicImport", { importId });
+}
+
+export function cancelLocalMusicImport(importId: string): Promise<void> {
+  return invoke("cancelLocalMusicImport", { importId });
+}
+
 // ---------------------------------------------------------------------- home
 
-/** The cached launch set: the stored file, the shipped sample, or null. */
-export function loadHomeSet(): Promise<HomeSet | null> {
+/** The cached launch set plus its cached artwork, or null when none is readable. */
+export function loadHomeSet(): Promise<HomeSnapshot | null> {
   return invoke("loadHomeSet", {});
 }
 
-/** Arm the artwork queue for the loaded set; −1 when there is nothing to fetch. */
+/** Arm the artwork queue for the loaded set; −1 when every card is cached. */
 export function refreshHomeArt(): Promise<number> {
   return invoke("refreshHomeArt", {});
 }

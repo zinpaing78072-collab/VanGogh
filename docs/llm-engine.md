@@ -11,7 +11,7 @@ status: current
 The **AI** button in the search bar switches the box from a catalog lookup to a
 recommendation. The model *composes* the picks for the query; each pick is then
 *resolved* against the content source the active form already uses (TMDB, Genius,
-Open Library, TheGamesDB). Re-running a search gives a fresh set — there is no
+Open Library, IGDB). Re-running a search gives a fresh set — there is no
 reply cache.
 
 ## Quick start

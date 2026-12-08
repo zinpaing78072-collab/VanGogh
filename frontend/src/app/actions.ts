@@ -377,6 +377,21 @@ export function closeLibrary(): void {
   setState((state) => (state.view !== "lists" ? state : { ...state, view: "browse" }));
 }
 
+// ------------------------------------------------------------------ my music
+
+/**
+ * My Music is a destination of its own, like Favorites: the dock is scoped to
+ * the view, so opening it does not touch the active form's session.
+ */
+export function openMyMusic(): void {
+  setState((state) => (state.view === "mymusic" ? state : { ...state, view: "mymusic" }));
+}
+
+/** Escape returns to the grid, exactly like My Lists. */
+export function closeMyMusic(): void {
+  setState((state) => (state.view !== "mymusic" ? state : { ...state, view: "browse" }));
+}
+
 export function startLibraryLoad(): void {
   setState((state) => ({ ...state, library: { ...state.library, status: "loading", error: null } }));
 }
@@ -661,8 +676,8 @@ export function startHomeLoad(): void {
   );
 }
 
-/** The set is ready: paint its four rows and keep a copy for restores. */
-export function finishHomeSet(set: HomeSet): void {
+/** The set is ready: paint its four rows with any cached artwork, and keep a copy for restores. */
+export function finishHomeSet(set: HomeSet, art: Record<string, string> = {}): void {
   const rows = set.rows;
   setState((state) =>
     patchHome(state, (home) => ({
@@ -683,7 +698,7 @@ export function finishHomeSet(set: HomeSet): void {
         book: homeRow("ready", rows.book ?? []),
         game: homeRow("ready", rows.game ?? []),
       },
-      art: {},
+      art: { ...art },
       mode: "set",
       query: "",
       kind: "trending",

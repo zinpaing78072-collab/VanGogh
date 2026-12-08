@@ -5,6 +5,7 @@ import {
   backToBrowse,
   browseTitle,
   cancelProfileEdit,
+  closeMyMusic,
   closeProfile,
   closeProfilePassword,
   closeSettings,
@@ -15,6 +16,7 @@ import {
   finishBrowse,
   finishDetail,
   openDetail,
+  openMyMusic,
   openProfile,
   openProfilePassword,
   openSettings,
@@ -395,6 +397,30 @@ describe("profile round-trip", () => {
   it("is a no-op to close when not open", () => {
     const before = getState();
     closeProfile();
+    expect(getState()).toBe(before);
+  });
+});
+
+describe("my music", () => {
+  it("opens as its own view and Escape returns to the grid", () => {
+    openMyMusic();
+    expect(getState().view).toBe("mymusic");
+
+    closeMyMusic();
+    expect(getState().view).toBe("browse");
+  });
+
+  it("leaves the view when the user picks a form", () => {
+    openMyMusic();
+    activateDomain("book");
+
+    expect(getState().view).toBe("browse");
+    expect(getState().activeDomain).toBe("book");
+  });
+
+  it("is a no-op to close when not open", () => {
+    const before = getState();
+    closeMyMusic();
     expect(getState()).toBe(before);
   });
 });

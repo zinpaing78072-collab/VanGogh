@@ -21,7 +21,7 @@ contract.
 | Movies | TMDB | poster grid | cast, stills, trailer, similar |
 | Music | Genius | square covers | credits, About, listen links, related |
 | Books | Open Library | Book Card (`year  Author · N pages`) | editions, subjects, author, archive sample |
-| Games | TheGamesDB | boxart grid | screenshots, platforms, related |
+| Games | IGDB | boxart grid | screenshots, platforms, similar |
 
 - **Home is the front door.** The launch screen paints four rails — Movies,
   Music, Books, Games — from a cached AI set in `~/.van-gogh/home.json`, falling
@@ -29,7 +29,9 @@ contract.
   paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
   print. The header's search box fills all four rows at once. A Home card opens
-  its own detail, so the form tabs keep their sessions. See
+  its own detail, so the form tabs keep their sessions. Fetched posters are kept
+  in `~/.van-gogh/home-art.json` beside the set, so a launch paints complete
+  rails with no network; only a card with no cached image streams in. See
   `docs/superpowers/specs/2026-12-01-home-screen-design.md`.
 - **One query, four forms.** The sidebar switches form; each form keeps its own
   session (query, cards, artwork, open detail, scroll) in `app/store.ts`, so
@@ -47,14 +49,27 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
+- **My Music** — a local library indexed in `local_song`. Import a folder or
+  drop files: dropped audio is copied under `~/.van-gogh/music`, tags and covers
+  are read with music-metadata, and the row is streamed back through a
+  token-gated loopback Range server (never `file://`). Search, album/artist/
+  genre/folder views, a play queue with drag-to-reorder and per-row remove
+  (Clear all drops every indexed path), and the dock with seek, volume, speed,
+  shuffle/repeat and a five-band equalizer. Now playing opens from the dock track
+  and carries the visualizer stage: canvas spectrum, circular and particle modes,
+  WaveSurfer waveform, Butterchurn MilkDrop presets and a Three.js scene, each
+  lazily loaded with a canvas fallback. The bundled 60-track demo library is the
+  empty-index fallback, not a second library. See
+  `docs/prototypes/music_player/` for the review prototype.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
-- **Three skins** — Starry Night (default), Liquid Neon, Dark Platinum, swapped
-  live from Settings. See `docs/themes.md`.
-- **Settings** writes `~/.van-gogh/llm.conf` and `theme.conf`, and leaves the
-  header's search box out (there is nothing to search there) while the
-  notification + profile cluster stays put. **Profile** keeps
+- **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
+  vector alt of each, swapped live from Settings. The header's sun control tunes
+  the backdrop's brightness and blur per skin. See `docs/themes.md`.
+- **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`,
+  and leaves the header's search box out (there is nothing to search there)
+  while the notification + profile cluster stays put. **Profile** keeps
   its identity in the session store and ships the hand-drawn page with Edit
   Profile and Change Password dialogs; password verification and OTP delivery are
   a clearly labelled local mock until accounts land. Notifications, `Menu` and

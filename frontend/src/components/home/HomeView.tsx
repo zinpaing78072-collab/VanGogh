@@ -133,7 +133,12 @@ function RowCards({ form }: { form: DomainKey }) {
   const mode = useStore((state) => state.home.mode);
   const query = useStore((state) => state.home.query);
 
-  if (busy || row.status === "loading") return <RowSkeletons />;
+  // A print in flight must not blank a row that already has cards: Surprise
+  // during the launch print would otherwise replace the prepared set with
+  // skeletons for the whole round. Only a row with nothing to show waits.
+  if (row.status === "loading" || (busy && row.items.length === 0)) {
+    return <RowSkeletons />;
+  }
 
   if (row.status === "error") {
     return <RowState form={form} message={row.error || "Something went wrong."} retry />;

@@ -404,24 +404,26 @@ function Credits({ detail }: { detail: SongDetail }) {
 }
 
 function RelatedArt({ song }: { song: RelatedSong }) {
-  const [failedUri, setFailedUri] = useState<string | null>(null);
-  const [loadedUri, setLoadedUri] = useState<string | null>(null);
-  const failed = failedUri === song.posterUrl;
-  const loaded = loadedUri === song.posterUrl;
-  const showImage = Boolean(song.posterUrl) && !failed && loaded;
+  // A failed URL is the state, not a boolean: a new URL is a fresh attempt.
+  //
+  // Do NOT start the img hidden and reveal it from onLoad. An img with
+  // `display: none` and `loading="lazy"` is never considered visible, so the
+  // browser never fetches it — onLoad never fires and every related thumbnail
+  // stays on its disc forever. Show the img as soon as a URL exists (the
+  // placeholder sits under it until the pixels arrive) and only hide it on
+  // error, the same contract as CardArtwork. The thumbnails are 46px and at
+  // most eight, so they load eagerly rather than through the lazy queue.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImage = Boolean(song.posterUrl) && failedUrl !== song.posterUrl;
   return (
     <span className="related-art">
-      {song.posterUrl && !failed ? (
-        <img
-          className={cn("related-img", !loaded && "hidden")}
-          src={song.posterUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setLoadedUri(song.posterUrl)}
-          onError={() => setFailedUri(song.posterUrl)}
-        />
-      ) : null}
+      <img
+        className={cn("related-img", !showImage && "hidden")}
+        src={showImage ? song.posterUrl : undefined}
+        alt=""
+        decoding="async"
+        onError={() => setFailedUrl(song.posterUrl)}
+      />
       <span className={cn("related-placeholder", showImage && "hidden")}>{DISC}</span>
     </span>
   );

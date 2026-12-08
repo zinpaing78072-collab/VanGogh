@@ -642,6 +642,49 @@ function altSkinTest(id, label, file) {
     };
 }
 
+// My Music ships the exact standalone prototype UI scoped under .mymusic-proto.
+// Its sheet reads only role tokens, so each skin must repaint the dock and the
+// play button through --border-strong and --accent alone; nothing per-theme is added.
+function myMusicSkinTest(id) {
+    return {
+        name: "my music: the " + id + " skin repaints the dock",
+        path: "/movie-page/index.html?theme=" + id,
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="mymusic"]').click(); true`);
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            await page.waitFor('document.getElementById("player-dock") !== null');
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const probe = document.createElement("div");
+                document.body.appendChild(probe);
+                probe.style.color = "var(--border-strong)";
+                const border = getComputedStyle(probe).color;
+                probe.style.color = "var(--accent)";
+                const accent = getComputedStyle(probe).color;
+                probe.remove();
+                return {
+                    theme: document.documentElement.dataset.theme,
+                    border: border,
+                    accent: accent,
+                    dockBorder: getComputedStyle(document.getElementById("player-dock")).borderTopColor,
+                    playBg: getComputedStyle(document.getElementById("play-btn")).backgroundColor
+                };
+            })())`));
+
+            return [
+                check("the page paints the skin under test", d.theme === id, d.theme),
+                check("the dock border is the skin's --border-strong",
+                    d.dockBorder === d.border, d.dockBorder + " vs " + d.border),
+                check("the play button is the skin's --accent",
+                    d.playBg === d.accent, d.playBg + " vs " + d.accent)
+            ];
+        }
+    };
+}
+
 async function measureGrid(page, width) {
     await page.resize(width, 860);
     // hooks/useNarrowSidebar.ts collapses the sidebar below 900px, and that rail animates: wait
@@ -799,6 +842,48 @@ const TESTS = [
                 check("a flowing rail advances on its own",
                     flowAfter !== flowBefore, flowBefore + " → " + flowAfter)
             ].concat(await shapeInvariants(page, "#homeView .home-rail"));
+        }
+    },
+    {
+        name: "home: a cached launch paints complete rails without a fetch",
+        path: "/movie-page/index.html?scenario=homecached",
+        run: async (page) => {
+            // No streaming at all: the set arrives with every cached image, so
+            // the launch is complete before the art drain is even asked.
+            await page.waitFor(`(() => {
+                const s = window.__preview && window.__preview.stats();
+                if (!s || !s.homeLoads) return false;
+                const view = document.getElementById("homeView");
+                return view && !view.classList.contains("hidden")
+                    && view.querySelectorAll(".home-rail-card:not(.skeleton-card)").length > 0
+                    && view.querySelectorAll(".skeleton-card").length === 0
+                    && s.homeArtDone;
+            })()`, 10000);
+
+            const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("homeView");
+                const rows = [...view.querySelectorAll(".home-row")];
+                const s = window.__preview.stats();
+                return {
+                    cached: s.homeCachedArt,
+                    emitted: s.homeArtEmitted,
+                    rows: rows.map((row) => ({
+                        cards: row.querySelectorAll(
+                            ".home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length,
+                        art: row.querySelectorAll(
+                            ".home-rail-set:first-child .rail-card-art .poster-img:not(.hidden)").length
+                    }))
+                };
+            })())`));
+
+            const painted = d.rows.reduce((sum, row) => sum + row.art, 0);
+            return [
+                check("a cached launch streams no artwork", d.emitted === 0, d.emitted + " streamed"),
+                check("every cached image is painted on the first pass",
+                    painted === d.cached && d.cached > 0, painted + " of " + d.cached),
+                check("all four rails are complete", d.rows.every((row) => row.cards === 6),
+                    d.rows.map((row) => row.cards).join(","))
+            ];
         }
     },
     {
@@ -1300,6 +1385,19 @@ const TESTS = [
 
             await page.evaluate(`document.querySelector("#movieGrid .music-card").click(); true`);
             await page.waitFor(`document.querySelectorAll("#songView .lyrics-line").length > 0`);
+            // The related thumbnails are the one artwork in the detail that is a
+            // plain URL, so give the browser up to 3s to fetch/decode them before
+            // sampling. A `display:none` + loading="lazy" image never gets there.
+            await page.evaluate(`(async () => {
+                const deadline = Date.now() + 3000;
+                while (Date.now() < deadline) {
+                    if (Array.prototype.every.call(
+                        document.querySelectorAll("#songView .related-img"),
+                        function (img) { return img.complete && img.naturalWidth > 0; })) return true;
+                    await new Promise(function (resolve) { setTimeout(resolve, 25); });
+                }
+                return false;
+            })()`);
             const shapes = await shapeInvariants(page, "#songView");
 
             const d = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1310,6 +1408,10 @@ const TESTS = [
                 credits: document.querySelectorAll("#songView .credit-row").length,
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
+                relatedArt: document.querySelectorAll("#songView .related-img:not(.hidden)").length,
+                relatedLoaded: Array.prototype.filter.call(
+                    document.querySelectorAll("#songView .related-img"),
+                    function (img) { return img.naturalWidth > 0; }).length,
                 dummyMarks: document.querySelectorAll("#songView .dummy-mark").length,
                 artShown: !!document.querySelector("#songView .song-art-img:not(.hidden)"),
                 language: ((document.querySelector("#songView .song-lang") || {}).textContent || "")
@@ -1368,6 +1470,9 @@ const TESTS = [
                 check("credits rows rendered", d.credits >= 2, d.credits),
                 check("dummy lyrics render with timings", d.lyrics >= 6, d.lyrics),
                 check("related rail resolves rows", d.related === 5, d.related),
+                check("related rail paints a thumbnail per row",
+                    d.relatedArt === 5 && d.relatedLoaded === 5,
+                    d.relatedArt + "/" + d.relatedLoaded),
                 check("duration is marked as demo data", d.dummyMarks === 1, d.dummyMarks),
                 check("language pill carries the translation count",
                     d.language === "English · 22 translations", d.language),
@@ -1976,6 +2081,219 @@ const TESTS = [
                     restored.sidebarWidth > 200 && restored.brandDisplay !== "none"
                         && restored.expanded === "true",
                     restored.sidebarWidth + "px, brand " + restored.brandDisplay)
+            ];
+        }
+    },
+
+    {
+        name: "my music: dashboard, library and dock",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const clickText = (selector, text) => page.evaluate(`(() => {
+                const el = [...document.querySelectorAll(${JSON.stringify(selector)})]
+                    .find((node) => node.textContent.trim() === ${JSON.stringify(text)});
+                if (!el) throw new Error("missing: " + ${JSON.stringify(text)});
+                el.click();
+                return true;
+            })()`);
+
+            const read = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const view = document.getElementById("myMusicView");
+                const dock = document.getElementById("player-dock");
+                const main = view.querySelector(".main-column");
+                const d = dock ? dock.getBoundingClientRect() : null;
+                const m = main ? main.getBoundingClientRect() : null;
+                const play = document.getElementById("play-btn");
+                return {
+                    view: !view.classList.contains("hidden"),
+                    browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                    navActive: document.querySelector('#sidebarNav [data-nav="mymusic"]')
+                        .classList.contains("active"),
+                    formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                    appHeader: !!document.querySelector(".app-header"),
+                    topbar: !!view.querySelector(".topbar"),
+                    brand: !!view.querySelector(".topbar-brand"),
+                    navItems: view.querySelectorAll(".topnav-item").length,
+                    nowNav: [...view.querySelectorAll(".topnav-item")]
+                        .filter((item) => item.textContent.trim() === "Now playing").length,
+                    playIcon: play ? play.querySelectorAll("svg").length : 0,
+                    playInk: play ? getComputedStyle(play).color : "",
+                    playFill: play ? getComputedStyle(play).backgroundColor : "",
+                    activeNav: (view.querySelector(".topnav-item.is-active") || {}).textContent || "",
+                    greeting: (view.querySelector("#dash-greeting") || {}).textContent || "",
+                    stats: (view.querySelector("#dash-stats") || {}).textContent || "",
+                    collections: view.querySelectorAll(".collection-card").length,
+                    collectionTracks: view.querySelectorAll(".collection-track").length,
+                    recent: view.querySelectorAll(".recent-row").length,
+                    deck: (view.querySelector("#dash-now-title") || {}).textContent || "",
+                    dockTitle: (document.getElementById("dock-title") || {}).textContent || "",
+                    playing: play ? play.getAttribute("aria-pressed") : null,
+                    seekMax: Number((document.getElementById("seek") || {}).max || 0),
+                    trackRows: view.querySelectorAll("#track-rows .track-row").length,
+                    filter: (view.querySelector("#filter-row .filter-chip") || {}).textContent || "",
+                    brokenArt: [...view.querySelectorAll("img")]
+                        .filter((img) => img.complete && img.naturalWidth === 0).length,
+                    dockInside: !!d && !!m
+                        && d.left >= m.left - 1 && d.right <= m.right + 1
+                        && d.bottom <= window.innerHeight + 1,
+                    overflow: Math.max(0,
+                        document.documentElement.scrollWidth - document.documentElement.clientWidth)
+                };
+            })())`));
+
+            await click('#sidebarNav [data-nav="mymusic"]');
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            const opened = await read();
+
+            // The dashboard is populated from the demo library, not left empty.
+            await click("#myMusicView .recent-row");
+            await page.waitFor('document.getElementById("seek").max > 0');
+            const started = await read();
+
+            // The dock is the only door to Now playing: the nav has no entry.
+            await click("#dock-track");
+            await page.waitFor(
+                '!document.getElementById("view-now").classList.contains("hidden")');
+            await page.waitFor(
+                '(() => { const c = document.getElementById("viz-canvas"); return !!c && c.width > 0; })()');
+            const stage = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const canvas = document.getElementById("viz-canvas");
+                return {
+                    now: !document.getElementById("view-now").classList.contains("hidden"),
+                    modes: document.querySelectorAll("#mode-tabs .mode-tab").length,
+                    canvas: !!canvas && canvas.width > 0,
+                    status: (document.getElementById("viz-status") || {}).textContent || ""
+                };
+            })())`));
+
+            // The queue exposes a drag handle, a centred play mark and a remove
+            // control on every row.
+            await clickText("#myMusicView .topnav-item", "Queue");
+            await page.waitFor('document.querySelectorAll("#queue-list .queue-row").length > 0');
+            const queueState = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const first = rows[0];
+                const ring = first ? first.querySelector(".queue-play") : null;
+                const glyph = ring ? ring.querySelector("svg") : null;
+                const centred = Boolean(ring && glyph) && (() => {
+                    const a = ring.getBoundingClientRect();
+                    const b = glyph.getBoundingClientRect();
+                    return Math.abs((a.left + a.width / 2) - (b.left + b.width / 2)) <= 1
+                        && Math.abs((a.top + a.height / 2) - (b.top + b.height / 2)) <= 1;
+                })();
+                return {
+                    rows: rows.length,
+                    grips: document.querySelectorAll("#queue-list .queue-grip").length,
+                    removes: document.querySelectorAll("#queue-list .queue-remove").length,
+                    centred
+                };
+            })())`));
+            const removedRow = await page.evaluate(`(() => {
+                const rows = [...document.querySelectorAll("#queue-list .queue-row")];
+                const last = rows[rows.length - 1];
+                if (!last) return false;
+                last.querySelector(".queue-remove").click();
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.querySelectorAll("#queue-list .queue-row").length === ' +
+                (queueState.rows - 1));
+            const queueAfter = JSON.parse(await page.evaluate(
+                'JSON.stringify({ rows: document.querySelectorAll("#queue-list .queue-row").length })'));
+
+            // All tracks pages 50 at a time like the prototype.
+            await clickText("#myMusicView .topnav-item", "All tracks");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length === 50');
+            const paged = await read();
+            await click("#load-more");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length === 60');
+            const loaded = await read();
+
+            // A collection card opens the list pre-filtered.
+            await clickText("#myMusicView .topnav-item", "Home");
+            await page.waitFor('document.querySelectorAll(".collection-card").length === 3');
+            await click("#myMusicView .collection-open");
+            await page.waitFor('document.querySelectorAll("#track-rows .track-row").length > 0');
+            const filtered = await read();
+
+            // Narrow: no horizontal overflow and the dock stays inside the
+            // content column instead of covering the app sidebar.
+            await page.resize(640);
+            await page.evaluate('new Promise((resolve) => setTimeout(resolve, 300))');
+            const narrow = await read();
+            await page.resetViewport();
+
+            // Escape closes the settings drawer before it closes My Music.
+            await click("#eq-btn");
+            await page.waitFor('document.getElementById("settings-drawer").hidden === false');
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor('document.getElementById("settings-drawer").hidden === true');
+            const afterDrawer = await read();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                'document.getElementById("myMusicView").classList.contains("hidden")');
+            const closed = await read();
+
+            return [
+                check("My Music opens from the sidebar and hides the grid",
+                    opened.view && opened.browseHidden && opened.navActive && opened.formActive === 0,
+                    opened.view + " / " + opened.browseHidden + " / " + opened.formActive),
+                check("the music page replaces the app header instead of stacking two bars",
+                    opened.topbar && !opened.appHeader && opened.navItems === 7,
+                    opened.topbar + " / header " + opened.appHeader + " / " + opened.navItems),
+                check("the top-bar wordmark waits for the sidebar to collapse",
+                    opened.brand === false && narrow.brand === true,
+                    opened.brand + " / " + narrow.brand),
+                check("the dashboard is populated from the demo library",
+                    opened.collections === 3 && opened.collectionTracks > 0 && opened.recent > 0
+                        && opened.stats.indexOf("tracks") !== -1 && opened.greeting !== "",
+                    opened.collections + " cards, " + opened.recent + " recent, " + opened.stats),
+                check("no artwork slot is a broken image",
+                    opened.brokenArt === 0 && narrow.brokenArt === 0,
+                    opened.brokenArt + " / " + narrow.brokenArt),
+                check("playing a recent row loads the dock",
+                    started.dockTitle !== "—" && started.playing === "true" && started.seekMax > 0,
+                    started.dockTitle + " / " + started.playing + " / " + started.seekMax),
+                check("the pause mark stays visible on the accent play button",
+                    started.playing === "true" && started.playInk !== started.playFill,
+                    started.playInk + " on " + started.playFill),
+                check("the dock track opens Now playing and mounts the stage",
+                    stage.now && stage.canvas && stage.modes === 6 && stage.status.length > 0,
+                    stage.now + " / canvas " + stage.canvas + " / " + stage.modes + " modes"),
+                check("the play mark survives playback and the nav drops Now playing",
+                    started.playIcon === 1 && opened.nowNav === 0,
+                    started.playIcon + " svg / " + opened.nowNav + " nav entry"),
+                check("queue rows carry a grip, a centred play mark and remove",
+                    queueState.rows > 0 && queueState.grips === queueState.rows
+                        && queueState.removes === queueState.rows && queueState.centred,
+                    queueState.rows + " rows / " + queueState.grips + " grips / "
+                        + queueState.removes + " removes / centred " + queueState.centred),
+                check("removing a queue row drops just that row",
+                    removedRow && queueAfter.rows === queueState.rows - 1,
+                    queueState.rows + " → " + queueAfter.rows),
+                check("All tracks pages 50 rows and Load more adds the rest",
+                    paged.trackRows === 50 && loaded.trackRows === 60,
+                    paged.trackRows + " then " + loaded.trackRows),
+                check("a collection card opens the list pre-filtered",
+                    filtered.activeNav === "All tracks" && filtered.filter.indexOf("Album") === 0,
+                    filtered.activeNav + " / " + filtered.filter),
+                check("no horizontal overflow and the dock stays inside",
+                    opened.overflow === 0 && opened.dockInside,
+                    opened.overflow + " / inside " + opened.dockInside),
+                check("the dashboard and dock fit a 640px viewport",
+                    narrow.overflow === 0 && narrow.dockInside,
+                    narrow.overflow + " / inside " + narrow.dockInside),
+                check("Escape closes the drawer first, then My Music",
+                    afterDrawer.view && afterDrawer.appHeader === false
+                        && !closed.view && !closed.browseHidden,
+                    afterDrawer.view + " / " + closed.view + " / " + closed.browseHidden)
             ];
         }
     },
@@ -3260,6 +3578,80 @@ const TESTS = [
         }
     },
     {
+        name: "theme: the backdrop control tunes one skin without touching the others",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            await page.evaluate(`document.getElementById("backdropBtn").click(); true`);
+            await page.waitFor('!document.getElementById("backdropPanel").hidden');
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                expanded: document.getElementById("backdropBtn").getAttribute("aria-expanded"),
+                brightness: document.getElementById("backdropBrightness").value,
+                blur: document.getElementById("backdropBlur").value
+            })`));
+
+            // React tracks a controlled range's value; assign through the
+            // prototype setter so the input event is not swallowed.
+            await page.evaluate(`(() => {
+                const set = (id, value) => {
+                    const el = document.getElementById(id);
+                    const setter = Object.getOwnPropertyDescriptor(
+                        HTMLInputElement.prototype, "value").set;
+                    setter.call(el, String(value));
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                };
+                set("backdropBrightness", 70);
+                set("backdropBlur", 6);
+                return true;
+            })()`);
+            await page.waitFor("window.__preview.stats().backdropSaves === 1");
+
+            const readVars = () => page.evaluate(`JSON.stringify({
+                brightness: document.documentElement.style.getPropertyValue("--backdrop-brightness"),
+                blur: document.documentElement.style.getPropertyValue("--backdrop-blur"),
+                filter: getComputedStyle(document.querySelector(".backdrop")).filter,
+                stats: window.__preview.stats().backdrops
+            })`);
+            const starry = JSON.parse(await readVars());
+            const saved = await page.stats();
+
+            // A different skin keeps its own pair; coming back restores Starry's.
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor("window.__preview.stats().themeLoads > 0");
+            await page.evaluate(`document.querySelector('#themeChips .theme-chip[data-theme-id="liquidneon"]').click(); true`);
+            await page.waitFor("window.__preview.stats().themeSaves === 1");
+            const neon = JSON.parse(await readVars());
+            await page.evaluate(`document.querySelector('#themeChips .theme-chip[data-theme-id="starry"]').click(); true`);
+            await page.waitFor("window.__preview.stats().themeSaves === 2");
+            const back = JSON.parse(await readVars());
+
+            return [
+                check("the toggle opens the panel on the two defaults",
+                    opened.expanded === "true" && opened.brightness === "100"
+                        && opened.blur === "0",
+                    opened.expanded + " / " + opened.brightness + "% / " + opened.blur + "px"),
+                check("moving the sliders paints the wrapper's filter",
+                    starry.brightness === "0.7" && starry.blur === "6px"
+                        && starry.filter.indexOf("brightness(0.7)") !== -1
+                        && starry.filter.indexOf("blur(6px)") !== -1,
+                    starry.brightness + " / " + starry.blur + " / " + starry.filter),
+                check("one drag ends in one save, for that theme only",
+                    saved.backdropSaves === 1
+                        && saved.backdrops.starry.brightness === 0.7
+                        && saved.backdrops.starry.blur === 6
+                        && !saved.backdrops.liquidneon,
+                    JSON.stringify(saved.backdrops)),
+                check("another skin starts from its own defaults",
+                    neon.brightness === "1" && neon.blur === "0px",
+                    neon.brightness + " / " + neon.blur),
+                check("returning to Starry Night restores its tuning",
+                    back.brightness === "0.7" && back.blur === "6px",
+                    back.brightness + " / " + back.blur)
+            ];
+        }
+    },
+    {
         name: "theme: a stored theme is painted at launch",
         path: "/movie-page/index.html?theme=liquidneon",
         run: async (page) => {
@@ -3340,6 +3732,9 @@ const TESTS = [
             ];
         }
     },
+    myMusicSkinTest("starry"),
+    myMusicSkinTest("liquidneon"),
+    myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),
     altSkinTest("darkplatinumalt", "Dark Platinum Alt", "darkplatinum-alt.svg"),

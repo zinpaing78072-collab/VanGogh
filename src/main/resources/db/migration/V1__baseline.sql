@@ -1,10 +1,11 @@
+-- V1 baseline: the v1 schema as shipped before Flyway.
 -- VanGogh storage schema (SQLite).
 --
--- This file is the single source of truth: the build applies it to a throwaway
--- database and jOOQ generates the typed classes from the result. It is also
--- applied at runtime on first open. One statement per line group, and comments
--- always on their own line: Database.executeScript strips comment lines before
--- splitting on ";" so a ";" inside a comment cannot break the script.
+-- This file is the single source of truth for the pre-Flyway schema. Flyway
+-- baselines a database written before Flyway existed at this version, and the
+-- build replays the migrations into a throwaway database for jOOQ codegen.
+-- Comments stay on their own line: the migration fixture strips them before
+-- splitting on ";", so a ";" inside a comment would break the fixture.
 --
 -- PRAGMA foreign_keys is deliberately absent: it is per-connection, so Database
 -- sets it on every connection instead.
@@ -101,6 +102,18 @@ CREATE TABLE collection_item (
   position      INTEGER NOT NULL DEFAULT 0,
   added_at      INTEGER NOT NULL,
   UNIQUE (collection_id, saved_id)
+);
+
+-- Local song files imported into My Music, one row per user and path. uri is
+-- the absolute path on this machine; the page streams the file through the
+-- loopback media server rather than asking the webview to open a file:// URL.
+-- UNIQUE(user_id, uri) makes a rescan of the same folder idempotent for one
+-- user while letting another user index the same file.
+CREATE TABLE local_song (
+  local_song_id INTEGER PRIMARY KEY,
+  user_id       INTEGER NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+  uri           TEXT    NOT NULL,
+  UNIQUE (user_id, uri)
 );
 
 CREATE INDEX item_form        ON item (form);

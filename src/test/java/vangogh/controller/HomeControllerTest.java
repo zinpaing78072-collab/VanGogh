@@ -9,16 +9,21 @@ import io.vavr.control.Option;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vangogh.home.HomeArtStore;
 import vangogh.home.HomeSet;
 import vangogh.home.HomeSetStore;
+import vangogh.home.HomeSnapshot;
 import vangogh.library.LibraryArtFetcher;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -48,6 +53,14 @@ class HomeControllerTest {
         return new HomeSetStore(temp.resolve("home.json"));
     }
 
+    private HomeArtStore artStore() {
+        return new HomeArtStore(temp.resolve("home-art.json"));
+    }
+
+    private HomeController controller(LibraryArtFetcher fetcher) {
+        return new HomeController(store(), artStore(), fetcher, pool());
+    }
+
     private static final ObjectMapper MAPPER = Json.mapper();
 
     private static HomeSet set(String builtAt, String movieUrl) throws Exception {
@@ -69,6 +82,17 @@ class HomeControllerTest {
 
     private static final LibraryArtFetcher FLAKY_ART =
             (form, artUrl) -> artUrl.contains("bad") ? Option.none() : Option.of("data:image/jpeg;base64,x");
+
+    /** Counts what the network would have been asked for. */
+    static class CountingArt implements LibraryArtFetcher {
+        final AtomicInteger calls = new AtomicInteger();
+
+        @Override
+        public Option<String> fetch(String form, String artUrl) {
+            calls.incrementAndGet();
+            return Option.of("data:image/jpeg;base64," + form + ":" + artUrl.hashCode());
+        }
+    }
 
     static class TestEventEmitter extends EventEmitter {
         final List<KremaEvent> emitted = new ArrayList<>();
@@ -100,20 +124,17 @@ class HomeControllerTest {
 
     @Test
     void loadOnAFirstLaunchAnswersTheShippedSample() {
-        var controller = new HomeController(store(), STUB_ART, pool());
-
-        HomeSet loaded = controller.loadHomeSet();
+        HomeSnapshot loaded = controller(STUB_ART).loadHomeSet();
 
         assertNotNull(loaded);
-        assertTrue(loaded.hasEveryForm());
-        assertFalse(loaded.rows().path("movie").isEmpty());
+        assertTrue(loaded.set().hasEveryForm());
+        assertFalse(loaded.set().rows().path("movie").isEmpty());
+        assertTrue(loaded.art().isEmpty(), "nothing is cached on a first launch");
     }
 
     @Test
-    void loadingTheSetDoesNotStartArtworkOnItsOwn() throws Exception {
-        HomeSetStore store = store();
-        store.save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
-        var controller = new HomeController(store, STUB_ART, pool());
+    void loadingTheSetDoesNotStartArtworkOnItsOwn() {
+        HomeController controller = controller(STUB_ART);
 
         controller.loadHomeSet();
 
@@ -123,20 +144,19 @@ class HomeControllerTest {
     @Test
     void aSavedSetIsWhatTheNextLaunchLoads() throws Exception {
         HomeSetStore store = store();
-        var controller = new HomeController(store, STUB_ART, pool());
+        HomeController controller = controller(STUB_ART);
 
         assertEquals("ok", controller.saveHomeSet(set("2026-12-02T09:00:00Z",
                 "https://example.test/m.jpg")).status());
 
-        HomeSet loaded = controller.loadHomeSet();
-        assertEquals("2026-12-02T09:00:00Z", loaded.builtAt());
-        assertEquals("Inception", loaded.rows().path("movie").get(0).path("title").asText());
+        HomeSnapshot loaded = controller.loadHomeSet();
+        assertEquals("2026-12-02T09:00:00Z", loaded.set().builtAt());
+        assertEquals("Inception", loaded.set().rows().path("movie").get(0).path("title").asText());
     }
 
     @Test
     void anIncompleteSetIsRefusedAndTheOldOneStays() throws Exception {
-        HomeSetStore store = store();
-        var controller = new HomeController(store, STUB_ART, pool());
+        HomeController controller = controller(STUB_ART);
         controller.saveHomeSet(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
 
         JsonNode rows = MAPPER.readTree("{\"movie\": [], \"music\": []}");
@@ -144,14 +164,14 @@ class HomeControllerTest {
 
         assertEquals("error", reply.status());
         assertNotNull(reply.error());
-        assertEquals("2026-12-01T09:00:00Z", controller.loadHomeSet().builtAt());
+        assertTrue(reply.art().isEmpty());
+        assertEquals("2026-12-01T09:00:00Z", controller.loadHomeSet().set().builtAt());
     }
 
     @Test
     void theDrainEmitsOneEventPerArtworkUrlKeyedByFormAndId() throws Exception {
-        HomeSetStore store = store();
-        store.save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
-        var controller = new HomeController(store, STUB_ART, pool());
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        HomeController controller = controller(STUB_ART);
         var emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
@@ -175,9 +195,8 @@ class HomeControllerTest {
 
     @Test
     void aRowWithoutArtworkNeverEntersTheStream() throws Exception {
-        HomeSetStore store = store();
-        store.save(set("2026-12-01T09:00:00Z", ""));
-        var controller = new HomeController(store, STUB_ART, pool());
+        store().save(set("2026-12-01T09:00:00Z", ""));
+        HomeController controller = controller(STUB_ART);
         var emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
@@ -192,9 +211,8 @@ class HomeControllerTest {
 
     @Test
     void aFailedFetchCountsAsSkippedAndStillCompletes() throws Exception {
-        HomeSetStore store = store();
-        store.save(set("2026-12-01T09:00:00Z", "https://example.test/bad.jpg"));
-        var controller = new HomeController(store, FLAKY_ART, pool());
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/bad.jpg"));
+        HomeController controller = controller(FLAKY_ART);
         var emitter = new TestEventEmitter();
         controller.setEventEmitter(emitter);
 
@@ -206,19 +224,77 @@ class HomeControllerTest {
     }
 
     @Test
-    void aSecondRefreshRestartsTheStreamForTheSameSet() throws Exception {
-        HomeSetStore store = store();
-        store.save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
-        var controller = new HomeController(store, STUB_ART, pool());
-        var emitter = new TestEventEmitter();
-        controller.setEventEmitter(emitter);
+    void theNextLaunchPaintsTheCachedArtworkWithTheSet() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        CountingArt network = new CountingArt();
+        HomeController first = controller(network);
 
+        first.loadHomeSet();
+        first.refreshHomeArt();
+        drain(first);
+        assertEquals(4, network.calls.get());
+
+        // A second controller is a second launch: same files, fresh process.
+        HomeController second = controller(network);
+        HomeSnapshot loaded = second.loadHomeSet();
+
+        assertEquals(4, loaded.art().size(), "the launch carries the images");
+        assertEquals("data:image/jpeg", loaded.art().get("movie:27205").substring(0, 15));
+        assertEquals(-1, second.refreshHomeArt(), "every card is cached, so nothing is fetched");
+        assertEquals(4, network.calls.get(), "no image is downloaded twice");
+    }
+
+    @Test
+    void aNewSetPrunesTheArtworkItCanNoLongerShow() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        HomeController controller = controller(STUB_ART);
         controller.loadHomeSet();
-        assertEquals(4, controller.refreshHomeArt());
-        drain(controller);
-        assertEquals(4, controller.refreshHomeArt());
+        controller.refreshHomeArt();
         drain(controller);
 
-        assertEquals(8, emitter.emitted.size());
+        // The new set keeps the movie and drops music, book and game.
+        JsonNode rows = MAPPER.readTree("""
+                {
+                  "movie": [{"id": 27205, "title": "Inception", "posterUrl": "https://example.test/m.jpg"}],
+                  "music": [], "book": [], "game": []
+                }
+                """);
+        var reply = controller.saveHomeSet(new HomeSet(HomeSet.VERSION,
+                "2026-12-02T09:00:00Z", List.of(), rows));
+
+        assertEquals("ok", reply.status());
+        assertEquals(Map.of("movie:27205", "data:image/jpeg;base64,movie"), reply.art());
+        assertEquals(Map.of("movie:27205", "data:image/jpeg;base64,movie"),
+                artStore().load(), "the file is pruned too");
+    }
+
+    @Test
+    void aCorruptArtworkFileIsIgnoredAndTheStreamRefills() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        Files.writeString(temp.resolve("home-art.json"), "{not json",
+                StandardCharsets.UTF_8);
+        HomeController controller = controller(STUB_ART);
+
+        HomeSnapshot loaded = controller.loadHomeSet();
+
+        assertTrue(loaded.art().isEmpty());
+        assertEquals(4, controller.refreshHomeArt());
+    }
+
+    @Test
+    void aHandEditedEntryThatIsNotAnImageIsDropped() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        Files.writeString(temp.resolve("home-art.json"), """
+                {"version": 1, "builtAt": "", "art": {
+                  "movie:27205": "javascript:alert(1)",
+                  "music:1001": "data:image/jpeg;base64,ok"
+                }}
+                """, StandardCharsets.UTF_8);
+        HomeController controller = controller(STUB_ART);
+
+        HomeSnapshot loaded = controller.loadHomeSet();
+
+        assertEquals(Map.of("music:1001", "data:image/jpeg;base64,ok"), loaded.art());
+        assertEquals(3, controller.refreshHomeArt(), "the dropped entry is fetched again");
     }
 }

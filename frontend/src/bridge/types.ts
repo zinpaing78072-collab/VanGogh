@@ -357,10 +357,22 @@ export interface HomeSet {
   rows: Record<LibraryForm, unknown[]>;
 }
 
+/**
+ * vangogh/home/HomeSnapshot.java — what a launch paints: the set plus every
+ * image already cached for it, keyed `form:id`. Cards without an entry stream
+ * in through the `homeArt` event as usual.
+ */
+export interface HomeSnapshot {
+  set: HomeSet;
+  art: Record<string, string>;
+}
+
 /** vangogh/controller/HomeController.java SaveReply */
 export interface HomeSaveReply {
   status: string;
   error: string | null;
+  /** The cached images the new set can still show, already pruned. */
+  art: Record<string, string>;
 }
 
 // -------------------------------------------------------------------- replies
@@ -407,11 +419,52 @@ export interface ThemeChoice {
 }
 
 /** vangogh/controller/ThemeController.java ThemeReply */
+export interface ThemeBackdrop {
+  theme: string;
+  brightness: number;
+  blur: number;
+}
+
 export interface ThemeReply {
   status: string;
   error: string | null;
   theme: string;
   themes: ThemeChoice[];
+  backdrops: ThemeBackdrop[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalMusicReply */
+export interface LocalMusicReply {
+  status: string;
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the media server failed. */
+  baseUrl: string;
+  /** Absolute paths indexed in `local_song`. */
+  songs: string[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalScanReply */
+export interface LocalScanReply {
+  generation: number;
+  status: DrainStatus;
+  error: string | null;
+  folder: string;
+  scanned: number;
+  added: number;
+}
+
+/** vangogh/controller/LocalMusicController.java LocalImportStartReply */
+export interface LocalImportStartReply {
+  status: string;
+  error: string | null;
+  importId: string | null;
+}
+
+/** vangogh/controller/LocalMusicController.java LocalImportReply */
+export interface LocalImportReply {
+  status: string;
+  error: string | null;
+  uri: string | null;
 }
 
 // --------------------------------------------------------------------- events
@@ -478,6 +531,10 @@ export interface CommandMap {
   };
   loadTheme: { args: Record<string, never>; reply: ThemeReply };
   saveTheme: { args: { theme: string }; reply: ThemeReply };
+  saveBackdrop: {
+    args: { theme: string; brightness: number; blur: number };
+    reply: ThemeReply;
+  };
 
   // my lists
   loadLibrary: { args: Record<string, never>; reply: LibraryReply };
@@ -495,8 +552,28 @@ export interface CommandMap {
     reply: LibraryReply;
   };
 
+  // local music
+  loadLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
+  requestLocalMusicScan: { args: { path: string }; reply: number };
+  pollLocalMusicScan: { args: { generation: number }; reply: LocalScanReply };
+  removeLocalSong: { args: { uri: string }; reply: LocalMusicReply };
+  clearLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
+  beginLocalMusicImport: { args: { name: string }; reply: LocalImportStartReply };
+  appendLocalMusicImport: {
+    args: { importId: string; data: string };
+    reply: LocalImportReply;
+  };
+  finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
+  cancelLocalMusicImport: { args: { importId: string }; reply: void };
+
+  // Krema's built-in native dialogs (registered by krema-core, not by us).
+  "dialog:selectFolder": {
+    args: { title?: string; defaultPath?: string };
+    reply: string | null;
+  };
+
   // home
-  loadHomeSet: { args: Record<string, never>; reply: HomeSet | null };
+  loadHomeSet: { args: Record<string, never>; reply: HomeSnapshot | null };
   refreshHomeArt: { args: Record<string, never>; reply: number };
   pollHomeArt: { args: Record<string, never>; reply: number };
   saveHomeSet: {
