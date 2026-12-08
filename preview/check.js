@@ -1289,6 +1289,35 @@ const TESTS = [
         }
     },
     {
+        name: "double-clicking a form clears the search and returns to trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.search("Inception");
+            const searched = await page.dom();
+
+            // Two clicks on the same entry inside the one-second window.
+            await page.evaluate(`(() => {
+                const nav = document.querySelector('#sidebarNav [data-domain="movie"]');
+                nav.click();
+                nav.click();
+                return true;
+            })()`);
+            await page.waitFor(`window.__preview.stats().kind === "trending"
+                && window.__preview.stats().query === ""`);
+            await page.settle();
+            const d = await page.dom();
+            const input = await page.evaluate(`document.getElementById("searchInput").value`);
+
+            return [
+                check("the search narrowed the grid first", searched.cards === 1, searched.cards),
+                check("the double-click drops the query", input === "", input),
+                check("the grid is back on trending",
+                    d.title === "Trending Movies" && d.cards === 6, d.title + " / " + d.cards)
+            ].concat(artworkInvariants(d));
+        }
+    },
+    {
         name: "an open detail survives form switches and Settings",
         path: "/movie-page/index.html",
         run: async (page) => {
