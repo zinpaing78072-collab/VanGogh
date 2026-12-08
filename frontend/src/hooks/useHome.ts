@@ -29,6 +29,7 @@ import type { DomainKey, HomeSeed, QueryKind } from "../app/types";
 import type { HomeSet, HomeSnapshot } from "../bridge/types";
 import { DOMAINS } from "../bridge/domains";
 import { messageOf } from "../lib/format";
+import { streamArt } from "../lib/artStream";
 
 /**
  * Home lifecycle: the cached set on launch, four independent row loads, and
@@ -94,17 +95,14 @@ export function retryHomeLoad(): void {
 
 async function drainHomeArt(): Promise<void> {
   const seq = ++homeArtSeq;
-  try {
-    const total = await refreshHomeArt();
-    if (total < 0) return;
-    while (seq === homeArtSeq) {
-      const outstanding = await pollHomeArt();
-      if (outstanding < 0) return;
-      await sleep(ART_POLL_MS);
-    }
-  } catch {
-    // No bridge or a dead stream: the rows keep their placeholders.
-  }
+  // A completed stream can still leave cards blank: the backend skips the
+  // images it could not fetch, so re-arm it and fetch only those misses.
+  await streamArt({
+    arm: refreshHomeArt,
+    poll: pollHomeArt,
+    stale: () => seq !== homeArtSeq,
+    pollMs: ART_POLL_MS,
+  });
 }
 
 // ------------------------------------------------------------------ a search
