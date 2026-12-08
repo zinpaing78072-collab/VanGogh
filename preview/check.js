@@ -382,6 +382,19 @@ class Page {
         return JSON.parse(await this.evaluate(DOM_STATS));
     }
 
+    /** The launch read is asynchronous now: the first paint is either the
+     *  gate's splash or, once `loadAccount` answers, the shell or a gate
+     *  screen. Every test starts here so none races that decision — settle the
+     *  splash before anything reads the page, then let the test wait for the
+     *  screen it needs. */
+    async boot(timeoutMs) {
+        await this.waitFor(`(() => {
+            if (document.getElementById("sidebarNav") !== null) return true;
+            return document.getElementById("accountGate") !== null
+                && document.getElementById("accountLoading") === null;
+        })()`, timeoutMs);
+    }
+
     /** Emulate a viewport — the only way to exercise a CSS breakpoint without
      *  relaunching the browser with a different --window-size. */
     async resize(width, height) {
@@ -749,7 +762,205 @@ async function shapeInvariants(page, selector) {
     ];
 }
 
+// --------------------------------------------------------------- the account
+
+// The identity both gate tests type in. The mock answers the confirmation with
+// the row the signup created, so the profile must paint this name, not the
+// fixture the default launch is signed in as.
+const SIGN_UP_NAME = "Vincent";
+
+/** Assign a value the way typing does, through React's tracked setter. */
+function typeInto(page, id, value) {
+    return page.evaluate(`(() => {
+        const el = document.getElementById(${JSON.stringify(id)});
+        const setter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype, "value").set;
+        setter.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    })()`);
+}
+
+/**
+ * Reach the code screen. No launch reply opens it directly — the store only
+ * enters "verify" after a signup parks `code-sent` — so every gate flow drives
+ * the real form once, exactly like a first run.
+ */
+async function submitSignUpForm(page, name) {
+    await page.waitFor(`document.getElementById("signupForm") !== null`);
+    await typeInto(page, "signupName", name);
+    await typeInto(page, "signupEmail", "vincent@example.com");
+    await typeInto(page, "signupPassword", "Starry-Night-1889");
+    await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+    await page.waitFor(`document.getElementById("signupCode") !== null`);
+}
+
 const TESTS = [
+    {
+        name: "account: first run opens signup and nothing else mounts",
+        path: "/movie-page/index.html?scenario=signup",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+
+            const gate = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                splash: !!document.getElementById("accountLoading"),
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                home: !!document.getElementById("homeView"),
+                fields: ["signupName", "signupEmail", "signupPassword"].map((id) => {
+                    const el = document.getElementById(id);
+                    return el ? el.tagName + ":" + el.type : "missing";
+                }),
+                submit: !!document.getElementById("signupSubmit")
+            })`));
+
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const code = JSON.parse(await page.evaluate(`JSON.stringify({
+                form: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                field: !!document.getElementById("signupCode"),
+                maxLength: (document.getElementById("signupCode") || { maxLength: 0 }).maxLength,
+                resend: ((document.getElementById("signupResend") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the gate is on screen and the shell never mounted",
+                    gate.gate && !gate.sidebar && !gate.search && !gate.home,
+                    gate.gate + " / sidebar " + gate.sidebar + " / search " + gate.search
+                        + " / home " + gate.home),
+                check("the splash gives way to the form once the launch read answers",
+                    !gate.splash && gate.submit, gate.splash + " / submit " + gate.submit),
+                check("the form asks for a name, an email and a password",
+                    gate.fields.join(",") === "INPUT:text,INPUT:email,INPUT:password",
+                    gate.fields.join(",")),
+                check("submitting sends the signup and opens the code screen",
+                    code.form && code.signupGone && code.field,
+                    code.form + " / form gone " + code.signupGone),
+                check("the code field takes exactly six digits", code.maxLength === 6,
+                    code.maxLength),
+                check("one signup request settled as code-sent",
+                    code.stats.accountSignUps === 1 && code.stats.accountStatus === "code-sent",
+                    code.stats.accountSignUps + " / " + code.stats.accountStatus),
+                check("the cooldown waits for a send, not the mount",
+                    code.resend === "Resend code", code.resend)
+            ];
+        }
+    },
+    {
+        name: "account: the code screen confirms with the mailed code",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            // A wrong code stays on the screen, under the field, with what the
+            // user typed still in it.
+            await typeInto(page, "signupCode", "000000");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupCodeLine").textContent.length > 0`);
+
+            const wrong = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupCodeLine").textContent,
+                kept: document.getElementById("signupCode").value,
+                onCode: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null
+            })`));
+
+            // The mailed code opens the shell, and the account the signup just
+            // created — not the fixture identity — paints the profile.
+            await typeInto(page, "signupCode", "123456");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null
+                && document.getElementById("accountGate") === null`);
+
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")`);
+
+            const signedIn = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: document.getElementById("accountGate") === null,
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                name: ((document.getElementById("profileName") || {}).textContent || "").trim(),
+                member: ((document.getElementById("profileMember") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a wrong code reports under the field and keeps what was typed",
+                    wrong.error.indexOf("wrong or has expired") !== -1
+                        && wrong.kept === "000000" && wrong.onCode && !wrong.shell,
+                    wrong.error + " / kept " + wrong.kept + " / on code " + wrong.onCode),
+                check("the mailed code mounts the shell",
+                    signedIn.gate && signedIn.sidebar && signedIn.search,
+                    signedIn.gate + " / sidebar " + signedIn.sidebar
+                        + " / search " + signedIn.search),
+                check("the profile is the account just confirmed, not the sketch's",
+                    signedIn.name === SIGN_UP_NAME, signedIn.name),
+                check("the account carries the signup's own start date",
+                    /^Member since [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(signedIn.member)
+                        && signedIn.member.indexOf("March 14, 2024") < 0,
+                    signedIn.member),
+                check("two confirms settled: the guess refused, the code accepted",
+                    signedIn.stats.accountConfirms === 2
+                        && signedIn.stats.accountStatus === "ok",
+                    signedIn.stats.accountConfirms + " / " + signedIn.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a resend keeps the code screen and reports",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                resends: window.__preview.stats().accountResends,
+                label: document.getElementById("signupResend").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("signupResend").click(); true`);
+            await page.waitFor(
+                `window.__preview.stats().accountResends > ${before.resends}`);
+            // The 60 s cooldown only starts on a real send, so its label is the
+            // proof the code-sent reply reached the page. Never the exact number.
+            await page.waitFor(`document.getElementById("signupResend").textContent
+                .indexOf("Resend in ") === 0`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                onCode: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                shell: document.getElementById("sidebarNav") !== null,
+                notice: document.getElementById("accountNotice").textContent,
+                error: document.getElementById("signupCodeLine").textContent,
+                label: document.getElementById("signupResend").textContent.trim(),
+                disabled: document.getElementById("signupResend").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("Resend is pressable before any send",
+                    before.label === "Resend code", before.label),
+                check("a resend reports on the code screen, which stays put",
+                    after.onCode && after.signupGone && !after.shell,
+                    after.onCode + " / form gone " + after.signupGone
+                        + " / shell " + after.shell),
+                check("the notice says the code went out again",
+                    after.notice.indexOf("check your inbox") !== -1 && after.error === "",
+                    after.notice + " / error " + after.error),
+                check("the page starts its cooldown on the send",
+                    after.label.indexOf("Resend in ") === 0 && after.disabled,
+                    after.label + " / disabled " + after.disabled),
+                check("one resend counted, settled as code-sent",
+                    after.stats.accountResends === before.resends + 1
+                        && after.stats.accountStatus === "code-sent",
+                    after.stats.accountResends + " / " + after.stats.accountStatus)
+            ];
+        }
+    },
     {
         name: "home: four rails paint from the cached set",
         path: "/movie-page/index.html",
@@ -3814,6 +4025,7 @@ async function run() {
 
             let assertions = [];
             try {
+                await page.boot();
                 assertions = await test.run(page);
             } catch (err) {
                 assertions = [check("test crashed: " + err.message, false)];

@@ -323,6 +323,18 @@
         { id: 4, name: "Long Haul", accent: "lime", blurb: "Games that eat the weekend." }
     ];
 
+    /* The one signed-in account. The gate's launch read answers with this by
+     * default, so every content scenario keeps its shell. The identity is the
+     * sketch's own (the profile page is painted from it), and `createdAt` is
+     * epoch seconds — the database's `created_at`, 2024-03-14T09:21:00Z — not
+     * milliseconds, because that is what Java's AccountView carries. */
+    var account = {
+        id: 1,
+        name: "John",
+        email: "john@example.com",
+        createdAt: 1710408060
+    };
+
     /* The cached Home set: four rows of resolved cards, the same shapes the
      * content sources hand the page. The sample file ships one; the preview
      * uses the fixtures so the rails match the grids. */
@@ -346,6 +358,7 @@
         movie: movies,
         library: library,
         collections: collections,
+        account: account,
         homeSet: homeSet,
         game: games,
         music: music,
