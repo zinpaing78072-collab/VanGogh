@@ -126,7 +126,7 @@ function RowTitle({ form }: { form: DomainKey }) {
   );
 }
 
-function RowCards({ form }: { form: DomainKey }) {
+function RowCards({ form, decorative }: { form: DomainKey; decorative: boolean }) {
   const row = useStore((state) => state.home.rows[form]);
   const art = useStore((state) => state.home.art);
   const busy = useStore((state) => state.home.busy);
@@ -166,6 +166,7 @@ function RowCards({ form }: { form: DomainKey }) {
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -182,6 +183,7 @@ function RowCards({ form }: { form: DomainKey }) {
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -197,6 +199,7 @@ function RowCards({ form }: { form: DomainKey }) {
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -212,6 +215,7 @@ function RowCards({ form }: { form: DomainKey }) {
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -255,9 +259,8 @@ function Row({ form, index, paused }: { form: DomainKey; index: number; paused: 
               key={copy}
               className="home-rail-set"
               aria-hidden={copy > 0 || undefined}
-              inert={copy > 0 || undefined}
             >
-              <RowCards form={form} />
+              <RowCards form={form} decorative={copy > 0} />
             </div>
           ))}
         </div>

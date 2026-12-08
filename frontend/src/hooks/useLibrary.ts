@@ -204,9 +204,14 @@ export interface SavedItem {
   saved: boolean;
   watchlist: boolean;
   favorite: boolean;
+  /** The shelves this row is filed into; empty for an unsaved or unfiled card. */
+  collectionIds: number[];
   toggleWatchlist: () => void;
   toggleFavorite: () => void;
 }
+
+/** `useSavedItem` hands the same empty array to every unsaved card. */
+const NO_COLLECTIONS: number[] = [];
 
 export function useSavedItem(
   form: LibraryForm,
@@ -239,6 +244,7 @@ export function useSavedItem(
     saved: item !== null,
     watchlist: item?.watchlist ?? false,
     favorite: item?.favorite ?? false,
+    collectionIds: item?.collectionIds ?? NO_COLLECTIONS,
     toggleWatchlist: () => toggle("watchlist"),
     toggleFavorite: () => toggle("favorite"),
   };
@@ -311,6 +317,60 @@ export async function toggleCollectionMember(
   const seq = ++writeSeq;
   setCollectionMembership(key, collectionId, member);
   await settle(seq, previous, () => setCollectionMember({ collectionId, key, member }));
+}
+
+/**
+ * The card menu's tick. A row that already exists simply toggles its shelf,
+ * star untouched. An unsaved card is first saved to My Lists (`favorite:
+ * false`), then filed, so right-clicking a browse card can put a plain save in
+ * a collection without starring it.
+ */
+export async function toggleCardCollection(
+  draft: LibraryDraft,
+  collectionId: number
+): Promise<void> {
+  const key = libraryKey(draft.form, draft.id);
+  const current =
+    getState().library.items.find((row) => itemKey(row) === key) ?? null;
+  if (current) {
+    await toggleCollectionMember(collectionId, current);
+    return;
+  }
+  await saveLibraryDraft({
+    ...draft,
+    watchlist: true,
+    favorite: false,
+    status: "want",
+    progress: 0,
+  });
+  const created =
+    getState().library.items.find((row) => itemKey(row) === key) ?? null;
+  if (created) await toggleCollectionMember(collectionId, created);
+}
+
+const NEW_ACCENTS: CollectionAccent[] = ["violet", "pink", "cyan", "lime"];
+
+/**
+ * The card menu's inline create: save the shelf, then file the card in the
+ * shelf the reply just created. The new id is the one that was not there
+ * before, so a duplicate name (refused) cannot be mistaken for a new shelf.
+ */
+export async function createCollectionWith(
+  name: string,
+  draft: LibraryDraft
+): Promise<LibraryReply> {
+  const before = new Set(getState().library.collections.map((collection) => collection.id));
+  const accent = NEW_ACCENTS[before.size % NEW_ACCENTS.length] ?? "violet";
+  const reply = await saveCollectionDraft({
+    id: "",
+    name: name.trim(),
+    accent,
+    blurb: "",
+  });
+  if (reply.status !== "ok") return reply;
+  const created = reply.collections.find((collection) => !before.has(collection.id));
+  if (created) await toggleCardCollection(draft, created.id);
+  return reply;
 }
 
 /** The shelves, for a page that only needs the list. */

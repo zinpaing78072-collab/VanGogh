@@ -319,6 +319,13 @@ class LibraryControllerTest {
                 true, true, LibraryItem.WANT, 0, "", "2026-11-22T20:00:00Z");
     }
 
+    private static LibraryItem saved(String id, String title) {
+        return new LibraryItem(id, "movie", title, "Christopher Nolan", 2010,
+                "Science Fiction · 2h 28m", "8.4",
+                "https://image.tmdb.org/t/p/w500/" + id + ".jpg", "A dream heist.",
+                true, false, LibraryItem.WANT, 0, "", "2026-11-22T20:00:00Z");
+    }
+
     @Test
     void aCollectionReplyCarriesTheShelfAndItsMembers() {
         var controller = new LibraryController(library(), STUB_ART, pool());
@@ -335,6 +342,22 @@ class LibraryControllerTest {
         LibraryReply filed = controller.setCollectionMember(id, "movie:1", true);
 
         assertEquals("ok", filed.status());
+        assertEquals(List.of(id), filed.items().get(0).collectionIds());
+        assertEquals(List.of(id), filed.collections().get(0).memberIds());
+    }
+
+    @Test
+    void aSavedRowJoinsACollectionWithoutAStar() {
+        var controller = new LibraryController(library(), STUB_ART, pool());
+        controller.saveLibraryItem(saved("1", "Inception"));
+        long id = controller.saveCollection(
+                        new CollectionDraft("", "Neon Noir", "pink", ""))
+                .collections().get(0).id();
+
+        LibraryReply filed = controller.setCollectionMember(id, "movie:1", true);
+
+        assertEquals("ok", filed.status());
+        assertFalse(filed.items().get(0).favorite());
         assertEquals(List.of(id), filed.items().get(0).collectionIds());
         assertEquals(List.of(id), filed.collections().get(0).memberIds());
     }

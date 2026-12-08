@@ -40,8 +40,8 @@ Notes:
 
 - **`watchlist` is always true for a stored row.** A `saved` row *is* the My Lists
   membership, and Favorites is a flag on it. Turning the bookmark off removes the
-  row (even when favorited); clearing the star keeps it and drops it from every
-  collection. Favorites itself is now a separate screen — see
+  row (even when favorited); clearing the star keeps the row and its collection
+  memberships. Favorites itself is now a separate screen — see
   `docs/collections.md`.
 - `saved_at` and `fetched_at` are **epoch seconds**, not millis: jOOQ maps SQLite
   `INTEGER` to Java `int`, and epoch millis do not fit.

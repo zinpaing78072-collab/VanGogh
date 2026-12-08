@@ -12,10 +12,20 @@ interface PosterCardProps {
   artwork?: string;
   onOpen: () => void;
   rail?: boolean;
+  /** A duplicate Home copy: painted for the loop, outside the tab order. */
+  decorative?: boolean;
 }
 
 /** The portrait-poster shape shared by movies and games. */
-export function PosterCard({ domain, item, index, artwork, onOpen, rail }: PosterCardProps) {
+export function PosterCard({
+  domain,
+  item,
+  index,
+  artwork,
+  onOpen,
+  rail,
+  decorative = false,
+}: PosterCardProps) {
   const movie = item as Movie;
   const game = item as Game;
   const title = movie.title || game.game_title || "Untitled";
@@ -35,6 +45,7 @@ export function PosterCard({ domain, item, index, artwork, onOpen, rail }: Poste
         id={String(item.id)}
         title={title}
         build={() => (domain === "game" ? gameCardDraft(game) : movieCardDraft(movie))}
+        decorative={decorative}
       />
       <CardArtwork
         className={cn("card-poster", rail && "rail-card-art")}

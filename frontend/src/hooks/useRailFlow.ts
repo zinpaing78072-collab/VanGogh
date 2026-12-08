@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /**
- * Home's rails flow on their own. The track holds one set of cards plus inert
- * copies, and `scrollLeft` is advanced every frame: wrapping by one period
- * lands on identical pixels, so there is no jump to hide.
+ * Home's rails flow on their own. The track holds one set of cards plus
+ * decorative copies, and `scrollLeft` is advanced every frame: wrapping by one
+ * period lands on identical pixels, so there is no jump to hide.
  *
  * Adjacent rails always run opposite ways. A shared timer swaps the phase, so
  * all four reverse together and neighbours stay opposed.
@@ -47,7 +47,7 @@ function prefersMotion(): boolean {
 
 export interface RailFlow {
   railRef: RefObject<HTMLDivElement | null>;
-  /** How many `.home-rail-set` blocks to paint: one, plus inert copies. */
+  /** How many `.home-rail-set` blocks to paint: one, plus decorative copies. */
   copies: number;
   /** A looping rail fades its right edge; a still shelf does not. */
   flowing: boolean;

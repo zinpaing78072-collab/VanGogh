@@ -1335,14 +1335,11 @@
             progress: Number(args.progress) || 0,
             note: args.note || "",
             savedAt: args.savedAt || new Date().toISOString(),
-            // Membership is derived from `saved`, never from the card: the real
-            // save path keeps the shelves a favorite already belongs to, and
-            // un-starring drops them all.
-            collectionIds: args.favorite
-                ? (Array.isArray(args.collectionIds)
-                    ? args.collectionIds.slice()
-                    : (previous ? (previous.collectionIds || []).slice() : []))
-                : []
+            // Membership is derived from `saved`, never from the card: the
+            // shelves a row already belongs to survive a star toggle.
+            collectionIds: Array.isArray(args.collectionIds)
+                ? args.collectionIds.slice()
+                : (previous ? (previous.collectionIds || []).slice() : [])
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -1437,9 +1434,6 @@
         })[0];
         if (!item) {
             return libraryError("key: That item is not in My Lists.");
-        }
-        if (!item.favorite) {
-            return libraryError("key: Only favorites can join a collection.");
         }
         var held = item.collectionIds || [];
         if (member && held.indexOf(id) < 0) {
