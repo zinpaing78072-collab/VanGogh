@@ -1,0 +1,352 @@
+package vangogh.account;
+
+import io.vavr.control.Either;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import vangogh.error.FetchError;
+import vangogh.storage.Database;
+import vangogh.storage.PasswordResetRepository;
+import vangogh.storage.SessionRepository;
+import vangogh.storage.UserRepository;
+import vangogh.storage.model.ResetCode;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * The signup half of the account flow, against a real temp database, a fake
+ * sender that records what was mailed, and a clock the test moves by hand.
+ */
+class AccountServiceTest {
+
+    private static final long NOW = 1_700_000_000L;
+    private static final String EMAIL = "ada@example.com";
+    private static final String NAME = "Ada Lovelace";
+    private static final String PASSWORD = "kq7mz2vx9";
+
+    private static final Pattern SIX_DIGITS = Pattern.compile("\\b\\d{6}\\b");
+    private static final String WRONG_CODE = "000000";
+
+    @TempDir
+    Path temp;
+
+    private Database database;
+    private UserRepository users;
+    private PasswordResetRepository codes;
+    private SessionRepository sessions;
+    private PasswordHasher hasher;
+    private MutableClock clock;
+    private RecordingEmailSender mail;
+    private AccountService service;
+
+    @BeforeEach
+    void setUp() {
+        database = Database.open(temp.resolve("vangogh.db"));
+        users = new UserRepository(database);
+        codes = new PasswordResetRepository(database);
+        sessions = new SessionRepository(database);
+        hasher = new PasswordHasher();
+        clock = new MutableClock(NOW);
+        mail = new RecordingEmailSender();
+        service = new AccountService(users, codes, sessions, hasher,
+                new PasswordPolicy(), mail, clock);
+    }
+
+    @AfterEach
+    void tearDown() {
+        database.close();
+    }
+
+    @Test
+    void confirmingTheMailedCodeClaimsTheRowAndOpensTheSession() {
+        assertTrue(service.requestSignUp(" Ada@Example.COM ", " Ada Lovelace ", PASSWORD).get());
+
+        assertEquals(1, mail.sent().size(), "one mail is sent");
+        Sent sent = mail.sent().getFirst();
+        assertEquals(EMAIL, sent.to(), "the address is trimmed and lowercased");
+        assertFalse(sent.subject().isBlank(), "the mail has a subject");
+        String code = sixDigits(sent.body());
+
+        var user = service.confirmSignUp(code).get();
+
+        assertEquals(EMAIL, user.email());
+        assertEquals(NAME, user.name(), "the name is trimmed");
+        String stored = users.credentials(EMAIL).get().get().passwordHash();
+        assertNotEquals(PASSWORD, stored, "the raw password is never stored");
+        assertTrue(hasher.verify(PASSWORD, stored), "the stored hash verifies");
+        assertEquals(user.id(), sessions.read().get().get().userId(), "the session is open");
+        assertBadInput("signup", service.resendSignUpCode(),
+                "confirming clears the pending signup");
+    }
+
+    @Test
+    void aWrongCodeIsRejectedAndCountsAnAttempt() {
+        requestAndMailedCode();
+
+        FetchError.Auth error = authError(service.confirmSignUp(WRONG_CODE));
+
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID, error.reason());
+        assertEquals(1, liveCode().attempts(), "the failed guess is recorded");
+        assertNull(liveCode().consumedAt(), "a failed guess leaves the code live");
+    }
+
+    @Test
+    void theFifthWrongAttemptLocksTheCode() {
+        String code = requestAndMailedCode();
+
+        for (int attempt = 1; attempt < OtpCode.MAX_ATTEMPTS; attempt++) {
+            assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                    authError(service.confirmSignUp(WRONG_CODE)).reason(),
+                    "attempt " + attempt + " is still merely wrong");
+        }
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.confirmSignUp(WRONG_CODE)).reason(),
+                "the fifth wrong attempt is too many");
+        assertEquals(OtpCode.MAX_ATTEMPTS, liveCode().attempts());
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.confirmSignUp(code)).reason(),
+                "the right code no longer works");
+    }
+
+    @Test
+    void anExpiredCodeIsInvalid() {
+        String code = requestAndMailedCode();
+        clock.set(NOW + OtpCode.TTL_SECONDS + 1);
+
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmSignUp(code)).reason());
+        assertEquals(0, liveCode().attempts(), "expiry is not a wrong guess");
+    }
+
+    @Test
+    void resendIsCooldownLimitedThenSupersedesTheFirstCode() {
+        String first = requestAndMailedCode();
+
+        assertBadInput("resend", service.resendSignUpCode());
+        assertEquals(1, mail.sent().size(), "nothing is mailed inside the cooldown");
+
+        clock.set(NOW + OtpCode.RESEND_COOLDOWN_SECONDS);
+        assertTrue(service.resendSignUpCode().get());
+        assertEquals(2, mail.sent().size());
+        String second = sixDigits(mail.sent().getLast().body());
+
+        assertBadInput("resend", service.resendSignUpCode(),
+                "the refreshed issue time restarts the cooldown");
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmSignUp(first)).reason(),
+                "the superseded code is dead");
+        assertTrue(service.confirmSignUp(second).isRight(), "the new code works");
+    }
+
+    @Test
+    void fiveSendsInAnHourMakeTheSixthTooManyAttempts() {
+        for (int send = 1; send <= OtpCode.SEND_CAP_PER_HOUR; send++) {
+            assertTrue(service.requestSignUp(EMAIL, NAME, PASSWORD).isRight(),
+                    "send " + send + " is allowed");
+        }
+
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.requestSignUp(EMAIL, NAME, PASSWORD)).reason());
+        assertEquals(OtpCode.SEND_CAP_PER_HOUR, mail.sent().size(), "the sixth mail is never sent");
+    }
+
+    @Test
+    void theHourlyCapAlsoStopsAResend() {
+        for (int send = 1; send <= OtpCode.SEND_CAP_PER_HOUR; send++) {
+            assertTrue(service.requestSignUp(EMAIL, NAME, PASSWORD).isRight());
+        }
+        clock.set(NOW + OtpCode.RESEND_COOLDOWN_SECONDS);
+
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.resendSignUpCode()).reason());
+        assertEquals(OtpCode.SEND_CAP_PER_HOUR, mail.sent().size());
+    }
+
+    @Test
+    void aMailFailureLeavesNoClaimedRowAndNoLiveCode() {
+        FetchError failure = new FetchError.Transport("mail send", new IOException("down"));
+        mail.failWith(failure);
+
+        assertEquals(failure, service.requestSignUp(EMAIL, NAME, PASSWORD).getLeft());
+
+        assertNull(users.local().get().email(), "the row stays unclaimed");
+        assertTrue(codes.latestUnconsumed(users.local().get().id()).get().isEmpty(),
+                "no live code survives a failed send");
+        assertBadInput("signup", service.resendSignUpCode(), "nothing is pending");
+    }
+
+    @Test
+    void aWeakPasswordSendsNothing() {
+        FetchError.Auth error = authError(service.requestSignUp(EMAIL, NAME, "short"));
+
+        assertEquals(FetchError.Auth.Reason.WEAK_PASSWORD, error.reason());
+        assertEquals("password.tooShort", error.op());
+        assertTrue(mail.sent().isEmpty());
+        assertTrue(codes.latestUnconsumed(users.local().get().id()).get().isEmpty());
+    }
+
+    @Test
+    void anAlreadyClaimedRowIsEmailTakenBeforeAnyOtherCheck() {
+        users.signUp(EMAIL, NAME, hasher.hash(PASSWORD)).get();
+
+        FetchError.Auth error = authError(service.requestSignUp("other@example.com", NAME, "short"));
+
+        assertEquals(FetchError.Auth.Reason.EMAIL_TAKEN, error.reason(),
+                "the claim is checked before the password policy");
+        assertTrue(mail.sent().isEmpty());
+    }
+
+    @Test
+    void malformedPageInputIsBadInputAndSendsNothing() {
+        assertBadInput("email", service.requestSignUp(null, NAME, PASSWORD));
+        assertBadInput("email", service.requestSignUp("   ", NAME, PASSWORD));
+        assertBadInput("email", service.requestSignUp("not-an-email", NAME, PASSWORD));
+        assertBadInput("email", service.requestSignUp("a@b", NAME, PASSWORD));
+        assertBadInput("email",
+                service.requestSignUp("a@" + "x".repeat(250) + ".com", NAME, PASSWORD));
+        assertBadInput("name", service.requestSignUp(EMAIL, null, PASSWORD));
+        assertBadInput("name", service.requestSignUp(EMAIL, "   ", PASSWORD));
+        FetchError.BadInput tooLong = assertInstanceOf(FetchError.BadInput.class,
+                service.requestSignUp(EMAIL, "x".repeat(81), PASSWORD).getLeft());
+        assertEquals("name", tooLong.field());
+        assertEquals("too long", tooLong.reason());
+
+        assertTrue(mail.sent().isEmpty());
+        assertTrue(codes.latestUnconsumed(users.local().get().id()).get().isEmpty());
+    }
+
+    @Test
+    void clearPendingEndsTheSignup() {
+        requestAndMailedCode();
+
+        service.clearPending();
+
+        assertBadInput("signup", service.resendSignUpCode());
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmSignUp("123456")).reason());
+    }
+
+    @Test
+    void currentReportsSignUpThenSignedInThenSignedOut() {
+        var fresh = service.current().get();
+        assertEquals(AccountService.Kind.SIGNUP, fresh.kind());
+        assertNull(fresh.user().email());
+
+        String code = requestAndMailedCode();
+        service.confirmSignUp(code).get();
+
+        var signedIn = service.current().get();
+        assertEquals(AccountService.Kind.SIGNED_IN, signedIn.kind());
+        assertEquals(EMAIL, signedIn.user().email());
+
+        sessions.clear().get();
+
+        var signedOut = service.current().get();
+        assertEquals(AccountService.Kind.SIGNED_OUT, signedOut.kind());
+        assertEquals(EMAIL, signedOut.user().email());
+    }
+
+    // --------------------------------------------------------------- helpers
+
+    private String requestAndMailedCode() {
+        assertTrue(service.requestSignUp(EMAIL, NAME, PASSWORD).isRight(), "signup is accepted");
+        return sixDigits(mail.sent().getLast().body());
+    }
+
+    private ResetCode liveCode() {
+        return codes.latestUnconsumed(users.local().get().id()).get().get();
+    }
+
+    private static String sixDigits(String body) {
+        Matcher matcher = SIX_DIGITS.matcher(body);
+        assertTrue(matcher.find(), "the mail carries a six-digit code: " + body);
+        return matcher.group();
+    }
+
+    private static FetchError.Auth authError(Either<FetchError, ?> result) {
+        return assertInstanceOf(FetchError.Auth.class, result.getLeft());
+    }
+
+    private static void assertBadInput(String field, Either<FetchError, ?> result) {
+        assertBadInput(field, result, "");
+    }
+
+    private static void assertBadInput(String field, Either<FetchError, ?> result, String message) {
+        FetchError.BadInput bad = assertInstanceOf(FetchError.BadInput.class, result.getLeft(),
+                message);
+        assertEquals(field, bad.field(), message);
+    }
+
+    /** A clock the test moves forward without rebuilding the service. */
+    private static final class MutableClock extends Clock {
+
+        private Instant instant;
+
+        private MutableClock(long epochSecond) {
+            this.instant = Instant.ofEpochSecond(epochSecond);
+        }
+
+        void set(long epochSecond) {
+            this.instant = Instant.ofEpochSecond(epochSecond);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
+    private record Sent(String to, String subject, String body) {
+    }
+
+    /** Records every mail; it fails instead while {@link #failure} is set. */
+    private static final class RecordingEmailSender implements EmailSender {
+
+        private final List<Sent> sent = new ArrayList<>();
+        private FetchError failure;
+
+        @Override
+        public Either<FetchError, Boolean> send(String to, String subject, String body) {
+            if (failure != null) {
+                return Either.left(failure);
+            }
+            sent.add(new Sent(to, subject, body));
+            return Either.right(true);
+        }
+
+        void failWith(FetchError error) {
+            this.failure = error;
+        }
+
+        List<Sent> sent() {
+            return sent;
+        }
+    }
+}
