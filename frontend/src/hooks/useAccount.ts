@@ -1,0 +1,196 @@
+import { useEffect } from "react";
+import {
+  loadAccount as loadAccountCommand,
+  pollSignUp,
+  requestConfirmSignUp,
+  requestResendSignUpCode,
+  requestSignUp,
+} from "../bridge/account";
+import { bridgeReady } from "../bridge/bridge";
+import {
+  accountBackToSignUp,
+  accountConfirmed,
+  accountNotice,
+  accountSignUpSent,
+  failAccount,
+  finishAccountLoad,
+  startAccountBusy,
+  startAccountLoad,
+} from "../app/actions";
+import type { AccountReply } from "../bridge/types";
+import { messageOf } from "../lib/format";
+
+/**
+ * The account gate's lifecycle: one launch read, then the signup ceremony.
+ *
+ * The async commands all follow the same shape as `useContent`: a kickoff
+ * returns a generation at once, and the drain polls `pollSignUp` until the
+ * slot parks something other than `pending`. The request and the drain share
+ * one 100 ms cadence.
+ *
+ * `operationSeq` is the supersede guard. A confirm reply that lands after the
+ * user pressed Back, or a signup reply after a second submit, must not repaint
+ * the screen the user already left.
+ */
+
+const POLL_MS = 100;
+
+const BRIDGE_NOT_READY =
+  "The app bridge is not ready yet. Please wait a moment and try again.";
+
+let operationSeq = 0;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function failed(error: unknown): string {
+  return "Could not reach the account service: " + messageOf(error);
+}
+
+function loadFailed(error: string): void {
+  finishAccountLoad({ status: "error", error, account: null, notice: null });
+}
+
+/**
+ * Drain the one signup slot until it parks. Returns null when a newer
+ * operation superseded this one or the poll itself failed (the failure is
+ * already painted on the active form).
+ */
+async function drain(generation: number, seq: number): Promise<AccountReply | null> {
+  while (seq === operationSeq) {
+    let reply: AccountReply;
+    try {
+      reply = await pollSignUp(generation);
+    } catch (error) {
+      if (seq === operationSeq) failAccount(failed(error));
+      return null;
+    }
+    if (seq !== operationSeq) return null;
+    if (reply.status !== "pending") return reply;
+    await sleep(POLL_MS);
+  }
+  return null;
+}
+
+/** The gate's first read, and the error card's Retry. */
+export async function loadAccount(): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountLoad();
+
+  if (!bridgeReady()) {
+    loadFailed(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const reply = await loadAccountCommand();
+    if (seq !== operationSeq) return;
+    finishAccountLoad(reply);
+  } catch (error) {
+    if (seq !== operationSeq) return;
+    loadFailed(failed(error));
+  }
+}
+
+/** The signup form: validate, mail a code, and move to the code screen. */
+export async function submitSignUp(
+  email: string,
+  password: string,
+  name: string
+): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const generation = await requestSignUp(email, password, name);
+    if (seq !== operationSeq) return;
+
+    const reply = await drain(generation, seq);
+    if (!reply) return;
+
+    if (reply.status === "code-sent") {
+      accountSignUpSent(email, reply.notice ?? "");
+    } else {
+      failAccount(reply.error || "Could not send the code.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/** The code screen's Resend: another mail for the same parked signup. */
+export async function submitResend(): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const generation = await requestResendSignUpCode();
+    if (seq !== operationSeq) return;
+
+    const reply = await drain(generation, seq);
+    if (!reply) return;
+
+    if (reply.status === "code-sent") {
+      accountNotice(reply.notice || "check your inbox for the code");
+    } else {
+      failAccount(reply.error || "Could not send another code.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/** The code screen's submit: redeem the mailed code and open the shell. */
+export async function submitCode(code: string): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const generation = await requestConfirmSignUp(code);
+    if (seq !== operationSeq) return;
+
+    const reply = await drain(generation, seq);
+    if (!reply) return;
+
+    if (reply.status === "ok" && reply.account) {
+      accountConfirmed(reply.account);
+    } else {
+      failAccount(reply.error || "That code is not right.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/**
+ * Back from the code screen: drop the page's copy of the pending address and
+ * supersede any confirm still in flight. The Java-side pending signup is
+ * replaced by the next `requestSignUp`; there is no `clearPending` command.
+ */
+export function backToSignUp(): void {
+  operationSeq += 1;
+  accountBackToSignUp();
+}
+
+/** App runs this once. Nothing else mounts until the read says signed in. */
+export function useAccount(): void {
+  useEffect(() => {
+    void loadAccount();
+  }, []);
+}

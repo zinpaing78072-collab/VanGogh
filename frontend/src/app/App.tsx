@@ -21,6 +21,8 @@ import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
+import { useAccount } from "../hooks/useAccount";
+import { AccountGate } from "../components/account/AccountGate";
 import { Sidebar } from "../components/shell/Sidebar";
 import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
@@ -38,6 +40,29 @@ import { GameDetailView } from "../components/detail/game/GameDetailView";
 import { cn } from "../lib/cn";
 
 export function App() {
+  const status = useStore((state) => state.account.status);
+  // The launch read. Nothing below the gate mounts until it settles.
+  useAccount();
+
+  return (
+    <>
+      <div className="backdrop" aria-hidden="true">
+        <div className="sky" />
+      </div>
+      <div className="veil" aria-hidden="true" />
+
+      {status === "signed-in" ? <Shell /> : <AccountGate />}
+    </>
+  );
+}
+
+/**
+ * The signed-in app: sidebar, header and the views. It is a child of `App`, not
+ * the same component, so the gate can hold the screen without any shell hook
+ * mounting — `useContent`, `useHome`, `useLibrary`, `useArtwork`, `useDetail`
+ * and the Escape bindings all start only once the account is signed in.
+ */
+function Shell() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
   const detailReturn = useStore((state) => state.detailReturn);
@@ -73,85 +98,78 @@ export function App() {
   }, [view, domain]);
 
   return (
-    <>
-      <div className="backdrop" aria-hidden="true">
-        <div className="sky" />
+    <div className="app-shell">
+      <Sidebar
+        collapsed={collapsed}
+        onToggle={toggle}
+        activeDomain={domain}
+        view={view}
+        homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
+        onHome={switchHome}
+        onSelect={switchDomain}
+        onSettings={openSettings}
+        onLibrary={openLibrary}
+        onFavorites={openFavorites}
+        onMyMusic={openMyMusic}
+      />
+
+      <div className="main-column">
+        {/* My Music owns the full column: its top bar replaces the search
+            header, exactly like the standalone prototype. Every other view
+            keeps the app header. */}
+        {view !== "mymusic" && <Header domain={domain} />}
+
+        <HomeView hidden={view !== "home"} />
+
+        <BrowseView hidden={view !== "browse"} />
+
+        <MyListsView hidden={view !== "lists"} />
+
+        <FavoritesView hidden={view !== "favorites"} />
+
+        <CollectionView hidden={view !== "collection"} />
+
+        <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
+
+        <SettingsView hidden={view !== "settings"} />
+
+        <ProfileView hidden={view !== "profile"} />
+
+        <section
+          className={cn(
+            "movie-view",
+            !(view === "detail" && domain === "movie") && "hidden"
+          )}
+          id="movieView"
+          aria-live="polite"
+        >
+          <MovieDetailView />
+        </section>
+
+        <section
+          className={cn("book-view", !(view === "detail" && domain === "book") && "hidden")}
+          id="bookView"
+          aria-live="polite"
+        >
+          <BookDetailView />
+        </section>
+
+        <section
+          className={cn("song-view", !(view === "detail" && domain === "music") && "hidden")}
+          id="songView"
+          aria-live="polite"
+        >
+          <SongDetailView />
+        </section>
+
+        <section
+          className={cn("game-view", !(view === "detail" && domain === "game") && "hidden")}
+          id="gameView"
+          aria-live="polite"
+        >
+          <GameDetailView />
+        </section>
       </div>
-      <div className="veil" aria-hidden="true" />
-
-      <div className="app-shell">
-        <Sidebar
-          collapsed={collapsed}
-          onToggle={toggle}
-          activeDomain={domain}
-          view={view}
-          homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
-          onHome={switchHome}
-          onSelect={switchDomain}
-          onSettings={openSettings}
-          onLibrary={openLibrary}
-          onFavorites={openFavorites}
-          onMyMusic={openMyMusic}
-        />
-
-        <div className="main-column">
-          {/* My Music owns the full column: its top bar replaces the search
-              header, exactly like the standalone prototype. Every other view
-              keeps the app header. */}
-          {view !== "mymusic" && <Header domain={domain} />}
-
-          <HomeView hidden={view !== "home"} />
-
-          <BrowseView hidden={view !== "browse"} />
-
-          <MyListsView hidden={view !== "lists"} />
-
-          <FavoritesView hidden={view !== "favorites"} />
-
-          <CollectionView hidden={view !== "collection"} />
-
-          <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
-
-          <SettingsView hidden={view !== "settings"} />
-
-          <ProfileView hidden={view !== "profile"} />
-
-          <section
-            className={cn(
-              "movie-view",
-              !(view === "detail" && domain === "movie") && "hidden"
-            )}
-            id="movieView"
-            aria-live="polite"
-          >
-            <MovieDetailView />
-          </section>
-
-          <section
-            className={cn("book-view", !(view === "detail" && domain === "book") && "hidden")}
-            id="bookView"
-            aria-live="polite"
-          >
-            <BookDetailView />
-          </section>
-
-          <section
-            className={cn("song-view", !(view === "detail" && domain === "music") && "hidden")}
-            id="songView"
-            aria-live="polite"
-          >
-            <SongDetailView />
-          </section>
-
-          <section
-            className={cn("game-view", !(view === "detail" && domain === "game") && "hidden")}
-            id="gameView"
-            aria-live="polite"
-          >
-            <GameDetailView />
-          </section>
-        </div>
-      </div>
-    </>
+    </div>
   );
 }

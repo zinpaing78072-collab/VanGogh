@@ -379,8 +379,8 @@ export interface HomeSaveReply {
 // -------------------------------------------------------------------- account
 
 /**
- * vangogh/controller/AccountReply.java — the gate's screen string. `ok` and
- * `code-sent` carry a notice or account; `pending` only ever comes from
+ * vangogh/controller/AccountReply.java — the gate's screen string. `ok` carries
+ * the account and `code-sent` the notice; `pending` only ever comes from
  * `pollSignUp` while its worker is still running.
  */
 export type AccountStatus =
@@ -391,7 +391,7 @@ export interface AccountView {
   id: number;
   name: string;
   email: string;
-  /** Epoch milliseconds, Java's `long`. */
+  /** Epoch seconds (the database's `created_at`), Java's `long`. */
   createdAt: number;
 }
 

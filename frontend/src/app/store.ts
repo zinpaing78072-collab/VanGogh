@@ -72,6 +72,14 @@ export function initialState(): AppState {
       editing: false,
       passwordOpen: false,
     },
+    account: {
+      status: "loading",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    },
     library: {
       status: "idle",
       items: [],

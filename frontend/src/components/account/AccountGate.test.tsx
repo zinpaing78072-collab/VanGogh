@@ -1,0 +1,188 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getState, resetStore, setState } from "../../app/store";
+import type { AccountReply } from "../../bridge/types";
+import { AccountGate } from "./AccountGate";
+
+/**
+ * A scripted stand-in for `AccountController`: the launch read answers the
+ * scenario, and each request parks two `pending` polls before its settled
+ * reply, exactly like the IO worker on the Java side.
+ */
+
+const ACCOUNT = {
+  id: 1,
+  name: "Vincent van Gogh",
+  email: "vincent@example.com",
+  createdAt: 1710408060,
+};
+
+function reply(
+  status: AccountReply["status"],
+  extra: Partial<AccountReply> = {}
+): AccountReply {
+  return { status, error: null, account: null, notice: null, ...extra };
+}
+
+const PENDING = reply("pending");
+
+let load: AccountReply;
+let signup: AccountReply;
+let resend: AccountReply;
+let confirm: (code: string) => AccountReply;
+let calls: Array<{ command: string; args: unknown }>;
+let generation: number;
+let slots: Map<number, AccountReply[]>;
+
+beforeEach(() => {
+  resetStore();
+  calls = [];
+  generation = 0;
+  slots = new Map();
+  load = reply("signup");
+  signup = reply("code-sent", { notice: "check your inbox" });
+  resend = reply("code-sent", { notice: "another code is on its way" });
+  confirm = (code) =>
+    code === "123456"
+      ? reply("ok", { account: ACCOUNT })
+      : reply("error", { error: "That code is wrong or has expired." });
+
+  window.krema = {
+    invoke: async (command: string, args?: unknown) => {
+      const fields = (args ?? {}) as Record<string, unknown>;
+      calls.push({ command, args: fields });
+
+      switch (command) {
+        case "loadAccount":
+          return load;
+
+        case "requestSignUp":
+        case "requestResendSignUpCode":
+        case "requestConfirmSignUp": {
+          generation += 1;
+          const settled =
+            command === "requestSignUp"
+              ? signup
+              : command === "requestResendSignUpCode"
+                ? resend
+                : confirm(String(fields.code ?? ""));
+          slots.set(generation, [PENDING, PENDING, settled]);
+          return generation;
+        }
+
+        case "pollSignUp":
+          return slots.get(Number(fields.generation))?.shift() ?? PENDING;
+
+        default:
+          throw new Error("unmocked command: " + command);
+      }
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  delete window.krema;
+});
+
+/** Put the store on one gate screen, as the launch read would have. */
+function seed(status: "signup" | "verify" | "signed-out" | "error", pendingEmail = "") {
+  setState((state) => ({
+    ...state,
+    account: { ...state.account, status, pendingEmail },
+  }));
+}
+
+function fillSignUp(email = "vincent@example.com", password = "Starry-Night-1889") {
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Vincent" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: password } });
+}
+
+describe("AccountGate", () => {
+  it("opens first run on the signup form and keeps the shell unmounted", () => {
+    seed("signup");
+    render(<AccountGate />);
+
+    expect(screen.getByRole("heading", { name: /create your profile/i })).toBeTruthy();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByRole("navigation")).toBeNull();
+  });
+
+  it("sends the form to requestSignUp and drains to the code screen", async () => {
+    seed("signup");
+    render(<AccountGate />);
+
+    fillSignUp();
+    fireEvent.click(screen.getByRole("button", { name: /send my code/i }));
+
+    expect(calls[0]).toEqual({
+      command: "requestSignUp",
+      args: {
+        email: "vincent@example.com",
+        password: "Starry-Night-1889",
+        name: "Vincent",
+      },
+    });
+
+    await screen.findByLabelText("Six-digit code", {}, { timeout: 4000 });
+    expect(getState().account.status).toBe("verify");
+    expect(getState().account.pendingEmail).toBe("vincent@example.com");
+    expect(calls.some((call) => call.command === "pollSignUp")).toBe(true);
+  });
+
+  it("keeps the wrong code on screen under the error", async () => {
+    seed("verify", "vincent@example.com");
+    render(<AccountGate />);
+
+    const field = screen.getByLabelText("Six-digit code") as HTMLInputElement;
+    fireEvent.change(field, { target: { value: "000000" } });
+    fireEvent.click(screen.getByRole("button", { name: /confirm code/i }));
+
+    await screen.findByText("That code is wrong or has expired.", {}, { timeout: 4000 });
+    expect(field.value).toBe("000000");
+    expect(getState().account.status).toBe("verify");
+    expect(getState().account.error).toBe("That code is wrong or has expired.");
+  });
+
+  it("opens the shell when the mailed code is accepted", async () => {
+    seed("verify", "vincent@example.com");
+    render(<AccountGate />);
+
+    fireEvent.change(screen.getByLabelText("Six-digit code"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /confirm code/i }));
+
+    await waitFor(() => expect(getState().account.status).toBe("signed-in"), {
+      timeout: 4000,
+    });
+    expect(getState().account.user).toEqual(ACCOUNT);
+    expect(calls[0]).toEqual({
+      command: "requestConfirmSignUp",
+      args: { code: "123456" },
+    });
+  });
+
+  it("resends through requestResendSignUpCode, never the signup form", async () => {
+    seed("verify", "vincent@example.com");
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+
+    await screen.findByText("another code is on its way", {}, { timeout: 4000 });
+    expect(calls[0]).toEqual({ command: "requestResendSignUpCode", args: {} });
+    expect(calls.some((call) => call.command === "requestSignUp")).toBe(false);
+    expect(getState().account.status).toBe("verify");
+  });
+
+  it("says sign-in is coming when a claimed profile has no session", () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    expect(screen.getByRole("heading", { name: /you are signed out/i })).toBeTruthy();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+  });
+});

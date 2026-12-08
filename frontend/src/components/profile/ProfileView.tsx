@@ -21,6 +21,7 @@ import { PROFILE_COLLECTIONS, PROFILE_STATS } from "./profileData";
  */
 export function ProfileView({ hidden }: { hidden: boolean }) {
   const profile = useStore((state) => state.profile);
+  const accountUser = useStore((state) => state.account.user);
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
   const open = view === "profile";
@@ -92,10 +93,13 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
             </div>
             <div className="profile-identity">
               <h1 className="profile-name" id="profileName">
-                {profile.name}
+                {accountUser?.name ?? profile.name}
               </h1>
               <p className="profile-member" id="profileMember">
-                Member since {formatMemberDate(profile.createdAt)}
+                Member since{" "}
+                {accountUser
+                  ? formatMemberDate(new Date(accountUser.createdAt * 1000).toISOString())
+                  : formatMemberDate(profile.createdAt)}
               </p>
             </div>
           </header>

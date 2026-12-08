@@ -1,8 +1,9 @@
 import { DOMAINS } from "../bridge/domains";
-import type { HomeSet } from "../bridge/types";
+import type { AccountReply, AccountView, HomeSet } from "../bridge/types";
 import { itemKey } from "../lib/library";
 import { getState, setState } from "./store";
 import type {
+  AccountState,
   AnySession,
   AppState,
   BrowseState,
@@ -913,4 +914,166 @@ export function closeHomeDetail(): void {
 export function activeSession(): AnySession {
   const state = getState();
   return state.sessions[state.activeDomain];
+}
+
+// ------------------------------------------------------------------- account
+
+function patchAccount(
+  state: AppState,
+  patch: (account: AccountState) => AccountState
+): AppState {
+  const account = patch(state.account);
+  return account === state.account ? state : { ...state, account };
+}
+
+/** The launch read (or the error card's Retry) is in flight. */
+export function startAccountLoad(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "loading",
+      error: null,
+      notice: "",
+    }))
+  );
+}
+
+/** `loadAccount` settled: paint the gate screen the Java side chose. */
+export function finishAccountLoad(reply: AccountReply): void {
+  setState((state) =>
+    patchAccount(state, (account) => {
+      switch (reply.status) {
+        case "ok":
+          return reply.account
+            ? {
+                ...account,
+                status: "signed-in",
+                user: reply.account,
+                error: null,
+                notice: "",
+                busy: false,
+              }
+            : {
+                ...account,
+                status: "error",
+                error: "The account reply carried no user.",
+                busy: false,
+              };
+        case "signup":
+          return { ...account, status: "signup", user: null, error: null, busy: false };
+        case "signed-out":
+          return {
+            ...account,
+            status: "signed-out",
+            user: null,
+            error: null,
+            busy: false,
+          };
+        case "error":
+          return {
+            ...account,
+            status: "error",
+            error: reply.error || "Could not read the account.",
+            busy: false,
+          };
+        default:
+          return {
+            ...account,
+            status: "error",
+            error: "Unexpected account reply: " + reply.status,
+            busy: false,
+          };
+      }
+    })
+  );
+}
+
+/** A form submit started: disable its button and clear the last message. */
+export function startAccountBusy(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      busy: true,
+      error: null,
+      notice: "",
+    }))
+  );
+}
+
+/** A form submit failed. The screen stays; the message sits under the fields. */
+export function failAccount(error: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({ ...account, error, busy: false }))
+  );
+}
+
+/** The code went out for a first-run signup: keep the address on the form. */
+export function accountSignUpSent(email: string, notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "verify",
+      pendingEmail: email,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** The mailed code was correct: the shell may mount. */
+export function accountConfirmed(user: AccountView): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-in",
+      user,
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+
+/** A claimed profile with no session. Slice 3 turns this into the login screen. */
+export function accountSignedOut(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      user: null,
+      error: null,
+      busy: false,
+    }))
+  );
+}
+
+/** A resend landed: stay on the code screen and say what happened. */
+export function accountNotice(notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/**
+ * Back from the code screen. There is no `clearPending` command in this slice:
+ * the next `requestSignUp` replaces the Java-side pending signup, so only the
+ * page's copy of the address is dropped.
+ */
+export function accountBackToSignUp(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signup",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
 }

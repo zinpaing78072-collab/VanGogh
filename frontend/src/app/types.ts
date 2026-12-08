@@ -1,4 +1,5 @@
 import type {
+  AccountView,
   Book,
   BookDetail,
   Collection,
@@ -109,6 +110,22 @@ export interface ProfileFields {
   photo: string | null;
 }
 
+/**
+ * The account gate's slice. `status` is the screen: the launch read starts
+ * `loading`, then settles on the gate's four outcomes; the forms move it
+ * `signup` → `verify` → `signed-in`. `pendingEmail` is the address the mailed
+ * code went to, kept here because the code screen outlives a re-render.
+ * `busy` disables the active form's submit while its drain runs.
+ */
+export interface AccountState {
+  status: "loading" | "signed-in" | "signup" | "verify" | "signed-out" | "error";
+  user: AccountView | null;
+  pendingEmail: string;
+  error: string | null;
+  notice: string;
+  busy: boolean;
+}
+
 /** The queue's two filter axes; "all" is the unfiltered end of each. */export type LibraryStatusFilter = "all" | LibraryStatus;
 export type LibraryFormFilter = "all" | LibraryForm;
 
@@ -191,6 +208,8 @@ export interface AppState {
   favoritesScroll: number;
   collectionScroll: number;
   profile: ProfileState;
+  /** The gate's screen and the one signup in flight. */
+  account: AccountState;
   library: LibraryState;
   home: HomeState;
 }
