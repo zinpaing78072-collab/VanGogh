@@ -58,8 +58,13 @@ contract.
   shuffle/repeat and a five-band equalizer. Now playing opens from the dock track
   and carries the visualizer stage: canvas spectrum, circular and particle modes,
   WaveSurfer waveform, Butterchurn MilkDrop presets and a Three.js scene, each
-  lazily loaded with a canvas fallback. The bundled 60-track demo library is the
-  empty-index fallback, not a second library. See
+  lazily loaded with a canvas fallback. A song detail's primary action searches
+  `local_song` by title: one match plays, several open a chooser, none reports
+  "not found". Leaving My Music keeps playback alive in a floating player:
+  dragged by its grip, closable, maximizable back to My Music, and toggleable
+  between cover and a miniature spectrum. Settings decides whether closing it also stops the
+  music and whether the spectrum is the default view. The bundled 60-track demo
+  library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens

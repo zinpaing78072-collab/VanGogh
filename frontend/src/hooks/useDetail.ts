@@ -1,8 +1,14 @@
 import { useEffect } from "react";
 import { bridgeReady } from "../bridge/bridge";
-import { pollDetail, pollDetailArt, requestDetail } from "../bridge/commands";
+import { pollDetail, pollDetailArt, pollDetailLyrics, requestDetail } from "../bridge/commands";
 import { DOMAINS, itemId } from "../bridge/domains";
-import { failDetail, finishDetail, setDetailArt, type DetailOwner } from "../app/actions";
+import {
+  failDetail,
+  finishDetail,
+  setDetailArt,
+  setDetailLyrics,
+  type DetailOwner,
+} from "../app/actions";
 import { useStore, getState } from "../app/store";
 import type { DomainKey } from "../app/types";
 import { messageOf } from "../lib/format";
@@ -20,8 +26,11 @@ import { messageOf } from "../lib/format";
 
 const DETAIL_POLL_MS = 100;
 const DETAIL_ART_POLL_MS = 150;
+const DETAIL_LYRICS_POLL_MS = 150;
+const DETAIL_LYRICS_DEADLINE_MS = 20000;
 
 let detailSeq = 0;
+let lyricsSeq = 0;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -29,6 +38,7 @@ function sleep(ms: number): Promise<void> {
 
 export function cancelDetailRequests(): void {
   detailSeq += 1;
+  lyricsSeq += 1;
 }
 
 async function runDetail(
@@ -79,9 +89,8 @@ async function runDetail(
       return;
     }
 
-    // Songs carry their artwork in the reply; everything else streams it.
-    const art = reply.artDataUri ? { art: reply.artDataUri } : undefined;
-    finishDetail(domain, reply.detail, art, owner);
+    // Every form streams its detail artwork through the detail-art drain.
+    finishDetail(domain, reply.detail, undefined, owner);
   } catch (error) {
     if (!current()) return;
     failDetail(domain, "Failed to load " + info.detailNoun + " details: " + messageOf(error), owner);
@@ -89,7 +98,6 @@ async function runDetail(
 }
 
 async function runDetailArt(domain: DomainKey, seq: number): Promise<void> {
-  if (!DOMAINS[domain].detailArt) return;
   const current = () => seq === detailSeq;
 
   while (current() && bridgeReady()) {
@@ -101,6 +109,46 @@ async function runDetailArt(domain: DomainKey, seq: number): Promise<void> {
     }
     if (pending == null || pending < 0) return;
     await sleep(DETAIL_ART_POLL_MS);
+  }
+}
+
+/**
+ * The lyrics drain is its own loop with its own sequence: it must not bump
+ * `detailSeq`, or it would cancel the artwork stream running alongside it.
+ *
+ * The backend answers `found`/`notfound`/`instrumental` (or `error`) once and
+ * keeps the answer readable, so a late poller never loses the lyrics. A
+ * `pending` answer means the LRCLIB call is still in flight.
+ */
+async function runDetailLyrics(
+  domain: DomainKey,
+  seq: number,
+  owner: DetailOwner
+): Promise<void> {
+  const current = () => seq === lyricsSeq;
+  const deadline = Date.now() + DETAIL_LYRICS_DEADLINE_MS;
+
+  while (current() && bridgeReady()) {
+    let reply;
+    try {
+      reply = await pollDetailLyrics(domain);
+    } catch {
+      return;
+    }
+    if (!current() || !reply) return;
+    if (reply.status !== "pending") {
+      setDetailLyrics(domain, reply, owner);
+      return;
+    }
+    if (Date.now() > deadline) {
+      setDetailLyrics(
+        domain,
+        { status: "error", error: "The lyrics lookup timed out.", lines: [], timed: false },
+        owner
+      );
+      return;
+    }
+    await sleep(DETAIL_LYRICS_POLL_MS);
   }
 }
 
@@ -132,7 +180,6 @@ export function useDetail(domain: DomainKey): void {
 
   useEffect(() => {
     if (view !== "detail" || !detail || detail.status !== "ready") return;
-    if (!DOMAINS[domain].detailArt) return;
     const seq = ++detailSeq;
     void runDetailArt(domain, seq);
     return () => {
@@ -140,6 +187,23 @@ export function useDetail(domain: DomainKey): void {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [domain, view, identity, status, owner]);
+
+  const lyricsStatus = detail?.lyrics?.status ?? null;
+
+  useEffect(() => {
+    if (domain !== "music" || view !== "detail" || !detail || detail.status !== "ready") {
+      return;
+    }
+    // A finished answer survives navigation; only `null` (never polled) and a
+    // still-pending reply need the drain.
+    if (lyricsStatus && lyricsStatus !== "pending") return;
+    const seq = ++lyricsSeq;
+    void runDetailLyrics(domain, seq, owner);
+    return () => {
+      if (seq === lyricsSeq) lyricsSeq += 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [domain, view, identity, status, owner, lyricsStatus]);
 }
 
 /** Route one detail-art event into the right slot of the right owner. */

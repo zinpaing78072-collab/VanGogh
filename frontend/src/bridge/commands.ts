@@ -20,6 +20,7 @@ import type {
   Movie,
   QueryKind,
   Song,
+  SongLyricsReply,
 } from "./types";
 
 /**
@@ -93,11 +94,10 @@ export function requestDetail(
   }
 }
 
-/** SongDetailReply is the only reply that also carries the artwork data URI. */
 export function pollDetail(
   domain: keyof typeof DOMAINS,
   generation: number
-): Promise<DetailReply<unknown> & { artDataUri?: string | null }> {
+): Promise<DetailReply<unknown>> {
   switch (domain) {
     case "movie":
       return invoke("pollMovieDetail", { generation });
@@ -119,8 +119,20 @@ export function pollDetailArt(domain: keyof typeof DOMAINS): Promise<number> {
     case "book":
       return invoke("pollBookDetailArt", {});
     case "music":
-      return Promise.resolve(-1);
+      return invoke("pollSongDetailArt", {});
   }
+}
+
+/**
+ * The song-detail lyrics drain (LRCLIB). Only music has one; the other forms
+ * answer null so the hooks need no special case.
+ */
+export function pollDetailLyrics(
+  domain: keyof typeof DOMAINS
+): Promise<SongLyricsReply | null> {
+  return domain === "music"
+    ? invoke("pollSongDetailLyrics", {})
+    : Promise.resolve(null);
 }
 
 // ------------------------------------------------------------------ my lists

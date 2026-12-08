@@ -1408,7 +1408,7 @@ const TESTS = [
                 credits: document.querySelectorAll("#songView .credit-row").length,
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
-                relatedArt: document.querySelectorAll("#songView .related-img:not(.hidden)").length,
+                relatedArt: document.querySelectorAll("#songView .related-img").length,
                 relatedLoaded: Array.prototype.filter.call(
                     document.querySelectorAll("#songView .related-img"),
                     function (img) { return img.naturalWidth > 0; }).length,
@@ -1452,6 +1452,25 @@ const TESTS = [
                 label: document.querySelector('#songView [data-action="about"]').textContent.trim()
             })`));
 
+            // The primary action looks the title up in local_song. The preview
+            // index is empty, so it must report the miss, not start the old
+            // silent demo timer or show an unmocked-command error.
+            await page.evaluate(`(async () => {
+                const button = document.querySelector('#songView [data-action="play-local"]');
+                for (let attempt = 0; attempt < 20; attempt++) {
+                    button.click();
+                    const note = document.querySelector("#songView .song-local-note");
+                    if (note && note.textContent.indexOf("still loading") === -1) return true;
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                return false;
+            })()`);
+            const localLookup = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.querySelector('#songView [data-action="play-local"]').textContent.trim(),
+                note: ((document.querySelector("#songView .song-local-note") || {}).textContent || "").trim(),
+                picker: document.querySelectorAll("#songView .song-local-choice").length
+            })`));
+
             await page.evaluate(`document.querySelector('#songView [data-action="back"]').click(); true`);
             await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")
                 && document.getElementById("songView").classList.contains("hidden")`);
@@ -1468,7 +1487,7 @@ const TESTS = [
                     d.title + " / " + d.artist),
                 check("detail streams the hero artwork", d.artShown, d.artShown),
                 check("credits rows rendered", d.credits >= 2, d.credits),
-                check("dummy lyrics render with timings", d.lyrics >= 6, d.lyrics),
+                check("lyrics stream in from the LRCLIB lookup", d.lyrics === 8, d.lyrics),
                 check("related rail resolves rows", d.related === 5, d.related),
                 check("related rail paints a thumbnail per row",
                     d.relatedArt === 5 && d.relatedLoaded === 5,
@@ -1498,9 +1517,14 @@ const TESTS = [
                     d.tiles === 7, d.tiles),
                 check("details tile shows the three palette swatches",
                     d.paletteChips === 3, d.paletteChips),
-                check("identity tile carries the Play pill and Genius link",
+                check("identity tile carries the local-play pill and Genius link",
                     d.headPlay === 1 && d.headGenius === 1,
                     d.headPlay + "/" + d.headGenius),
+                check("the primary action searches My Music and reports a miss",
+                    localLookup.label.indexOf("Find in local and play") !== -1
+                        && localLookup.note.indexOf("Not found in My Music") !== -1
+                        && localLookup.picker === 0,
+                    localLookup.label + " / " + localLookup.note + " / choices " + localLookup.picker),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("back returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title)
@@ -2294,6 +2318,167 @@ const TESTS = [
                     afterDrawer.view && afterDrawer.appHeader === false
                         && !closed.view && !closed.browseHidden,
                     afterDrawer.view + " / " + closed.view + " / " + closed.browseHidden)
+            ];
+        }
+    },
+
+    {
+        name: "my music: the floating player follows the transport",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            const floated = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("mini-player");
+                if (!el) return { present: false };
+                const r = el.getBoundingClientRect();
+                const grip = el.querySelector(".mini-grip");
+                return {
+                    present: true,
+                    corner: el.classList.contains("is-corner"),
+                    left: Math.round(r.left),
+                    top: Math.round(r.top),
+                    inside: r.left >= 0 && r.top >= 0
+                        && r.right <= window.innerWidth + 0.5
+                        && r.bottom <= window.innerHeight + 0.5,
+                    viz: !!el.querySelector("canvas.mini-viz"),
+                    cover: !!el.querySelector("img.mini-media"),
+                    grip: grip ? (() => {
+                        const g = grip.getBoundingClientRect();
+                        return { x: Math.round(g.x + g.width / 2), y: Math.round(g.y + g.height / 2) };
+                    })() : null
+                };
+            })())`));
+
+            const playback = () => page.evaluate(
+                `document.getElementById("play-btn").getAttribute("aria-pressed")`);
+
+            // Play a track in My Music, then leave the page the normal way.
+            await click('#sidebarNav [data-nav="mymusic"]');
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            await click("#myMusicView .recent-row");
+            await page.waitFor('document.getElementById("seek").max > 0');
+            const whileOpen = await floated();
+
+            await click('#sidebarNav [data-domain="movie"]');
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            const arrived = await floated();
+
+            // Drag it by the grip with a real pointer, then release.
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mousePressed", x: arrived.grip.x, y: arrived.grip.y,
+                button: "left", buttons: 1, clickCount: 1
+            });
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved", x: 1180, y: 820,
+                button: "left", buttons: 1
+            });
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseReleased", x: 1180, y: 820,
+                button: "left", buttons: 0, clickCount: 1
+            });
+            await page.waitFor(
+                '!document.getElementById("mini-player").classList.contains("is-corner")');
+            const dragged = await floated();
+
+            // A narrow window must not strand the panel off-screen.
+            await page.resize(640);
+            await page.waitFor(`(() => {
+                const el = document.getElementById("mini-player");
+                const r = el.getBoundingClientRect();
+                return r.right <= window.innerWidth + 0.5 && r.left >= 0;
+            })()`);
+            const narrow = await floated();
+            await page.resetViewport();
+
+            // The visualizer toggle swaps the spectrum for the cover.
+            await click('#mini-player .mini-tool[aria-label="Hide visualizer"]');
+            await page.waitFor('document.querySelector("#mini-player img.mini-media") !== null');
+            const covered = await floated();
+            await click('#mini-player .mini-tool[aria-label="Show visualizer"]');
+            await page.waitFor('document.querySelector("#mini-player canvas.mini-viz") !== null');
+            const spectated = await floated();
+
+            // Closing with the default switch on pauses the transport.
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+            const stopped = await playback();
+
+            // Settings owns the same switches: recall the window, let closing
+            // keep the music alive, and put the panel back in its corner.
+            await click("#settingsNav");
+            await page.waitFor(
+                '!document.getElementById("settingsView").classList.contains("hidden")');
+            const showDisabled = await page.evaluate(
+                'document.getElementById("showMiniPlayer").disabled');
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            const recalled = await floated();
+
+            await click("#miniStopOnClose");
+            await click('#mini-player .mini-btn[aria-label="Play"]');
+            await page.waitFor('document.getElementById("play-btn").getAttribute("aria-pressed") === "true"');
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+            const keptPlaying = await playback();
+
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            await click("#resetMiniPlayerPosition");
+            await page.waitFor(
+                'document.getElementById("mini-player").classList.contains("is-corner")');
+            const reset = await floated();
+
+            // Leave the shared switches as found for the next test.
+            await click("#miniStopOnClose");
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+
+            // Maximize is the way back: the floating window hands control to
+            // the full My Music page and gets out of its way.
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            await click('#mini-player .mini-tool[aria-label="Open My Music"]');
+            await page.waitFor(`!document.getElementById("myMusicView").classList.contains("hidden")
+                && document.getElementById("mini-player") === null`);
+            const maximized = JSON.parse(await page.evaluate(`JSON.stringify({
+                music: !document.getElementById("myMusicView").classList.contains("hidden"),
+                mini: document.getElementById("mini-player") !== null
+            })`));
+
+            return [
+                check("My Music shows no floating window over its own dock",
+                    whileOpen.present === false, String(whileOpen.present)),
+                check("leaving My Music floats the player in the corner",
+                    arrived.present && arrived.corner && arrived.inside && arrived.viz,
+                    arrived.present + " / corner " + arrived.corner + " / inside " + arrived.inside
+                        + " / viz " + arrived.viz),
+                check("the grip drags the window and keeps it on screen",
+                    dragged.present && !dragged.corner && dragged.inside
+                        && (dragged.left !== arrived.left || dragged.top !== arrived.top),
+                    dragged.left + "," + dragged.top + " / corner " + dragged.corner
+                        + " / inside " + dragged.inside),
+                check("a 640px viewport pulls the window back inside",
+                    narrow.present && narrow.inside, narrow.left + "," + narrow.top
+                        + " / inside " + narrow.inside),
+                check("the visualizer toggle swaps the spectrum for the cover",
+                    covered.cover && !covered.viz && spectated.viz && !spectated.cover,
+                    "cover " + covered.cover + " / viz " + spectated.viz),
+                check("closing stops the music when the switch is on",
+                    stopped === "false", String(stopped)),
+                check("Settings recalls the window and closing keeps music when off",
+                    showDisabled === false && recalled.present && keptPlaying === "true",
+                    "disabled " + showDisabled + " / recalled " + recalled.present
+                        + " / playing " + keptPlaying),
+                check("Reset position returns the window to its corner",
+                    reset.present && reset.corner, reset.left + "," + reset.top),
+                check("maximize returns to My Music and hides the floating window",
+                    maximized.music && !maximized.mini,
+                    maximized.music + " / mini " + maximized.mini)
             ];
         }
     },
