@@ -618,16 +618,23 @@ export function cancelProfileEdit(): void {
 export function saveProfileEdit(fields: ProfileFields): void {
   setState((state) => {
     if (!state.profile.editing) return state;
+    const name = fields.name.trim() || state.profile.name;
     return {
       ...state,
       profile: {
         ...state.profile,
-        name: fields.name.trim() || state.profile.name,
+        name,
         username: fields.username.trim() || state.profile.username,
         email: fields.email.trim() || state.profile.email,
         photo: fields.photo,
         editing: false,
       },
+      // The signed-in identity is what the profile header paints, so a rename
+      // has to reach the account user too. Slice 3 replaces this session-scoped
+      // patch with a real rename command; until then the edit lives in memory.
+      account: state.account.user
+        ? { ...state.account, user: { ...state.account.user, name } }
+        : state.account,
     };
   });
 }

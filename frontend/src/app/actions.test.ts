@@ -29,7 +29,7 @@ import {
   startProfileEdit,
   toggleAi,
 } from "./actions";
-import { getState, resetStore } from "./store";
+import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
 
@@ -354,6 +354,23 @@ describe("profile round-trip", () => {
     expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
+  });
+
+  it("also moves the signed-in account name the profile header paints", () => {
+    setState((state) => ({
+      ...state,
+      account: {
+        ...state.account,
+        status: "signed-in",
+        user: { id: 1, name: "John", email: "john@example.com", createdAt: 1710408060 },
+      },
+    }));
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({ name: " Vincent ", username: "", email: "", photo: null });
+
+    expect(getState().profile.name).toBe("Vincent");
+    expect(getState().account.user?.name).toBe("Vincent");
   });
 
   it("cancels without touching the stored identity", () => {
