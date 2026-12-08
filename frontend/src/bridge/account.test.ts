@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  loadAccount,
+  pollSignUp,
+  requestConfirmSignUp,
+  requestResendSignUpCode,
+  requestSignUp,
+} from "./account";
+import type { AccountReply, AccountStatus } from "./types";
+
+/**
+ * The command names and payload keys below are the Java side's contract
+ * (vangogh/controller/AccountController.java and AccountReply.java). Krema
+ * binds arguments by name, so a renamed key is a silent broken IPC call; every
+ * one is pinned here.
+ */
+
+const calls: Array<{ command: string; args: unknown }> = [];
+
+let reply: AccountReply;
+
+beforeEach(() => {
+  calls.length = 0;
+  reply = {
+    status: "ok",
+    error: null,
+    account: {
+      id: 7,
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      createdAt: 1_700_000_000_000,
+    },
+    notice: null,
+  };
+  window.krema = {
+    invoke: async (command: string, args?: unknown) => {
+      calls.push({ command, args });
+      return command === "loadAccount" || command === "pollSignUp" ? reply : 42;
+    },
+  };
+});
+
+describe("loadAccount", () => {
+  it("calls the synchronous read with an empty argument object", async () => {
+    await expect(loadAccount()).resolves.toBe(reply);
+
+    expect(calls).toEqual([{ command: "loadAccount", args: {} }]);
+  });
+});
+
+describe("requestSignUp", () => {
+  it("sends email, password, name in the Java parameter order", async () => {
+    await expect(
+      requestSignUp("ada@example.com", "correct horse", "Ada Lovelace")
+    ).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      {
+        command: "requestSignUp",
+        args: {
+          email: "ada@example.com",
+          password: "correct horse",
+          name: "Ada Lovelace",
+        },
+      },
+    ]);
+  });
+
+  it("pins the argument key order by object shape", async () => {
+    await requestSignUp("ada@example.com", "correct horse", "Ada Lovelace");
+
+    expect(Object.keys(calls[0]?.args as Record<string, unknown>)).toEqual([
+      "email",
+      "password",
+      "name",
+    ]);
+  });
+});
+
+describe("requestResendSignUpCode", () => {
+  it("calls the resend command with an empty argument object", async () => {
+    await expect(requestResendSignUpCode()).resolves.toBe(42);
+
+    expect(calls).toEqual([{ command: "requestResendSignUpCode", args: {} }]);
+  });
+});
+
+describe("requestConfirmSignUp", () => {
+  it("carries the mailed code under the key the controller reads", async () => {
+    await expect(requestConfirmSignUp("428913")).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      { command: "requestConfirmSignUp", args: { code: "428913" } },
+    ]);
+  });
+});
+
+describe("pollSignUp", () => {
+  it("drains the one slot by generation and returns the whole reply", async () => {
+    reply = {
+      status: "code-sent",
+      error: null,
+      account: null,
+      notice: "check your inbox for the code",
+    };
+
+    await expect(pollSignUp(42)).resolves.toBe(reply);
+
+    expect(calls).toEqual([{ command: "pollSignUp", args: { generation: 42 } }]);
+  });
+});
+
+describe("AccountStatus", () => {
+  it("is the six-value union the Java status strings use, not a bare string", () => {
+    // A widened `string` would make this annotation fail to compile.
+    const widened: string extends AccountStatus ? true : false = false;
+
+    // Compile fails if the union gains or loses a status.
+    const screens: Record<AccountStatus, string> = {
+      pending: "poll again",
+      ok: "signed in",
+      "code-sent": "verify",
+      signup: "signup",
+      "signed-out": "signed out",
+      error: "error",
+    };
+
+    expect(widened).toBe(false);
+    expect(Object.keys(screens)).toEqual([
+      "pending",
+      "ok",
+      "code-sent",
+      "signup",
+      "signed-out",
+      "error",
+    ]);
+  });
+});

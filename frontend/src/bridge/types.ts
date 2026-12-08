@@ -13,6 +13,7 @@
  *           LyricsLine.java, RelatedSong.java
  *   vangogh/book/Book.java, BookDetail.java
  *   vangogh/controller/*Controller.java (the reply wrappers)
+ *   vangogh/controller/AccountReply.java
  *   vangogh/llm/LlmConfig.java, vangogh/theme/ThemeConfig.java
  */
 
@@ -375,6 +376,36 @@ export interface HomeSaveReply {
   art: Record<string, string>;
 }
 
+// -------------------------------------------------------------------- account
+
+/**
+ * vangogh/controller/AccountReply.java — the gate's screen string. `ok` and
+ * `code-sent` carry a notice or account; `pending` only ever comes from
+ * `pollSignUp` while its worker is still running.
+ */
+export type AccountStatus =
+  "pending" | "ok" | "code-sent" | "signup" | "signed-out" | "error";
+
+/** vangogh/controller/AccountReply.java AccountView — no secret is part of it. */
+export interface AccountView {
+  id: number;
+  name: string;
+  email: string;
+  /** Epoch milliseconds, Java's `long`. */
+  createdAt: number;
+}
+
+/**
+ * vangogh/controller/AccountReply.java — one answer for every account command.
+ * Gson emits JSON null for absent fields, so everything optional is `| null`.
+ */
+export interface AccountReply {
+  status: AccountStatus;
+  error: string | null;
+  account: AccountView | null;
+  notice: string | null;
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -580,6 +611,16 @@ export interface CommandMap {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
     reply: HomeSaveReply;
   };
+
+  // account
+  loadAccount: { args: Record<string, never>; reply: AccountReply };
+  requestSignUp: {
+    args: { email: string; password: string; name: string };
+    reply: number;
+  };
+  requestResendSignUpCode: { args: Record<string, never>; reply: number };
+  requestConfirmSignUp: { args: { code: string }; reply: number };
+  pollSignUp: { args: { generation: number }; reply: AccountReply };
 }
 
 export type CommandName = keyof CommandMap;

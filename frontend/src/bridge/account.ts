@@ -1,0 +1,40 @@
+import { invoke } from "./bridge";
+import type { AccountReply } from "./types";
+
+/**
+ * The account gate's commands, one typed call each.
+ *
+ * Java side: vangogh/controller/AccountController.java. `loadAccount` is a
+ * synchronous read on the UI thread; each request starts IO-pool work and
+ * answers with a generation the page drains through `pollSignUp` until the
+ * status is something other than "pending".
+ */
+
+/** The gate's screen: signed in, signup, signed out, or one error line. */
+export function loadAccount(): Promise<AccountReply> {
+  return invoke("loadAccount", {});
+}
+
+/** Validates the form and mails a code; the reply is the poll generation. */
+export function requestSignUp(
+  email: string,
+  password: string,
+  name: string
+): Promise<number> {
+  return invoke("requestSignUp", { email, password, name });
+}
+
+/** Sends another code for the parked signup; the reply is the poll generation. */
+export function requestResendSignUpCode(): Promise<number> {
+  return invoke("requestResendSignUpCode", {});
+}
+
+/** Redeems the mailed code; the reply is the poll generation. */
+export function requestConfirmSignUp(code: string): Promise<number> {
+  return invoke("requestConfirmSignUp", { code });
+}
+
+/** Drains the signup slot; "pending" means the worker has not parked yet. */
+export function pollSignUp(generation: number): Promise<AccountReply> {
+  return invoke("pollSignUp", { generation });
+}
