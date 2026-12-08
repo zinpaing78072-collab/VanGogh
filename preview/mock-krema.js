@@ -55,8 +55,9 @@
  *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
  *   noposters       done, artwork never arrives (every card shows its placeholder)
  *   signup          first run: the gate opens on the signup form
- *   verify          a first-run signup whose code was already mailed (a pending
- *                   signup, so a resend is valid before this page sends one)
+ *   verify          the same first-run signup as `signup`; kept so a human's
+ *                   preview URL stays stable (the code screen is only reached by
+ *                   submitting the form, which mails the code)
  *   signuperror     the signup form's mail send fails (no mail.conf configured)
  *
  * The three gate scenarios are independent of the content ones: every other
@@ -1583,11 +1584,9 @@
     var EMAIL_NOT_CONFIGURED = "email is not configured; see docs/account.md";
 
     var account = {
-        // `verify` seeds the pending signup: a code was mailed before this page
-        // load, so a resend is valid with no signup in this session. The
-        // profile row stays unclaimed either way, so loadAccount answers
-        // "signup" — the page's code screen only opens through requestSignUp.
-        pending: scenario === "verify",
+        // A gate scenario always loads unclaimed, so loadAccount answers
+        // "signup" and the page's code screen only opens through requestSignUp.
+        pending: false,
         pendingName: "",
         pendingEmail: "",
         claimed: null,      // the confirmed AccountView once the code lands

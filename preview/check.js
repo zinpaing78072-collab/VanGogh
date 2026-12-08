@@ -804,7 +804,6 @@ const TESTS = [
 
             const gate = JSON.parse(await page.evaluate(`JSON.stringify({
                 gate: !!document.getElementById("accountGate"),
-                splash: !!document.getElementById("accountLoading"),
                 sidebar: !!document.getElementById("sidebarNav"),
                 search: !!document.getElementById("searchInput"),
                 home: !!document.getElementById("homeView"),
@@ -831,11 +830,10 @@ const TESTS = [
                     gate.gate && !gate.sidebar && !gate.search && !gate.home,
                     gate.gate + " / sidebar " + gate.sidebar + " / search " + gate.search
                         + " / home " + gate.home),
-                check("the splash gives way to the form once the launch read answers",
-                    !gate.splash && gate.submit, gate.splash + " / submit " + gate.submit),
                 check("the form asks for a name, an email and a password",
-                    gate.fields.join(",") === "INPUT:text,INPUT:email,INPUT:password",
-                    gate.fields.join(",")),
+                    gate.submit
+                        && gate.fields.join(",") === "INPUT:text,INPUT:email,INPUT:password",
+                    gate.submit + " / " + gate.fields.join(",")),
                 check("submitting sends the signup and opens the code screen",
                     code.form && code.signupGone && code.field,
                     code.form + " / form gone " + code.signupGone),
@@ -889,6 +887,20 @@ const TESTS = [
                 stats: window.__preview.stats()
             })`));
 
+            // Edit Profile prefills from the same identity the header paints:
+            // a dialog showing the fixture's John under a Vincent heading is a
+            // save that silently renames the account back.
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            const edit = JSON.parse(await page.evaluate(`JSON.stringify({
+                name: document.getElementById("editDisplayName").value,
+                email: document.getElementById("editEmail").value,
+                createdAt: document.getElementById("accountCreatedAt").textContent.trim()
+            })`));
+            await page.evaluate(
+                `document.querySelector('#editProfileDialog [data-close="edit"]').click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+
             return [
                 check("a wrong code reports under the field and keeps what was typed",
                     wrong.error.indexOf("wrong or has expired") !== -1
@@ -904,6 +916,11 @@ const TESTS = [
                     /^Member since [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(signedIn.member)
                         && signedIn.member.indexOf("March 14, 2024") < 0,
                     signedIn.member),
+                check("Edit Profile prefills the account the header paints",
+                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                        && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
+                        && edit.createdAt.indexOf("March 14, 2024") < 0,
+                    edit.name + " / " + edit.email + " / " + edit.createdAt),
                 check("two confirms settled: the guess refused, the code accepted",
                     signedIn.stats.accountConfirms === 2
                         && signedIn.stats.accountStatus === "ok",
@@ -942,7 +959,7 @@ const TESTS = [
             })`));
 
             return [
-                check("Resend is pressable before any send",
+                check("Resend is pressable before any resend",
                     before.label === "Resend code", before.label),
                 check("a resend reports on the code screen, which stays put",
                     after.onCode && after.signupGone && !after.shell,
@@ -958,6 +975,43 @@ const TESTS = [
                     after.stats.accountResends === before.resends + 1
                         && after.stats.accountStatus === "code-sent",
                     after.stats.accountResends + " / " + after.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a missing mail config reports on the signup form",
+        path: "/movie-page/index.html?scenario=signuperror",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+            await typeInto(page, "signupName", SIGN_UP_NAME);
+            await typeInto(page, "signupEmail", "vincent@example.com");
+            await typeInto(page, "signupPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupError").textContent.length > 0`);
+
+            const failed = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupError").textContent,
+                name: document.getElementById("signupName").value,
+                onForm: !!document.getElementById("signupForm"),
+                code: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                busy: document.getElementById("signupSubmit").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a failed send reports the shipped mail-config message",
+                    failed.error.indexOf("email is not configured") !== -1
+                        && failed.error.indexOf("docs/account.md") !== -1,
+                    failed.error),
+                check("the form stays put with what was typed",
+                    failed.onForm && !failed.code && !failed.shell
+                        && failed.name === SIGN_UP_NAME,
+                    failed.onForm + " / code " + failed.code + " / shell " + failed.shell),
+                check("the button is pressable again after the failure",
+                    !failed.busy && failed.stats.accountStatus === "error",
+                    failed.busy + " / " + failed.stats.accountStatus)
             ];
         }
     },
