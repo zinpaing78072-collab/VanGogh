@@ -236,30 +236,35 @@ String passwordHash, long issuedAt)`.
 
 `AccountService` takes `(UserRepository, PasswordResetRepository,
 SessionRepository, PasswordHasher, PasswordPolicy, EmailSender, Clock)` and has
-a convenience constructor from a `Database`. It holds
+a convenience constructor `AccountService(Database, EmailSender, Clock)` that
+builds the default repositories. It holds
 `AtomicReference<PendingSignup> pending` and is synchronous; the controller
 moves each call to the IO pool.
 
-- `Either<FetchError, User> current()` — read the session row; when present and
-  the user exists, right(user); no session and `user.email == null` is
-  `Auth NOT_LOGGED_IN`? **No** — the controller needs the gate decision, so
-  this returns a small `AccountGate` value instead:
+- `Either<FetchError, Gate> current()` — read the session row; when present and
+  the user exists, `SIGNED_IN` with that user; a session whose user row is
+  missing is `SIGNED_OUT` (and the row is cleared). With no session:
+  `user.email == null` is `SIGNUP`, otherwise `SIGNED_OUT`. `Gate` is
   `record Gate(Kind kind, User user)`, `Kind = SIGNED_IN | SIGNUP | SIGNED_OUT`.
-  A session whose user row is missing is `SIGNED_OUT` (and the row is cleared).
+  The controller maps these three to its page statuses.
 - `Either<FetchError, Boolean> requestSignUp(String email, String name, String password)`:
-  1. trim/lowercase the email and check a simple RFC-5322-enough shape
+  1. `users.local()` gives the one profile (the id the code rows key on);
+     `Database.LOCAL_USER_ID` is package-private to `vangogh.storage`, so the
+     service takes the id from the row instead of reaching for the constant. If
+     that row already has an email, stop with `Auth EMAIL_TAKEN` before hashing.
+  2. trim/lowercase the email and check a simple RFC-5322-enough shape
      (`^[^\s@]+@[^\s@]+\.[^\s@]+$`, length ≤ 254) → `BadInput("email", …)`.
-  2. trim the name; blank is `BadInput("name", …)`; over 80 chars is
+  3. trim the name; blank is `BadInput("name", …)`; over 80 chars is
      `BadInput("name", "too long")`.
-  3. `policy.check(password)` (already returns `WEAK_PASSWORD` with its
+  4. `policy.check(password)` (already returns `WEAK_PASSWORD` with its
      discriminator in `op`).
-  4. `hasher.hash(password)`.
-  5. Send-cap check: `codes.sendsInLastHour(LOCAL_USER_ID, now) >= 5` →
+  5. `hasher.hash(password)`.
+  6. Send-cap check: `codes.sendsInLastHour(userId, now) >= 5` →
      `Auth("signup.send", TOO_MANY_ATTEMPTS)`.
-  6. Generate the code and `mail.send(email, subject, body)`; a left ends the
+  7. Generate the code and `mail.send(email, subject, body)`; a left ends the
      flow before anything is stored.
-  7. `codes.issue(LOCAL_USER_ID, OtpCode.hash(code), now, OtpCode.TTL_SECONDS)`.
-  8. `pending.set(new PendingSignup(email, name, hash, now))`; right(true).
+  8. `codes.issue(userId, OtpCode.hash(code), now, OtpCode.TTL_SECONDS)`.
+  9. `pending.set(new PendingSignup(email, name, hash, now))`; right(true).
 - `Either<FetchError, Boolean> resendSignUpCode()`: no pending →
   `BadInput("signup", "start again")`; inside the 60 s cooldown →
   `BadInput("resend", "wait a minute before requesting another code")`; cap →
@@ -272,7 +277,7 @@ moves each call to the IO pool.
   `CODE_INVALID`, or `TOO_MANY_ATTEMPTS` when that attempt was the fifth.
   A successful verify calls `consume(id, now)` (must be `true`),
   `users.signUp(pending.email, pending.name, pending.passwordHash)`, then
-  `sessions.write(user.id, now)`; clears `pending`; returns the claimed user.
+  `sessions.write(user.id(), now)`; clears `pending`; returns the claimed user.
 - `void clearPending()` for the gate's "start over" path (slice 3 reuses it).
 
 Tests use a fake `EmailSender` that records `(to, subject, body)`, a fixed
