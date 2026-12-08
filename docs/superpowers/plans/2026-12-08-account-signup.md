@@ -319,9 +319,9 @@ public record AccountReply(String status, String error, AccountView account, Str
 Commands:
 
 - `@KremaCommand AccountReply loadAccount()` — synchronous read of
-  `service.current()`; `SIGNED_IN` → `ok` + view; `SIGNUP` → `signup`; no
-  session → `signed-out`; any error → `error` + `uiMessage`. Never contains a
-  password hash or a mail key.
+  `service.current()`; `SIGNED_IN` → `ok` + view; `SIGNUP` → `signup`;
+  `SIGNED_OUT` → `signed-out`; any error → `error` + `uiMessage`. Never
+  contains a password hash or a mail key.
 - `@KremaCommand int requestSignUp(String email, String password, String name)`
   — bump the generation, `pending.clear()`, submit to a single daemon
   `account-io` executor, park the outcome.
@@ -334,6 +334,13 @@ Commands:
 All three async commands share one `LatestResult<Outcome>` and one generation
 counter, because the page only ever has one signup in flight. This satisfies
 `ControllerDrainContractTest`: no controller-owned `AtomicReference`.
+
+Each worker body wraps the service call in `try { … } catch (Throwable error)`
+and parks an `error` outcome (`FetchError.uiMessage` for a `FetchError`,
+`error.getMessage()` otherwise). A one-slot drain that is never parked spins
+forever, and `HttpEmailSender` already has one path that can throw before it
+returns a value (a non-printable character in the key); the controller owns the
+guarantee, not the sender.
 
 `VanGoghApp`: construct `AccountController` with the shared
 `libraryService.database()` (the same open connection) and add it to
