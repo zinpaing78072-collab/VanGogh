@@ -17,6 +17,7 @@ import {
   finishDetail,
   openDetail,
   openMyMusic,
+  accountConfirmed,
   openProfile,
   openProfilePassword,
   openSettings,
@@ -371,6 +372,30 @@ describe("profile round-trip", () => {
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user?.name).toBe("Vincent");
+  });
+
+  it("aligns the editable sketch with the account that just confirmed", () => {
+    accountConfirmed({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+    });
+
+    const profile = getState().profile;
+    expect(profile.name).toBe("Vincent");
+    expect(profile.email).toBe("vincent@example.com");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
+    expect(getState().account.status).toBe("signed-in");
+  });
+
+  it("leaves the account alone when no user is signed in", () => {
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null });
+
+    expect(getState().profile.name).toBe("Vincent");
+    expect(getState().account.user).toBeNull();
   });
 
   it("cancels without touching the stored identity", () => {

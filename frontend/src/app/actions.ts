@@ -15,6 +15,7 @@ import type {
   LibraryItem,
   LibraryStatusFilter,
   ProfileFields,
+  ProfileState,
   QueryKind,
   Sessions,
 } from "./types";
@@ -950,54 +951,89 @@ export function startAccountLoad(): void {
   );
 }
 
+/**
+ * The signed-in account is the identity the profile page edits, so the sketch's
+ * name, email and start date move with it. Without this the header paints the
+ * account while Edit Profile prefills the old fixture, and a save would write
+ * the fixture name back over the account. The username and photo stay the
+ * sketch's until slice 3 wires real profile commands.
+ */
+function profileFromAccount(profile: ProfileState, account: AccountView): ProfileState {
+  return {
+    ...profile,
+    name: account.name || profile.name,
+    email: account.email || profile.email,
+    createdAt: Number.isFinite(account.createdAt)
+      ? new Date(account.createdAt * 1000).toISOString()
+      : profile.createdAt,
+  };
+}
+
+/** Enter the shell for {@code user}: the gate slides away and the sketch aligns. */
+function signedIn(state: AppState, user: AccountView): AppState {
+  return {
+    ...state,
+    account: {
+      ...state.account,
+      status: "signed-in",
+      user,
+      error: null,
+      notice: "",
+      busy: false,
+    },
+    profile: profileFromAccount(state.profile, user),
+  };
+}
+
 /** `loadAccount` settled: paint the gate screen the Java side chose. */
 export function finishAccountLoad(reply: AccountReply): void {
-  setState((state) =>
-    patchAccount(state, (account) => {
-      switch (reply.status) {
-        case "ok":
-          return reply.account
-            ? {
-                ...account,
-                status: "signed-in",
-                user: reply.account,
-                error: null,
-                notice: "",
-                busy: false,
-              }
-            : {
+  setState((state) => {
+    const account = state.account;
+    switch (reply.status) {
+      case "ok":
+        return reply.account
+          ? signedIn(state, reply.account)
+          : {
+              ...state,
+              account: {
                 ...account,
                 status: "error",
                 error: "The account reply carried no user.",
                 busy: false,
-              };
-        case "signup":
-          return { ...account, status: "signup", user: null, error: null, busy: false };
-        case "signed-out":
-          return {
-            ...account,
-            status: "signed-out",
-            user: null,
-            error: null,
-            busy: false,
-          };
-        case "error":
-          return {
+              },
+            };
+      case "signup":
+        return {
+          ...state,
+          account: { ...account, status: "signup", user: null, error: null, busy: false },
+        };
+      case "signed-out":
+        return {
+          ...state,
+          account: { ...account, status: "signed-out", user: null, error: null, busy: false },
+        };
+      case "error":
+        return {
+          ...state,
+          account: {
             ...account,
             status: "error",
             error: reply.error || "Could not read the account.",
             busy: false,
-          };
-        default:
-          return {
+          },
+        };
+      default:
+        return {
+          ...state,
+          account: {
             ...account,
             status: "error",
             error: "Unexpected account reply: " + reply.status,
             busy: false,
-          };
-      }
-    })
-  );
+          },
+        };
+    }
+  });
 }
 
 /** A form submit started: disable its button and clear the last message. */
@@ -1035,16 +1071,7 @@ export function accountSignUpSent(email: string, notice: string): void {
 
 /** The mailed code was correct: the shell may mount. */
 export function accountConfirmed(user: AccountView): void {
-  setState((state) =>
-    patchAccount(state, (account) => ({
-      ...account,
-      status: "signed-in",
-      user,
-      error: null,
-      notice: "",
-      busy: false,
-    }))
-  );
+  setState((state) => signedIn(state, user));
 }
 
 /** A claimed profile with no session. Slice 3 turns this into the login screen. */
