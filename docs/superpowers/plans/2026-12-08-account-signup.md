@@ -154,10 +154,10 @@ public interface EmailSender {
 Tests:
 
 - `MailConfigTest`: missing file → no key and the default from; a commented/BOM
-  file parses; a blank `from` falls back to `onboarding@resend.dev`; a stored
-  key never appears in a reply-like `toString` assertion (the key is the file's
-  own content, so assert only that the record is not logged by the app — the
-  real guard is the controller test).
+  file parses; unknown keys are ignored; `normalized()` trims both values and a
+  blank `from` falls back to `onboarding@resend.dev`. Do **not** assert that
+  `apiKey` is absent from `toString()`: a Java record prints all its components,
+  and keeping the key off the bridge is the controller reply's job (Task 5).
 - `HttpEmailSenderTest` against a local `HttpServer` on `127.0.0.1:0`:
   method, path, bearer header and the four JSON fields are asserted; 200 →
   right; 422 → `HttpStatus` with the body excerpt; a closed port →
