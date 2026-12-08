@@ -428,6 +428,11 @@ small pure setters (`startAccountLoad`, `finishAccountLoad`, `startAccountBusy`,
 - Every poll has a supersede guard, like `useContent`, so a second submit cannot
   be overwritten by a stale reply.
 
+The async submit functions (`submitSignUp`, `submitResend`, `submitCode`) live
+in the same module as the hook so `AccountGate` calls them directly; `App` only
+calls `useAccount()` once for the initial gate read. `AccountGate` therefore
+renders and tests without mounting the shell.
+
 `App.tsx` splits the current shell into a `Shell` child. `App` calls
 `useAccount()` and renders `<AccountGate />` when the status is not
 `signed-in`; the shell (and its `useContent`/`useHome`/`useLibrary` hooks) only
@@ -445,8 +450,10 @@ submit disabled while busy, autocomplete hints (`name`, `email`,
 
 `VerifyCodeView`: the address the code went to, one `inputMode="numeric"`,
 `maxLength={6}`, `autocomplete="one-time-code"`, a Resend button that shows the
-60 s cooldown countdown, and a Back button that clears the pending state and
-returns to signup. Wrong code keeps the code in the field and shows the error
+60 s cooldown countdown, and a Back button that clears the store's pending
+state and returns to signup. There is no `clearPending` IPC command in this
+slice: the next `requestSignUp` replaces the Java-side pending signup.
+Wrong code keeps the code in the field and shows the error
 under it.
 
 `ProfileView`: prefer `account.user.name` and derive "member since" from
