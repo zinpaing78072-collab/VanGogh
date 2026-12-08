@@ -38,7 +38,9 @@ public class OpenLibraryClient {
             "first_publish_year", "cover_i", "first_sentence", "subject",
             "edition_count", "number_of_pages_median", "ratings_average");
 
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newBuilder()
+            .followRedirects(HttpClient.Redirect.NORMAL)
+            .build();
 
     private volatile boolean preferProxy = posterProxyPreferred();
 
@@ -182,10 +184,18 @@ public class OpenLibraryClient {
                 + Base64.getEncoder().encodeToString(bytes);
     }
 
-    /** Same failover chain as TgdbClient.loadPosterDataUri. */
+    /**
+     * Same failover chain as TgdbClient.loadPosterDataUri.
+     *
+     * <p>Only a proxy success writes the machine-wide marker: covers now load
+     * directly (redirects are followed), so a direct fallback says nothing
+     * about whether this network needs the proxy — and clearing the marker
+     * from here would push TMDB, whose image host is TLS-blocked here, back to
+     * a direct-first attempt it always loses.
+     */
     public Option<String> loadCoverDataUri(String coverUrl) {
         return PosterFailover.firstSuccess(coverSources(coverUrl, preferProxy), this::fetchAsUri)
-                .peek(pair -> rememberCoverSource(pair._1().startsWith(IMAGE_PROXY)))
+                .peek(pair -> rememberProxySource(pair._1().startsWith(IMAGE_PROXY)))
                 .map(Tuple2::_2);
     }
 
@@ -196,7 +206,7 @@ public class OpenLibraryClient {
      */
     public Option<String> loadDetailImageDataUri(String imageUrl) {
         return PosterFailover.firstSuccess(coverSources(imageUrl, preferProxy), this::fetchAsUri)
-                .peek(pair -> rememberCoverSource(pair._1().startsWith(IMAGE_PROXY)))
+                .peek(pair -> rememberProxySource(pair._1().startsWith(IMAGE_PROXY)))
                 .map(Tuple2::_2);
     }
 
@@ -210,7 +220,15 @@ public class OpenLibraryClient {
         return AUTHOR_BASE + photoId + "-L.jpg";
     }
 
-    private String fetchAsUri(String source) throws Exception {
+    /**
+     * Covers redirect: {@code covers.openlibrary.org/b/id/<n>-L.jpg} answers
+     * 302 to {@code archive.org/download/olcovers…/<n>-L.jpg}, so the client
+     * must follow redirects — Java's default policy (NEVER) sees a 302 with an
+     * empty body and every direct fetch "fails", leaving the cover to the
+     * wsrv.nl proxy alone, which 404s some old covers. Package-private so the
+     * redirect policy is pinned by a test without the network.
+     */
+    String fetchAsUri(String source) throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create(source))
                 .timeout(COVER_TIMEOUT)
                 .GET()
@@ -233,10 +251,11 @@ public class OpenLibraryClient {
         return uri;
     }
 
-    private void rememberCoverSource(boolean proxied) {
-        if (preferProxy != proxied) {
-            preferProxy = proxied;
-            saveCoverProxyPreference(proxied);
+    /** A proxy hit is the only evidence this machine wants the proxy. */
+    private void rememberProxySource(boolean proxied) {
+        if (proxied && !preferProxy) {
+            preferProxy = true;
+            saveCoverProxyPreference();
         }
     }
 
@@ -246,14 +265,10 @@ public class OpenLibraryClient {
     }
 
     /** Cosmetic file IO stays best-effort: never break cover loading over it. */
-    static void saveCoverProxyPreference(boolean proxied) {
+    static void saveCoverProxyPreference() {
         Try.run(() -> {
             Files.createDirectories(PROXY_MARKER.getParent());
-            if (proxied) {
-                Files.writeString(PROXY_MARKER, "proxy");
-            } else {
-                Files.deleteIfExists(PROXY_MARKER);
-            }
+            Files.writeString(PROXY_MARKER, "proxy");
         }).onFailure(e -> {
             // Preference is cosmetic; never break cover loading over file IO.
         });
