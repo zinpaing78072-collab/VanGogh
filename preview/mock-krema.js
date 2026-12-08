@@ -1365,6 +1365,13 @@
         return libraryReply();
     }
 
+    // The preview has no Java index behind it: an empty local_song keeps the
+    // demo library in My Music and lets the song detail's lookup show its
+    // honest "not found" state instead of an unmocked-command error.
+    function loadLocalMusicMock() {
+        return { status: "ok", error: null, baseUrl: "", songs: [] };
+    }
+
     function refreshLibraryArtMock() {
         library.artQueue = library.items
             .filter(function (item) { return !!item.artUrl; })
@@ -1707,6 +1714,9 @@
             }
             if (command === "loadLibrary") {
                 return Promise.resolve(loadLibraryMock());
+            }
+            if (command === "loadLocalMusic") {
+                return Promise.resolve(loadLocalMusicMock());
             }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());

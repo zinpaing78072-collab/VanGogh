@@ -1100,6 +1100,8 @@ kbd {
 .vendor-list .fallback { color: var(--danger); }
 .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; font-size: 12px; color: var(--text-muted); }
 .shortcuts span { display: flex; align-items: center; gap: 5px; }
+.drawer-toggles { display: grid; gap: 10px; }
+.drawer-toggles .switch { font-size: 12.5px; }
 
 .toast {
   position: fixed;

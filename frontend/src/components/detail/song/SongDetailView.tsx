@@ -12,7 +12,10 @@ import { formatCount, formatStat, formatTime, isHexColor, secureLink } from "../
 import { cn } from "../../../lib/cn";
 import { useSavedItem } from "../../../hooks/useLibrary";
 import { songDraft } from "../../../lib/library";
-import { hidePlayer, resetPlayer, seekPlayer, togglePlayer } from "./player";
+import { findLocalMatches, formatDuration, type Track } from "../../../lib/music";
+import { useLocalLibrary } from "../../mymusic/localLibrary";
+import { myMusicPlayer } from "../../mymusic/transport";
+import { hidePlayer, resetPlayer, seekPlayer } from "./player";
 
 /**
  * Song detail: the bento layout — a 12-column dashboard of artwork, credits
@@ -611,12 +614,68 @@ function ReadyMarkup({
   lyrics: SongLyricsReply | null;
 }) {
   const saved = useSavedItem("music", String(detail.id), () => songDraft(detail));
+  const local = useLocalLibrary();
   const [playlist, setPlaylist] = useState(false);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
+  const [localMatches, setLocalMatches] = useState<Track[] | null>(null);
   const geniusHref = secureLink(detail.geniusUrl);
 
   const onLyricSeek = (time: string) => {
     const [minutes, seconds] = String(time || "0:00").split(":").map(Number);
     seekPlayer((minutes || 0) * 60 + (seconds || 0));
+  };
+
+  const playLocal = (track: Track, list: readonly Track[]) => {
+    const index = list.indexOf(track);
+    myMusicPlayer.playQueue(list, index < 0 ? 0 : index);
+    setLocalMatches(null);
+    setLocalNotice(`Playing “${track.title}” from My Music.`);
+  };
+
+  /**
+   * The primary action: find the song among the indexed local_song rows and
+   * play the file. One hit plays straight away; several hits are the user's
+   * choice, because a tag library can legitimately hold two copies; no hit is
+   * an honest not-found rather than a silent demo timer.
+   */
+  const findInLocal = () => {
+    setLocalMatches(null);
+    if (local.status === "error") {
+      setLocalNotice(local.error || "Could not read My Music.");
+      return;
+    }
+    if (local.tracks.length === 0) {
+      const busy =
+        local.status === "idle" ||
+        local.status === "loading" ||
+        local.status === "reading" ||
+        local.status === "scanning" ||
+        local.status === "importing";
+      setLocalNotice(
+        busy
+          ? "My Music is still loading. Try again in a moment."
+          : `Not found in My Music: “${detail.title}”. Import it from My Music first.`
+      );
+      return;
+    }
+    const matched = findLocalMatches(local.tracks, detail.title, detail.artist);
+    if (matched.length === 0) {
+      setLocalNotice(`Not found in My Music: “${detail.title}”. Import it from My Music first.`);
+      return;
+    }
+    // An indexed row without a stream URL means the loopback server failed at
+    // load time; playing it would silently do nothing.
+    const found = matched.filter((track) => Boolean(track.src));
+    if (found.length === 0) {
+      setLocalNotice("My Music has this song, but its local media server is unavailable.");
+      return;
+    }
+    if (found.length === 1) {
+      playLocal(found[0] as Track, found);
+      return;
+    }
+    setLocalNotice(`${found.length} songs in My Music match “${detail.title}”. Choose one.`);
+    setLocalMatches(found);
   };
 
   return (
@@ -646,10 +705,10 @@ function ReadyMarkup({
             <button
               type="button"
               className="song-action song-action-primary"
-              data-action="play"
-              onClick={togglePlayer}
+              data-action="play-local"
+              onClick={findInLocal}
             >
-              <span aria-hidden="true">▶</span> Play
+              <span aria-hidden="true">▶</span> Find in local and play
             </button>
             <button
               type="button"
@@ -679,6 +738,48 @@ function ReadyMarkup({
               </a>
             ) : null}
           </div>
+          {localNotice ? (
+            <p className="song-local-note" role="status" aria-live="polite">
+              {localNotice}
+            </p>
+          ) : null}
+          {localMatches ? (
+            <div className="song-local-picker" role="group" aria-label="Songs in My Music">
+              <div className="song-local-picker-head">
+                <strong>Choose a match</strong>
+                <button
+                  type="button"
+                  className="song-local-cancel"
+                  onClick={() => {
+                    setLocalMatches(null);
+                    setLocalNotice(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+              <div className="song-local-list">
+                {localMatches.map((track) => (
+                  <button
+                    key={track.id}
+                    type="button"
+                    className="song-local-choice"
+                    onClick={() => playLocal(track, localMatches)}
+                  >
+                    <span className="song-local-choice-main">
+                      <strong>{track.title}</strong>
+                      <span>
+                        {track.artist} · {track.album}
+                      </span>
+                    </span>
+                    <span className="song-local-choice-time">
+                      {formatDuration(track.duration)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : null}
           <ListenLinks detail={detail} />
         </div>
 
@@ -770,6 +871,7 @@ export function SongDetailView() {
 
   return (
     <ReadyMarkup
+      key={detail.id}
       detail={detail}
       artUri={artUri || detail.artUrl || ""}
       lyrics={detailState.lyrics ?? null}

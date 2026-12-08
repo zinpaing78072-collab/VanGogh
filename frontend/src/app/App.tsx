@@ -30,6 +30,7 @@ import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
 import { FavoritesView } from "../components/library/FavoritesView";
 import { CollectionView } from "../components/library/CollectionView";
+import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
@@ -152,6 +153,8 @@ export function App() {
           </section>
         </div>
       </div>
+
+      <FloatingPlayer />
     </>
   );
 }

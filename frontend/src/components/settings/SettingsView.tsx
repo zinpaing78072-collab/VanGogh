@@ -6,6 +6,14 @@ import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
 import { chooseTheme, openThemeCard, useTheme } from "../../theme/theme";
+import {
+  resetMiniPlayerPosition,
+  setMiniStopOnClose,
+  setMiniVisualizer,
+  showMiniPlayer,
+  useMiniPlayer,
+} from "../mymusic/miniPlayer";
+import { usePlayerValue } from "../mymusic/transport";
 
 /**
  * Settings: Appearance (theme chips from the Java registry) and the AI
@@ -108,6 +116,89 @@ function AppearanceCard() {
       >
         {status}
       </p>
+    </section>
+  );
+}
+
+function PlaybackCard() {
+  const mini = useMiniPlayer();
+  const hasTrack = usePlayerValue((player) => player.track !== null);
+
+  return (
+    <section className="settings-card" id="playbackCard" aria-labelledby="playbackCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="playbackCardTitle">
+            Playback
+          </h2>
+          <p className="settings-section-sub">
+            The small player that stays on screen after you leave My Music.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="miniStopLabel">
+            Stop music when the small player closes
+          </span>
+          <p className="settings-hint">
+            When off, closing it only hides the window and playback keeps going.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="miniStopOnClose"
+            aria-labelledby="miniStopLabel"
+            checked={mini.stopOnClose}
+            onChange={(event) => setMiniStopOnClose(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="miniVizLabel">
+            Show the visualizer in the small player
+          </span>
+          <p className="settings-hint">
+            The same spectrum as Now playing, sized for the floating window.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="miniVisualizer"
+            aria-labelledby="miniVizLabel"
+            checked={mini.visualizer}
+            onChange={(event) => setMiniVisualizer(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle-actions">
+        <button
+          type="button"
+          className="settings-btn"
+          id="showMiniPlayer"
+          disabled={!hasTrack}
+          title={hasTrack ? "Show the floating player now" : "Play a track first"}
+          onClick={showMiniPlayer}
+        >
+          Show small player
+        </button>
+        <button
+          type="button"
+          className="settings-btn"
+          id="resetMiniPlayerPosition"
+          onClick={resetMiniPlayerPosition}
+        >
+          Reset position
+        </button>
+      </div>
     </section>
   );
 }
@@ -475,11 +566,12 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
             Settings
           </h1>
           <p className="settings-subtitle">
-            How Van Gogh looks and how it turns a search into recommendations.
+            How Van Gogh looks, plays music, and turns a search into recommendations.
           </p>
         </header>
 
         <AppearanceCard />
+        <PlaybackCard />
         <LlmForm />
       </div>
     </section>
