@@ -166,7 +166,6 @@ export interface SongDetail {
   pageviews: number;
   lyricsState: string;
   artUrl: string;
-  lyrics: LyricsLine[];
   durationSeconds: number;
   audioUrl: string;
   related: RelatedSong[];
@@ -208,6 +207,20 @@ export interface MediaLink {
 export interface LyricsLine {
   time: string;
   text: string;
+}
+
+/**
+ * vangogh/controller/GeniusController.java SongLyricsReply
+ *
+ * The lyrics lookup (LRCLIB) is its own drain: the detail page paints first,
+ * then this lands. `notfound` is an answer, not an error.
+ */
+export interface SongLyricsReply {
+  status: "pending" | "found" | "notfound" | "instrumental" | "error";
+  error: string | null;
+  lines: LyricsLine[];
+  /** True when `lines` carry LRC timings (the gutter and seeking are usable). */
+  timed: boolean;
 }
 
 export interface RelatedSong {
@@ -394,9 +407,7 @@ export interface DetailReply<D> {
 }
 
 /** vangogh/controller/GeniusController.java SongDetailReply */
-export interface SongDetailReply extends DetailReply<SongDetail> {
-  artDataUri: string | null;
-}
+export type SongDetailReply = DetailReply<SongDetail>;
 
 /** vangogh/controller/SettingsController.java LlmSettingsReply */
 export interface LlmSettingsReply {
@@ -507,6 +518,8 @@ export interface CommandMap {
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
+  pollSongDetailArt: { args: Record<string, never>; reply: number };
+  pollSongDetailLyrics: { args: Record<string, never>; reply: SongLyricsReply };
 
   // books
   requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
@@ -594,6 +607,7 @@ export interface EventMap {
   movieDetailArt: DetailArtPayload;
   bookDetailArt: DetailArtPayload;
   gameDetailArt: DetailArtPayload;
+  musicDetailArt: DetailArtPayload;
   /** My Lists artwork; `id` is `form:sourceId`, the store's primary key. */
   libraryArt: ArtworkPayload;
   /** Home rail artwork; `id` is `form:sourceId`. */

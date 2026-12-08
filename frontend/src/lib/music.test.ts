@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   albumGroups,
   filterTracks,
+  findLocalMatches,
   formatDuration,
   formatRuntime,
+  normalizeTitle,
   sortTracks,
   totalDuration,
   type Track,
@@ -99,5 +101,44 @@ describe("albumGroups", () => {
 describe("totalDuration", () => {
   it("adds the known lengths and ignores nothing silently", () => {
     expect(totalDuration(TRACKS)).toBe(790);
+  });
+});
+
+describe("findLocalMatches", () => {
+  const LOCAL: Track[] = [
+    track({ id: "l1", title: "Dreams", artist: "Fleetwood Mac" }),
+    track({ id: "l2", title: "Dreams (2004 Remaster)", artist: "Fleetwood Mac" }),
+    track({ id: "l3", title: "Dreams", artist: "The Cranberries" }),
+    track({ id: "l4", title: "Dreaming", artist: "Someone Else" }),
+  ];
+
+  it("folds case, accents and punctuation", () => {
+    expect(normalizeTitle("  Déjà-Vu (Live!) ")).toBe("deja vu live");
+  });
+
+  it("matches a tag that contains the title or carries the extra suffix", () => {
+    expect(findLocalMatches(LOCAL, "Dreams").map((row) => row.id)).toEqual([
+      "l1",
+      "l3",
+      "l2",
+    ]);
+    expect(findLocalMatches(LOCAL, "DREAMS (2004 Remaster)").map((row) => row.id)).toEqual([
+      "l2",
+      "l1",
+      "l3",
+    ]);
+  });
+
+  it("ranks the same artist above another artist's exact title", () => {
+    expect(findLocalMatches(LOCAL, "Dreams", "Fleetwood Mac").map((row) => row.id)).toEqual([
+      "l1",
+      "l2",
+      "l3",
+    ]);
+  });
+
+  it("returns nothing when the library has no such title", () => {
+    expect(findLocalMatches(LOCAL, "Rumours")).toEqual([]);
+    expect(findLocalMatches(LOCAL, "   ")).toEqual([]);
   });
 });

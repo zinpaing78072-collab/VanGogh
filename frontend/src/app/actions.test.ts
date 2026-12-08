@@ -21,11 +21,13 @@ import {
   openProfilePassword,
   openSettings,
   rememberView,
+  resetSearches,
   saveProfileEdit,
   saveScroll,
   setBrowseArtwork,
   setDetailArt,
   startBrowse,
+  startHomeSearch,
   startProfileEdit,
   toggleAi,
 } from "./actions";
@@ -422,6 +424,40 @@ describe("my music", () => {
     const before = getState();
     closeMyMusic();
     expect(getState()).toBe(before);
+  });
+});
+
+describe("search reset", () => {
+  it("drops every stored query and rewinds forms to trending", () => {
+    startBrowse("movie", "search", "dune");
+    startBrowse("book", "recommend", "Inception (Movie)");
+    startHomeSearch("dune", "search");
+
+    resetSearches();
+
+    const state = getState();
+    expect(state.sessions.movie.browse).toMatchObject({
+      status: "idle",
+      kind: "trending",
+      query: "",
+      items: [],
+    });
+    expect(state.sessions.book.browse).toMatchObject({
+      status: "idle",
+      kind: "trending",
+      query: "",
+    });
+    expect(state.home).toMatchObject({ mode: "set", kind: "trending", query: "", detail: null });
+    expect(state.searchReset).toBe(1);
+  });
+
+  it("leaves a form that is already on trending untouched", () => {
+    finishBrowse("game", [{ id: 2 }]);
+    const game = getState().sessions.game;
+
+    resetSearches();
+
+    expect(getState().sessions.game).toBe(game);
   });
 });
 

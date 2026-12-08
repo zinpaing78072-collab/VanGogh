@@ -11,6 +11,8 @@ import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.llm.Form;
 import vangogh.music.GeniusMusicService;
+import vangogh.music.LyricsLine;
+import vangogh.music.LyricsService;
 import vangogh.music.Song;
 import vangogh.music.SongDetail;
 import vangogh.recommend.PickResolver;
@@ -33,6 +35,7 @@ public class GeniusController {
     private final PickResolver<Song> resolver;
     private final RecommendationService recommendations;
     private final TrendingCache cache;
+    private final LyricsService lyrics;
 
     private final AtomicInteger generation = new AtomicInteger();
 
@@ -45,14 +48,35 @@ public class GeniusController {
 
     private final LatestResult<Either<FetchError, java.util.List<Song>>> pendingData = new LatestResult<>();
 
-    private record DetailOutcome(Either<FetchError, SongDetail> result, String artDataUri) {}
+    private record PendingDetailArt(String slot, String dataUri) {}
 
     private final AtomicInteger detailGeneration = new AtomicInteger();
-    private final LatestResult<DetailOutcome> pendingDetail = new LatestResult<>();
+    private final LatestResult<Either<FetchError, SongDetail>> pendingDetail = new LatestResult<>();
+
+    private final ConcurrentLinkedQueue<PendingDetailArt> detailArtQueue = new ConcurrentLinkedQueue<>();
+    private final AtomicInteger detailArtTotal = new AtomicInteger();
+    private final AtomicInteger detailArtDelivered = new AtomicInteger();
+    private final AtomicInteger detailArtSkipped = new AtomicInteger();
+
+    /**
+     * The lyrics lookup's one slot. Unlike the art queue it is a single value
+     * that stays readable: the drain is idempotent so a page that was away
+     * while the lookup finished still paints the lyrics on return.
+     */
+    private volatile LyricsOutcome lyricsOutcome = LyricsOutcome.pending();
+
+    private record LyricsOutcome(String status, String error,
+                                 java.util.List<LyricsLine> lines, boolean timed) {
+        static LyricsOutcome pending() {
+            return new LyricsOutcome("pending", null, java.util.List.of(), false);
+        }
+    }
 
     public record MusicDataReply(int generation, String status, String error, java.util.List<Song> items) {}
     public record SongDetailReply(int generation, String status, String error,
-                                  SongDetail detail, String artDataUri) {}
+                                  SongDetail detail) {}
+    public record SongLyricsReply(String status, String error,
+                                  java.util.List<LyricsLine> lines, boolean timed) {}
 
     public GeniusController() {
         this(TrendingCache.disabled());
@@ -60,28 +84,35 @@ public class GeniusController {
 
     /** The app's controller: trending snapshots persist under {@code ~/.van-gogh/trending}. */
     public GeniusController(TrendingCache cache) {
-        this(new GeniusMusicService(), newIoPool(), null, cache);
+        this(new GeniusMusicService(), newIoPool(), null, cache, new LyricsService());
     }
 
     /** Package-private constructor used by tests. */
     GeniusController(GeniusMusicService service) {
-        this(service, newIoPool(), null, TrendingCache.disabled());
+        this(service, newIoPool(), null, TrendingCache.disabled(), LyricsService.disabled());
     }
 
     /** Package-private seam: lets a test inject the pool it will shut down. */
     GeniusController(GeniusMusicService service, ExecutorService executor) {
-        this(service, executor, null, TrendingCache.disabled());
+        this(service, executor, null, TrendingCache.disabled(), LyricsService.disabled());
     }
 
     /** Package-private seam: tests inject the engine and its stubbed model call. */
     GeniusController(GeniusMusicService service, ExecutorService executor,
                      RecommendationService recommendations) {
-        this(service, executor, recommendations, TrendingCache.disabled());
+        this(service, executor, recommendations, TrendingCache.disabled(), LyricsService.disabled());
     }
 
     /** Package-private seam: tests inject the engine, its model call and the cache. */
     GeniusController(GeniusMusicService service, ExecutorService executor,
                      RecommendationService recommendations, TrendingCache cache) {
+        this(service, executor, recommendations, cache, LyricsService.disabled());
+    }
+
+    /** Package-private seam: tests inject the lyrics lookup too. */
+    GeniusController(GeniusMusicService service, ExecutorService executor,
+                     RecommendationService recommendations, TrendingCache cache,
+                     LyricsService lyrics) {
         this.service = service;
         this.executor = executor;
         this.resolver = service.resolver();
@@ -89,6 +120,7 @@ public class GeniusController {
                 ? recommendations
                 : new RecommendationService(executor);
         this.cache = cache;
+        this.lyrics = lyrics;
     }
 
     private static ExecutorService newIoPool() {
@@ -220,7 +252,14 @@ public class GeniusController {
     /**
      * Kick off the song-detail fetch and return its generation at once (the UI
      * thread never blocks on network I/O). The page then polls
-     * {@link #pollSongDetail(int)} until the detail or an error arrives.
+     * {@link #pollSongDetail(int)} until the detail or an error arrives, then
+     * {@link #pollSongDetailArt()} for the streamed hero artwork and
+     * {@link #pollSongDetailLyrics()} for the LRCLIB lyrics.
+     *
+     * <p>The hero image is deliberately NOT fetched here: in the old flow the
+     * page waited for the API payload and the image download (with its proxy
+     * failover) before it could paint. The detail is parked as soon as the API
+     * answers; the artwork fans out after it and streams through its own drain.
      *
      * <p>Uses its own generation counter: opening a detail must not supersede a
      * list request (or its poster stream) that is still in flight.
@@ -229,40 +268,121 @@ public class GeniusController {
     public int requestSongDetail(String id) {
         int gen = detailGeneration.incrementAndGet();
         pendingDetail.clear();
+        resetDetailArt();
+        lyricsOutcome = LyricsOutcome.pending();
 
-        Future.of(executor, () -> {
-            Either<FetchError, SongDetail> result = service.songDetail(id);
-            String art = result.isRight()
-                    ? service.posterDataUri(result.get().artUrl()).getOrElse("")
-                    : "";
-            return new DetailOutcome(result, art);
-        }).onComplete(result -> deliverDetail(gen, result));
+        Future.of(executor, () -> service.songDetail(id))
+                .onComplete(result -> deliverDetail(gen, result));
         return gen;
     }
 
-    private void deliverDetail(int gen, Try<DetailOutcome> result) {
+    private void deliverDetail(int gen, Try<Either<FetchError, SongDetail>> result) {
         if (detailGeneration.get() != gen) {
             return;
         }
-        DetailOutcome outcome = result.isFailure()
-                ? new DetailOutcome(
-                        Either.left(new FetchError.Transport("Genius song", result.getCause())), "")
+        Either<FetchError, SongDetail> either = result.isFailure()
+                ? Either.left(new FetchError.Transport("Genius song", result.getCause()))
                 : result.get();
-        pendingDetail.park(gen, outcome);
+
+        // Start the artwork before the drain can hand the page this request, so
+        // the total is in place by the time the page's first art poll runs.
+        either.peek(detail -> queueDetailArt(detail, gen));
+
+        pendingDetail.park(gen, either);
+
+        // The lyrics are a separate upstream (LRCLIB) and a separate drain:
+        // the detail page paints first, the lyrics tile fills in behind it.
+        either.peek(detail -> queueLyrics(detail, gen));
+    }
+
+    /**
+     * The lyrics lookup, in the background. The page polls
+     * {@link #pollSongDetailLyrics()} and shows "not found" when the record is
+     * missing; a lookup failure surfaces as an error, never as fake lyrics.
+     */
+    private void queueLyrics(SongDetail detail, int gen) {
+        Future.run(executor, () -> {
+            LyricsOutcome outcome = lyrics.search(detail.title(), detail.artist()).fold(
+                    error -> new LyricsOutcome(
+                            "error", FetchError.uiMessage(error), java.util.List.of(), false),
+                    result -> new LyricsOutcome(
+                            result.status(), null, result.lines(), result.timed()));
+            if (detailGeneration.get() == gen) {
+                lyricsOutcome = outcome;
+            }
+        });
+    }
+
+    /** Idempotent lyric drain: the latest answer stays readable after it lands. */
+    @KremaCommand
+    public SongLyricsReply pollSongDetailLyrics() {
+        LyricsOutcome outcome = lyricsOutcome;
+        return new SongLyricsReply(
+                outcome.status(), outcome.error(), outcome.lines(), outcome.timed());
+    }
+
+    /** One hero image, in the background; never gates the detail reply. */
+    private void queueDetailArt(SongDetail detail, int gen) {
+        String url = detail.artUrl();
+        boolean hasArt = url != null && !url.isEmpty();
+        detailArtTotal.set(hasArt ? 1 : 0);
+        if (hasArt) {
+            Future.run(executor, () -> fetchDetailArt("art", url, gen));
+        }
+    }
+
+    private void fetchDetailArt(String slot, String url, int gen) {
+        Option<String> uri = service.posterDataUri(url)
+                .filter(ignore -> detailGeneration.get() == gen);
+        if (uri.isEmpty()) {
+            if (detailGeneration.get() == gen) {
+                detailArtSkipped.incrementAndGet();
+            }
+            return;
+        }
+        detailArtQueue.offer(new PendingDetailArt(slot, uri.get()));
     }
 
     @KremaCommand
     public SongDetailReply pollSongDetail(int generation) {
         if (detailGeneration.get() > generation) {
-            return new SongDetailReply(generation, "superseded", null, null, null);
+            return new SongDetailReply(generation, "superseded", null, null);
         }
         return pendingDetail.take(generation).fold(
-                () -> new SongDetailReply(generation, "pending", null, null, null),
-                outcome -> outcome.result().fold(
+                () -> new SongDetailReply(generation, "pending", null, null),
+                either -> either.fold(
                         error -> new SongDetailReply(generation,
-                                "error", FetchError.uiMessage(error), null, null),
-                        detail -> new SongDetailReply(generation,
-                                "done", null, detail, outcome.artDataUri())));
+                                "error", FetchError.uiMessage(error), null),
+                        detail -> new SongDetailReply(generation, "done", null, detail)));
+    }
+
+    /**
+     * The hero-artwork drain: emits one {@code musicDetailArt} event
+     * ({@code {slot, dataUri}}) and returns the outstanding count, or −1 when
+     * the detail's stream is complete.
+     */
+    @KremaCommand
+    public int pollSongDetailArt() {
+        PendingDetailArt pending;
+        while ((pending = detailArtQueue.poll()) != null) {
+            if (events != null) {
+                events.emit("musicDetailArt",
+                        Map.of("slot", pending.slot(), "dataUri", pending.dataUri()));
+            }
+            detailArtDelivered.incrementAndGet();
+        }
+        int outstanding = detailArtTotal.get() - detailArtDelivered.get() - detailArtSkipped.get();
+        if (detailArtQueue.isEmpty() && outstanding <= 0) {
+            return -1;
+        }
+        return Math.max(outstanding, 0);
+    }
+
+    private void resetDetailArt() {
+        detailArtQueue.clear();
+        detailArtTotal.set(0);
+        detailArtDelivered.set(0);
+        detailArtSkipped.set(0);
     }
 
     @KremaCommand

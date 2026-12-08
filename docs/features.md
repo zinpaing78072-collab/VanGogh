@@ -42,6 +42,12 @@ contract.
   form that is already on screen (or submitting an empty search box) fetches
   fresh trending and replaces the snapshot; a failed refresh keeps the old grid
   and reports above it. Search and AI results never touch the snapshot.
+- **A blank poster retries itself.** The backends skip an image they could not
+  fetch, so a finished drain is not a finished page. Home's cached set and
+  My Lists re-arm their own artwork stream twice, with a doubling backoff, which
+  re-fetches only the misses (Home) or serves the stored posters from the
+  database (My Lists); a card that fails three times keeps its placeholder. The
+  browse grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
@@ -58,8 +64,13 @@ contract.
   shuffle/repeat and a five-band equalizer. Now playing opens from the dock track
   and carries the visualizer stage: canvas spectrum, circular and particle modes,
   WaveSurfer waveform, Butterchurn MilkDrop presets and a Three.js scene, each
-  lazily loaded with a canvas fallback. The bundled 60-track demo library is the
-  empty-index fallback, not a second library. See
+  lazily loaded with a canvas fallback. A song detail's primary action searches
+  `local_song` by title: one match plays, several open a chooser, none reports
+  "not found". Leaving My Music keeps playback alive in a floating player:
+  dragged by its grip, closable, maximizable back to My Music, and toggleable
+  between cover and a miniature spectrum. Settings decides whether closing it also stops the
+  music and whether the spectrum is the default view. The bundled 60-track demo
+  library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
 - **Favorites** — a destination of its own: the saved rows filed into named
   collections, with many-to-many membership and an Unfiled lane for starred rows.

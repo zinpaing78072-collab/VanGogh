@@ -28,6 +28,11 @@ import {
   useLocalLibrary,
 } from "./localLibrary";
 import { PlayerDock } from "./PlayerDock";
+import {
+  setMiniStopOnClose,
+  setMiniVisualizer,
+  useMiniPlayer,
+} from "./miniPlayer";
 import { myMusicPlayer, usePlayerValue } from "./transport";
 import { CloseIcon, GripIcon, PauseIcon, PlayIcon } from "./playerIcons";
 import { VisualizerStage } from "./visualizer/VisualizerStage";
@@ -174,6 +179,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const dragFrom = useRef<number | null>(null);
   const local = useLocalLibrary();
   const eq = useEqualizer();
+  const mini = useMiniPlayer();
 
   // A hidden page must not keep the app's Escape handler hostage or resurrect a
   // drawer from a previous visit. Adjust during render (the React-documented
@@ -239,12 +245,9 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   }, [tracks, query, filter, sort.key, sort.direction]);
   const visible = sorted.slice(0, limit);
 
-  // The dock lives only in this view, so hiding it must not leave a hidden
-  // timer running. The transport itself is global so a later audio slice can
-  // keep playing across views.
-  useEffect(() => {
-    if (hidden) myMusicPlayer.pause();
-  }, [hidden]);
+  // Playback deliberately survives leaving this page: the floating player in
+  // App owns the transport outside My Music, and its Settings switch decides
+  // whether closing that window pauses the music.
 
   useEffect(() => {
     if (!toast) return;
@@ -1239,6 +1242,34 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <span>Previous / next: dock buttons</span>
             <span>Shuffle and repeat: dock buttons</span>
             <span>Seek: the scrubber in the dock</span>
+          </div>
+        </section>
+
+        <section className="drawer-section">
+          <h3>Floating player</h3>
+          <p className="drawer-note">
+            Leaving My Music keeps a small player on screen. Drag its grip to move it, press the
+            square to return to My Music, or close it with the ×.
+          </p>
+          <div className="drawer-toggles">
+            <label className="switch">
+              <input
+                type="checkbox"
+                id="mini-stop-on-close"
+                checked={mini.stopOnClose}
+                onChange={(event) => setMiniStopOnClose(event.target.checked)}
+              />{" "}
+              Closing it stops playback
+            </label>
+            <label className="switch">
+              <input
+                type="checkbox"
+                id="mini-visualizer"
+                checked={mini.visualizer}
+                onChange={(event) => setMiniVisualizer(event.target.checked)}
+              />{" "}
+              Show the visualizer
+            </label>
           </div>
         </section>
       </div>

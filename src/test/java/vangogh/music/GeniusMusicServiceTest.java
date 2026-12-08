@@ -267,7 +267,6 @@ class GeniusMusicServiceTest {
         assertEquals("https://images.genius.com/anti-hero.1000x1000x1.jpg", detail.artUrl());
 
         // Dummy media: present, labelled and clearly placeholder length.
-        assertFalse(detail.lyrics().isEmpty());
         assertEquals(DummyMedia.DURATION_SECONDS, detail.durationSeconds());
         assertEquals(DummyMedia.AUDIO_URL, detail.audioUrl());
     }
