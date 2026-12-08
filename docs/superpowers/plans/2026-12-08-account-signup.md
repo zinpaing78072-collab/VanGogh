@@ -209,7 +209,9 @@ as `PasswordResetRepository`):
 - `Either<FetchError, Option<SessionRow>> read()` — the single `id = 1` row,
   absent means logged out.
 - `Either<FetchError, SessionRow> write(long userId, long now)` — validate
-  `now` is epoch seconds (`BadInput` otherwise), then
+  `now` is epoch seconds (`Storage(op, IllegalArgumentException(...))`, the
+  same guard and error shape as `PasswordResetRepository.badTimestamp`; this is
+  a programmer error, not page input, so it is not `BadInput`), then
   `INSERT ... ON CONFLICT(id) DO UPDATE SET user_id = ?, created_at = ?`;
   return the row. A foreign-key failure for an unknown user is `Storage`.
 - `Either<FetchError, Boolean> clear()` — `DELETE FROM session WHERE id = 1`;
@@ -218,7 +220,8 @@ as `PasswordResetRepository`):
 Tests (`@TempDir` database): absent is `none()`; write then read returns the
 user and timestamp; a second write replaces the first; `clear` removes it and a
 repeat is still right `true`; deleting the user cascades the session row;
-a non-epoch `now` is `BadInput` and writes nothing.
+a non-epoch `now` is `Storage` (the same guard as
+`PasswordResetRepository`) and writes nothing.
 
 **Proof:** `mvn -q test -Dtest=SessionRepositoryTest`.
 
