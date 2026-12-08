@@ -14,7 +14,7 @@ six-digit code mailed through [Resend](https://resend.com). This slice ships
 
 ## Quick start
 
-1. Create a Resend account at <https://resend.com> (the free tier is enough).
+1. Create a Resend account at <https://resend.com>.
 2. **API Keys → Create API Key**, sending access, and copy the value — Resend
    shows it once.
 3. Write it to `~/.van-gogh/mail.conf` (`%USERPROFILE%\.van-gogh\mail.conf` on
@@ -30,8 +30,8 @@ six-digit code mailed through [Resend](https://resend.com). This slice ships
    once at startup, so an edit while the app runs changes nothing until the next
    launch.
 
-The key stays on the Java side: no reply contains it, and the page only learns
-that a send succeeded or failed.
+The key stays on the Java side: no reply contains it. The page sees the outcome
+and, when a send fails, the provider's own error text — never the key.
 
 ## Config file
 
@@ -79,8 +79,9 @@ The code rules are constants in `OtpCode`:
   answers `resend: wait a minute before requesting another code`. The hourly
   cap counts spent rows too; it exists to stop the app being used as a relay,
   not to pace the UI.
-- **Mail goes out before the row is issued.** A provider failure leaves no live
-  code and no claimed profile.
+- **Mail goes out before the row is issued.** A failed first send leaves no live
+  code and no claimed profile. A failed *resend* leaves the previous code valid
+  until its own 10 minutes run out, because that code was already delivered.
 - **The password is hashed, never stored.** 8–128 characters, no composition
   rules, no trimming, checked against a bundled breach list, then Argon2id
   (`PasswordHasher`). Codes are stored as salted HMAC-SHA256 (`OtpCode`), never
@@ -113,40 +114,45 @@ Other mail failures are rendered from the provider answer:
 | Text | Meaning |
 |---|---|
 | `Resend failed: HTTP 401 …` | The API key is wrong or revoked |
-| `Resend failed: HTTP 403 …` | `from` is on an unverified domain, or the key lacks sending permission |
+| `Resend failed: HTTP 403 …` | `from` is on an unverified domain, the recipient is not the Resend account's own address while `from` is `onboarding@resend.dev`, or the key lacks sending permission |
 | `Resend failed: HTTP 422 …` | Resend rejected the sender or recipient; check `from` and the address typed |
 | `mail send failed: …` | The request never completed — no network, DNS, or a timeout |
 
-If the gate says `that email already has an account`, the profile row is
-claimed: this slice has no login screen, so use a different address or wait for
-slice 3. Do not hand-edit the row.
+If the signup form says `that email already has an account`, the one profile row
+is already claimed. This slice has no login screen and **a different address will
+not work** — the claim check looks at the row, not the address, so every address
+answers the same. A relaunch does not reopen the form either: the gate reads no
+session and shows "You are signed out". The only recovery is to move
+`~/.van-gogh/vangogh.db` aside (which also loses lists and favourites) and
+relaunch; otherwise wait for slice 3. Do not hand-edit the row.
 
 ## Where the state lives
 
-Everything is in `~/.van-gogh/vangogh.db` (one SQLite file, WAL mode), migrated
-by Flyway from `db/migration`:
+All persisted account state is in `~/.van-gogh/vangogh.db` (one SQLite file,
+WAL mode), migrated by Flyway from `db/migration`:
 
 - `user` — one seeded row with `id = 1`. Signup claims it: `email`,
   `name` and `password_hash` are written once, and a partial unique index on
   `email` enforces one account per address.
 - `password_reset` — one row per mailed code: the HMAC hash, `created_at`,
-  `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a signup
-  row exists only while `user.email IS NULL`, and slice 4 will reuse it for
-  reset codes once the profile is claimed.
+  `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a *live
+  signup code* exists only while `user.email IS NULL`, and slice 4 will reuse it
+  for reset codes once the profile is claimed. Spent rows are never deleted —
+  they are what the hourly send cap counts.
 - `session` — `CHECK (id = 1)`, so it is a switch, not a history: one row means
-  logged in, no row means logged out. Logout (slice 3) and a password change
-  delete it.
+  logged in, no row means logged out. Logout and a password change — both
+  slice 3 — delete it.
 
 ## The session rule in this slice
 
 A confirmed signup writes the session row, and a relaunch reads it back and
 opens straight into the app — **this slice has no login screen**. A relaunch
-*during* signup loses the in-memory pending password, so the gate starts signup
-again; the next send supersedes the old code.
+*during* signup loses the in-memory pending signup (name, email and password
+hash), so the gate starts signup again; the next send supersedes the old code.
 
 Slice 3 replaces resume-on-launch with ask-on-launch plus an `autoResume` opt-in
-(`account.conf`), and adds login, logout, change-password and the account-aware
-profile. Slice 4 adds password reset. Treat the rule above as slice-2 behaviour,
+(`account.conf`), and adds login, logout, change-password and the rest of the
+account-aware profile (email and logout in the editor). Slice 4 adds password reset. Treat the rule above as slice-2 behaviour,
 not a promise about the shipped app.
 
 ## Proof

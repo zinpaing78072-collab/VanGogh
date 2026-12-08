@@ -102,6 +102,7 @@ Course presentation is the goal; these are decisions, not options:
   ride on real tables later.
 
 **Accounts:** slice 2 ships first-run signup and the stored session; slice 3
-adds login, logout, change-password, the account-aware profile and the
-ask-on-launch `autoResume` setting; slice 4 adds password reset. **Backlog:**
+adds login, logout, change-password, the rest of the account-aware profile
+(email and logout in the editor) and the ask-on-launch `autoResume` setting;
+slice 4 adds password reset. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

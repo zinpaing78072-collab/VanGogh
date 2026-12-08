@@ -63,8 +63,8 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 
 First run creates the one profile on this machine: name, email and password,
 confirmed by a six-digit code mailed through Resend. The mail settings live in
-`~/.van-gogh/mail.conf` and are never committed; without a key the gate answers
-`email is not configured; see docs/account.md` and signup cannot complete.
+`~/.van-gogh/mail.conf` and are never committed; without a key the signup form
+still opens but its send fails with `email is not configured; see docs/account.md`.
 Setup, the `onboarding@resend.dev` own-address limit, the code rules and
 troubleshooting: [docs/account.md](docs/account.md).
 
