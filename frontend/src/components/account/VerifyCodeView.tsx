@@ -47,8 +47,11 @@ export function VerifyCodeView() {
   const resend = () => {
     if (busy || seconds > 0) return;
     setLocalError(null);
-    setSeconds(RESEND_COOLDOWN_SECONDS);
-    void submitResend();
+    // The cooldown starts on a real send, not on the click: a failed resend
+    // must leave the button pressable.
+    void submitResend().then((sent) => {
+      if (sent) setSeconds(RESEND_COOLDOWN_SECONDS);
+    });
   };
 
   return (
@@ -78,6 +81,7 @@ export function VerifyCodeView() {
           pattern="[0-9]*"
           ref={codeRef}
           placeholder="000000"
+          autoFocus
           aria-describedby="signupCodeHint signupCodeLine"
         />
         <p className="account-hint" id="signupCodeHint">

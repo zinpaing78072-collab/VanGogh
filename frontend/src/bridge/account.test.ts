@@ -28,7 +28,7 @@ beforeEach(() => {
       id: 7,
       name: "Ada Lovelace",
       email: "ada@example.com",
-      createdAt: 1_700_000_000_000,
+      createdAt: 1_700_000_000,
     },
     notice: null,
   };

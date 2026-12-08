@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { App } from "../../app/App";
 import { getState, resetStore, setState } from "../../app/store";
 import type { AccountReply } from "../../bridge/types";
 import { AccountGate } from "./AccountGate";
@@ -100,7 +101,14 @@ function fillSignUp(email = "vincent@example.com", password = "Starry-Night-1889
 }
 
 describe("AccountGate", () => {
-  it("opens first run on the signup form and keeps the shell unmounted", () => {
+  it("shows the splash while the launch read is in flight", () => {
+    render(<AccountGate />);
+
+    expect(screen.getByText(/opening your gallery/i)).toBeTruthy();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+  });
+
+  it("opens first run on the signup form", () => {
     seed("signup");
     render(<AccountGate />);
 
@@ -108,7 +116,39 @@ describe("AccountGate", () => {
     expect(screen.getByLabelText("Name")).toBeTruthy();
     expect(screen.getByLabelText("Email")).toBeTruthy();
     expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("mounts nothing but the gate before sign-in", async () => {
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /create your profile/i });
+
+    // The shell's hooks would issue their own commands; only the launch read ran.
+    expect(calls.map((call) => call.command)).toEqual(["loadAccount"]);
     expect(screen.queryByRole("navigation")).toBeNull();
+    expect(document.getElementById("searchInput")).toBeNull();
+    expect(document.getElementById("homeView")).toBeNull();
+  });
+
+  it("paints the signed-out placeholder from the launch read", async () => {
+    load = reply("signed-out");
+    render(<App />);
+
+    await screen.findByRole("heading", { name: /you are signed out/i });
+    expect(calls.map((call) => call.command)).toEqual(["loadAccount"]);
+  });
+
+  it("retries the launch read from the error card", async () => {
+    load = reply("error", { error: "The account database is locked." });
+    render(<App />);
+
+    await screen.findByText("The account database is locked.");
+
+    load = reply("signup");
+    fireEvent.click(screen.getByRole("button", { name: /retry/i }));
+
+    await screen.findByRole("heading", { name: /create your profile/i });
+    expect(calls.filter((call) => call.command === "loadAccount")).toHaveLength(2);
   });
 
   it("sends the form to requestSignUp and drains to the code screen", async () => {
@@ -131,6 +171,19 @@ describe("AccountGate", () => {
     expect(getState().account.status).toBe("verify");
     expect(getState().account.pendingEmail).toBe("vincent@example.com");
     expect(calls.some((call) => call.command === "pollSignUp")).toBe(true);
+  });
+
+  it("submits the signup form on Enter", async () => {
+    seed("signup");
+    render(<AccountGate />);
+
+    fillSignUp();
+    const form = screen.getByLabelText("Name").closest("form");
+    expect(form).not.toBeNull();
+    fireEvent.submit(form as HTMLFormElement);
+
+    await screen.findByLabelText("Six-digit code", {}, { timeout: 4000 });
+    expect(calls[0]?.command).toBe("requestSignUp");
   });
 
   it("keeps the wrong code on screen under the error", async () => {
@@ -176,6 +229,27 @@ describe("AccountGate", () => {
     expect(calls[0]).toEqual({ command: "requestResendSignUpCode", args: {} });
     expect(calls.some((call) => call.command === "requestSignUp")).toBe(false);
     expect(getState().account.status).toBe("verify");
+
+    // The cooldown starts only now, on a real send.
+    const button = screen.getByRole("button", {
+      name: /resend in \d+s/i,
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+  });
+
+  it("leaves Resend pressable when the send fails", async () => {
+    resend = reply("error", { error: "The mail service is not configured." });
+    seed("verify", "vincent@example.com");
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+
+    await screen.findByText("The mail service is not configured.", {}, { timeout: 4000 });
+    const button = screen.getByRole("button", {
+      name: /resend code/i,
+    }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    expect(getState().account.busy).toBe(false);
   });
 
   it("says sign-in is coming when a claimed profile has no session", () => {

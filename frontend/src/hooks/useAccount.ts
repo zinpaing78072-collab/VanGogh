@@ -124,30 +124,36 @@ export async function submitSignUp(
   }
 }
 
-/** The code screen's Resend: another mail for the same parked signup. */
-export async function submitResend(): Promise<void> {
+/**
+ * The code screen's Resend: another mail for the same parked signup. Answers
+ * `true` only when a code was actually sent, so the page starts its cooldown on
+ * a real send rather than on the click.
+ */
+export async function submitResend(): Promise<boolean> {
   const seq = ++operationSeq;
   startAccountBusy();
 
   if (!bridgeReady()) {
     failAccount(BRIDGE_NOT_READY);
-    return;
+    return false;
   }
 
   try {
     const generation = await requestResendSignUpCode();
-    if (seq !== operationSeq) return;
+    if (seq !== operationSeq) return false;
 
     const reply = await drain(generation, seq);
-    if (!reply) return;
+    if (!reply) return false;
 
     if (reply.status === "code-sent") {
       accountNotice(reply.notice || "check your inbox for the code");
-    } else {
-      failAccount(reply.error || "Could not send another code.");
+      return true;
     }
+    failAccount(reply.error || "Could not send another code.");
+    return false;
   } catch (error) {
     if (seq === operationSeq) failAccount(failed(error));
+    return false;
   }
 }
 
@@ -170,6 +176,10 @@ export async function submitCode(code: string): Promise<void> {
 
     if (reply.status === "ok" && reply.account) {
       accountConfirmed(reply.account);
+    } else if (reply.status === "ok") {
+      // The service said yes but carried no profile: a contract slip, not a
+      // wrong code. Say so, like `finishAccountLoad` does.
+      failAccount("The account reply carried no user.");
     } else {
       failAccount(reply.error || "That code is not right.");
     }

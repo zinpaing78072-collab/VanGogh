@@ -97,7 +97,7 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
               </h1>
               <p className="profile-member" id="profileMember">
                 Member since{" "}
-                {accountUser
+                {accountUser && Number.isFinite(accountUser.createdAt)
                   ? formatMemberDate(new Date(accountUser.createdAt * 1000).toISOString())
                   : formatMemberDate(profile.createdAt)}
               </p>

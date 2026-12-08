@@ -926,7 +926,11 @@ function patchAccount(
   return account === state.account ? state : { ...state, account };
 }
 
-/** The launch read (or the error card's Retry) is in flight. */
+/**
+ * The launch read (or the error card's Retry) is in flight. `busy` clears here
+ * because a load supersedes any in-flight submit and no drain is left to clear
+ * the form's button.
+ */
 export function startAccountLoad(): void {
   setState((state) =>
     patchAccount(state, (account) => ({
@@ -934,6 +938,7 @@ export function startAccountLoad(): void {
       status: "loading",
       error: null,
       notice: "",
+      busy: false,
     }))
   );
 }
