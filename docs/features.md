@@ -42,6 +42,12 @@ contract.
   form that is already on screen (or submitting an empty search box) fetches
   fresh trending and replaces the snapshot; a failed refresh keeps the old grid
   and reports above it. Search and AI results never touch the snapshot.
+- **A blank poster retries itself.** The backends skip an image they could not
+  fetch, so a finished drain is not a finished page. Home's cached set and
+  My Lists re-arm their own artwork stream twice, with a doubling backoff, which
+  re-fetches only the misses (Home) or serves the stored posters from the
+  database (My Lists); a card that fails three times keeps its placeholder. The
+  browse grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
