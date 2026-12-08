@@ -39,6 +39,8 @@ public final class OtpCode {
 
     private static final String PREFIX = "hmac-sha256";
     private static final String ALGORITHM = "HmacSHA256";
+    /** Exact length of the stored form: prefix, two separators and both hex fields. */
+    private static final int STORED_LENGTH = PREFIX.length() + 1 + SALT_BYTES * 2 + 1 + MAC_BYTES * 2;
 
     private static final SecureRandom SALTS = new SecureRandom();
     private static final HexFormat HEX = HexFormat.of();
@@ -60,7 +62,7 @@ public final class OtpCode {
 
     /** Whether the code matches the stored hash; never throws. */
     public static boolean verify(String code, String stored) {
-        if (isBlank(code) || isBlank(stored)) {
+        if (isBlank(code) || isBlank(stored) || stored.length() != STORED_LENGTH) {
             return false;
         }
         String[] parts = stored.split("\\$", -1);

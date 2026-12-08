@@ -19,17 +19,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class OtpCodeTest {
 
-    private static final Pattern SIX_DIGITS = Pattern.compile("[0-9]{6}");
+    private static final Pattern SIX_ASCII_DIGITS = Pattern.compile("[0-9]{6}");
     private static final Pattern STORED = Pattern.compile("hmac-sha256\\$[0-9a-f]{32}\\$[0-9a-f]{64}");
 
     @Test
-    void generatesSixDigitsIncludingLeadingZeros() {
+    void generatesSixAsciiDigits() {
         SecureRandom random = new SecureRandom();
         Set<String> distinct = new HashSet<>();
 
         for (int i = 0; i < 1000; i++) {
             String code = OtpCode.generate(random);
-            assertTrue(SIX_DIGITS.matcher(code).matches(), code);
+            assertTrue(SIX_ASCII_DIGITS.matcher(code).matches(), code);
             distinct.add(code);
         }
 
@@ -84,7 +84,7 @@ class OtpCodeTest {
 
         String tamperedSalt = parts[0] + "$" + flip(parts[1]) + "$" + parts[2];
         String tamperedMac = parts[0] + "$" + parts[1] + "$" + flip(parts[2]);
-        String tamperedPrefix = "hmac-sha1$" + parts[1] + "$" + parts[2];
+        String tamperedPrefix = "hmac-sha257$" + parts[1] + "$" + parts[2];
 
         assertFalse(OtpCode.verify("012345", tamperedSalt));
         assertFalse(OtpCode.verify("012345", tamperedMac));
@@ -114,6 +114,17 @@ class OtpCodeTest {
         assertFalse(OtpCode.verify("012345", stored + "$"));
         assertFalse(OtpCode.verify("012345", stored + "x"));
         assertFalse(OtpCode.verify("012345", stored.replace("$", "_")));
+        // Longer than any valid stored value; rejected before it is split.
+        assertFalse(OtpCode.verify("012345", "$".repeat(10_000)));
+    }
+
+    @Test
+    void rejectsNonHexInAnOtherwiseWellSizedValue() {
+        String nonHexSalt = "hmac-sha256$" + "z".repeat(32) + "$" + "0".repeat(64);
+        String nonHexMac = "hmac-sha256$" + "0".repeat(32) + "$" + "z".repeat(64);
+
+        assertFalse(OtpCode.verify("012345", nonHexSalt));
+        assertFalse(OtpCode.verify("012345", nonHexMac));
     }
 
     @Test
