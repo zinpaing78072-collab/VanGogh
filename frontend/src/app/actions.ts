@@ -1,7 +1,7 @@
 import { DOMAINS } from "../bridge/domains";
 import type { HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
-import { getState, setState } from "./store";
+import { emptyBrowse, getState, setState } from "./store";
 import type {
   AnySession,
   AppState,
@@ -22,6 +22,8 @@ import type {
  * Named transitions. Async work lives in hooks and calls these; nothing here
  * touches the bridge, so the store stays testable in isolation.
  */
+
+const FORMS: DomainKey[] = ["movie", "music", "book", "game"];
 
 function patchSession(
   state: AppState,
@@ -734,29 +736,66 @@ export function failHomeSet(error: string): void {
 /** Blank submit / Home click: back to the cached set, firing nothing. */
 export function restoreHomeSet(): void {
   setState((state) => {
-    if (state.home.mode === "set" && state.home.status === "ready") {
-      return state.view === "home" ? state : { ...state, view: "home" };
-    }
-    return {
-      ...state,
-      view: "home",
-      home: {
-        ...state.home,
-        mode: "set",
-        query: "",
-        kind: "trending",
-        notice: "",
-        busy: false,
+    const next = resetHomeState(state);
+    return next.view === "home" ? next : { ...next, view: "home" };
+  });
+}
+
+/**
+ * Home back on its cached set, out of any search or detail. The view is left
+ * alone: the sidebar reset uses this while another page is still visible.
+ */
+function resetHomeState(state: AppState): AppState {
+  return patchHome(state, (home) =>
+    home.mode === "set" &&
+    home.status === "ready" &&
+    home.query === "" &&
+    home.kind === "trending" &&
+    home.detail === null &&
+    home.notice === "" &&
+    !home.busy
+      ? home
+      : {
+          ...home,
+          mode: "set",
+          query: "",
+          kind: "trending",
+          notice: "",
+          busy: false,
+          detail: null,
+          detailForm: null,
+          rows: {
+            movie: homeRow("ready", home.setRows.movie),
+            music: homeRow("ready", home.setRows.music),
+            book: homeRow("ready", home.setRows.book),
+            game: homeRow("ready", home.setRows.game),
+          },
+        }
+  );
+}
+
+/**
+ * The sidebar's double-click reset: every stored query is dropped. Home goes
+ * back to its cached set, and a form that carried a search is rewound to a
+ * blank trending browse, so its next visit loads trending afresh instead of
+ * restoring a stale grid under an empty search box.
+ */
+export function resetSearches(): void {
+  setState((state) => {
+    let next = resetHomeState(state);
+    for (const key of FORMS) {
+      const session = next.sessions[key];
+      if (session.browse.kind === "trending" && session.browse.query === "") continue;
+      next = patchSession(next, key, () => ({
+        browse: emptyBrowse(browseTitle(key, "trending")) as AnySession["browse"],
         detail: null,
-        detailForm: null,
-        rows: {
-          movie: homeRow("ready", state.home.setRows.movie),
-          music: homeRow("ready", state.home.setRows.music),
-          book: homeRow("ready", state.home.setRows.book),
-          game: homeRow("ready", state.home.setRows.game),
-        },
-      },
-    };
+        view: "browse",
+        scrollY: 0,
+      }) as AnySession);
+    }
+    // The box is uncontrolled, so the Header needs a nudge even when the
+    // stored query was already empty but the user had typed without submitting.
+    return { ...next, searchReset: state.searchReset + 1 };
   });
 }
 

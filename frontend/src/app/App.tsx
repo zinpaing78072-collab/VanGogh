@@ -12,7 +12,7 @@ import {
   openMyMusic,
   openSettings,
 } from "./actions";
-import { switchDomain, switchHome } from "./navigation";
+import { navDomain, navHome } from "./navigation";
 import { useStore } from "./store";
 import { useArtwork } from "../hooks/useArtwork";
 import { useContent } from "../hooks/useContent";
@@ -87,8 +87,8 @@ export function App() {
           activeDomain={domain}
           view={view}
           homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
-          onHome={switchHome}
-          onSelect={switchDomain}
+          onHome={navHome}
+          onSelect={navDomain}
           onSettings={openSettings}
           onLibrary={openLibrary}
           onFavorites={openFavorites}

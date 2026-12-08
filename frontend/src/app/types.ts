@@ -182,6 +182,8 @@ export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
   ai: boolean;
+  /** Bumped by the sidebar's double-click reset to empty the search box. */
+  searchReset: number;
   sessions: Sessions;
   /** Which view Settings was opened over, so Cancel/Escape can return. */
   settingsReturn: ViewKind;
