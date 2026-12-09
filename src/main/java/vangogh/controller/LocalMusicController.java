@@ -3,6 +3,8 @@ package vangogh.controller;
 import build.krema.core.KremaCommand;
 import vangogh.error.FetchError;
 import vangogh.localmusic.LocalMusicService;
+import vangogh.localmusic.LocalSongTagsBatch;
+import vangogh.storage.model.LocalSong;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -35,11 +37,11 @@ public class LocalMusicController {
         this.local = local;
     }
 
-    /** Every indexed path plus the media-server prefix the page streams from. */
+    /** Every indexed row (path plus cached tags) and the media-server prefix. */
     @KremaCommand
     public LocalMusicReply loadLocalMusic() {
-        return local.list().fold(LocalMusicController::errorReply, uris ->
-                new LocalMusicReply("ok", null, local.baseUrl(), uris.toJavaList()));
+        return local.list().fold(LocalMusicController::errorReply, rows ->
+                new LocalMusicReply("ok", null, local.baseUrl(), rows.toJavaList()));
     }
 
     /** Starts a recursive scan; returns the generation to poll. */
@@ -72,6 +74,18 @@ public class LocalMusicController {
     @KremaCommand
     public LocalMusicReply removeLocalSong(String uri) {
         return local.remove(uri).fold(LocalMusicController::fromError, removed -> reload());
+    }
+
+    /**
+     * Saves the tags the page just read. The page batches a whole hydrate pass
+     * into one call, so a large import is one SQLite transaction rather than a
+     * command per track.
+     */
+    @KremaCommand
+    public LocalTagsReply saveLocalSongTags(LocalSongTagsBatch batch) {
+        return local.saveTags(batch.tags()).fold(
+                error -> new LocalTagsReply("error", FetchError.uiMessage(error), 0),
+                saved -> new LocalTagsReply("ok", null, saved));
     }
 
     @KremaCommand
@@ -108,8 +122,8 @@ public class LocalMusicController {
     }
 
     private LocalMusicReply reload() {
-        return local.list().fold(LocalMusicController::errorReply, uris ->
-                new LocalMusicReply("ok", null, local.baseUrl(), uris.toJavaList()));
+        return local.list().fold(LocalMusicController::errorReply, rows ->
+                new LocalMusicReply("ok", null, local.baseUrl(), rows.toJavaList()));
     }
 
     private static LocalMusicReply errorReply(FetchError error) {
@@ -121,7 +135,9 @@ public class LocalMusicController {
     }
 
     public record LocalMusicReply(
-            String status, String error, String baseUrl, java.util.List<String> songs) {}
+            String status, String error, String baseUrl, java.util.List<LocalSong> songs) {}
+
+    public record LocalTagsReply(String status, String error, int saved) {}
 
     public record LocalScanReply(
             int generation, String status, String error,

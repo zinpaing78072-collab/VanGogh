@@ -6,6 +6,8 @@ import vangogh.error.FetchError;
 import vangogh.storage.Database;
 import vangogh.storage.LocalSongRepository;
 import vangogh.storage.UserRepository;
+import vangogh.storage.model.LocalSong;
+import vangogh.storage.model.LocalSongTags;
 
 import java.io.BufferedOutputStream;
 import java.io.IOException;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Locale;
@@ -30,8 +33,9 @@ import java.util.regex.Pattern;
  *
  * <p>A scan walks the chosen folder without following hidden directories,
  * keeps the playable extensions, and inserts every path idempotently. Tags are
- * not stored here: the page reads them with music-metadata from the served
- * file, so editing a tag in another app is reflected immediately.
+ * read once in the page with music-metadata, then saved into {@code local_song}
+ * through {@link #saveTags}; a later launch reads the rows instead of reopening
+ * every file. Editing a tag in another app shows up after the next read.
  *
  * <p>Dropped files have no absolute path in a webview, so the page uploads
  * them in chunks; the service writes them under {@code ~/.van-gogh/music} and
@@ -74,7 +78,7 @@ public final class LocalMusicService implements AutoCloseable {
                 .getOrElseThrow(error -> new IllegalStateException(FetchError.uiMessage(error)))
                 .id();
         this.media = startMediaServer();
-        songs.list(userId).forEach(uris -> uris.forEach(uri -> allowed.add(fileOf(uri))));
+        songs.list(userId).forEach(rows -> rows.forEach(row -> allowed.add(fileOf(row.uri()))));
     }
 
     public String baseUrl() {
@@ -85,8 +89,21 @@ public final class LocalMusicService implements AutoCloseable {
         return allowed.contains(file);
     }
 
-    public Either<FetchError, List<String>> list() {
-        return songs.list(userId).peek(uris -> uris.forEach(uri -> allowed.add(fileOf(uri))));
+    /** Every indexed row, tags included; the page streams each row's {@code uri}. */
+    public Either<FetchError, List<LocalSong>> list() {
+        return songs.list(userId)
+                .peek(rows -> rows.forEach(row -> allowed.add(fileOf(row.uri()))));
+    }
+
+    /**
+     * Saves the tags the page read, as one transaction. Called once per hydrate
+     * pass with every track whose tags were just read.
+     */
+    public Either<FetchError, Integer> saveTags(java.util.List<LocalSongTags> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return Either.right(0);
+        }
+        return songs.saveTags(userId, List.ofAll(tags), Instant.now().getEpochSecond());
     }
 
     /** Recursively finds playable files under {@code folder} and indexes them. */

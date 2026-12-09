@@ -56,8 +56,9 @@ contract.
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
 - **My Music** — a local library indexed in `local_song`. Import a folder or
-  drop files: dropped audio is copied under `~/.van-gogh/music`, tags and covers
-  are read with music-metadata, and the row is streamed back through a
+  drop files: dropped audio is copied under `~/.van-gogh/music`; tags are read
+  with music-metadata once, saved back into the row, and covers are read from
+  the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
   genre/folder views, a play queue with drag-to-reorder and per-row remove
   (Clear all drops every indexed path), and the dock with seek, volume, speed,
