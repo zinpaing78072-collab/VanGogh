@@ -32,6 +32,16 @@
             <artifactId>vavr</artifactId>
             <version>1.0.1</version>
         </dependency>
+        <!-- HTTP transport. The JDK client connects to the first address a name
+             resolves to and gives up when that edge stalls, which on this
+             network is a coin flip for api.igdb.com. OkHttp walks the whole
+             address list, so one dead edge costs a connect timeout, not the
+             request. -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp</artifactId>
+            <version>4.12.0</version>
+        </dependency>
         <!-- LLM transport: official OpenAI Java SDK. The base URL is overridden
              per request config, so any OpenAI-compatible endpoint (OpenRouter,
              local servers) works without a second client implementation. -->
