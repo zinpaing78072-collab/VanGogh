@@ -1727,6 +1727,15 @@
             if (command === "saveLocalSongTags") {
                 return Promise.resolve(saveLocalSongTagsMock());
             }
+            if (command === "addLocalMusicFiles") {
+                // The preview has no Java index to write to; acknowledge the
+                // picked paths so the UI returns to the demo library.
+                return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "dialog:openFiles" || command === "dialog:selectFolder") {
+                // Cancelling the picker is the honest preview behaviour.
+                return Promise.resolve(null);
+            }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());
             }
