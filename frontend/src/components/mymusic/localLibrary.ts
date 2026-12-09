@@ -1,12 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { parseBuffer, selectCover } from "music-metadata";
 import {
-  appendLocalMusicImport,
-  beginLocalMusicImport,
-  cancelLocalMusicImport,
+  addLocalMusicFiles,
+  chooseMusicFiles,
   chooseMusicFolder,
   clearLocalMusic,
-  finishLocalMusicImport,
   loadLocalMusic,
   pollLocalMusicScan,
   removeLocalSong,
@@ -27,6 +25,10 @@ import { messageOf } from "../../lib/format";
  * `tagsReadAt` is 0 (created before the metadata columns, or a failed read) are
  * read here and filled in; embedded covers are still read from the file because
  * they are not stored in the database.
+ *
+ * <p>Every row is a reference to the original file. Folder scans recurse on
+ * the Java side, and a drop opens the native picker because a webview drop
+ * exposes bytes but never the dropped path.
  */
 
 export type LocalMusicStatus =
@@ -50,31 +52,6 @@ export interface LocalLibraryState {
   lastScan: { folder: string; scanned: number; added: number } | null;
 }
 
-export interface DroppedFile {
-  file: File;
-  /** Relative path when the drop came from a folder walk. */
-  name: string;
-}
-
-/** Extensions the server accepts and the webview can usually decode. */
-export const AUDIO_EXTENSIONS = new Set([
-  "mp3",
-  "m4a",
-  "m4b",
-  "aac",
-  "flac",
-  "ogg",
-  "oga",
-  "opus",
-  "wav",
-  "webm",
-  "wma",
-  "aiff",
-  "aif",
-  "mid",
-  "midi",
-]);
-
 const MIME: Record<string, string> = {
   mp3: "audio/mpeg",
   m4a: "audio/mp4",
@@ -95,7 +72,6 @@ const MIME: Record<string, string> = {
 
 /** Enough for ID3v2 artwork and FLAC/Vorbis blocks without reading whole files. */
 const MAX_TAG_BYTES = 2 * 1024 * 1024;
-const IMPORT_CHUNK = 1024 * 1024;
 const READ_CONCURRENCY = 4;
 /** Rows per one-shot tag write; keeps one IPC payload small. */
 const SAVE_CHUNK = 500;
@@ -194,113 +170,43 @@ async function scanFolder(folder: string): Promise<void> {
   }
 }
 
-/** Drops become real files under the app's music folder, then normal rows. */
-export async function importDroppedFiles(files: DroppedFile[]): Promise<void> {
-  const playable = files.filter((item) => isPlayableName(item.name));
-  if (playable.length === 0) {
-    publish({ status: state.status === "idle" ? "ready" : state.status, error: null });
+/**
+ * Opens the native multi-file picker and indexes the chosen originals in
+ * place. Nothing is copied: the drop path lands here because a webview drop
+ * exposes bytes but never the original path.
+ */
+export async function importMusicFiles(): Promise<void> {
+  let picked: string[] | null;
+  try {
+    picked = await chooseMusicFiles();
+  } catch (error) {
+    publish({ status: "error", error: messageOf(error), progress: "" });
     return;
   }
-  publish({ status: "importing", error: null, progress: "Importing 0/" + playable.length });
-  let saved = 0;
+  if (!picked || picked.length === 0) return;
+  publish({
+    status: "importing",
+    error: null,
+    progress: `Adding ${picked.length} file${picked.length === 1 ? "" : "s"}…`,
+  });
   try {
-    for (let index = 0; index < playable.length; index += 1) {
-      const item = playable[index] as DroppedFile;
-      publish({
-        progress: `Importing ${index + 1}/${playable.length} · ${baseName(item.name)}`,
-      });
-      await uploadOne(item);
-      saved += 1;
+    const reply = await addLocalMusicFiles(picked);
+    if (reply.status !== "ok") {
+      throw new Error(reply.error ?? "Could not add the files.");
     }
-    publish({ progress: saved === 1 ? "Imported 1 file" : `Imported ${saved} files` });
+    publish({ progress: picked.length === 1 ? "Added 1 file" : `Added ${picked.length} files` });
     await reload();
   } catch (error) {
     publish({ status: "error", error: messageOf(error), progress: "" });
   }
 }
 
-async function uploadOne(item: DroppedFile): Promise<void> {
-  const start = await beginLocalMusicImport(item.name);
-  const importId = start.importId;
-  if (start.status !== "ok" || !importId) {
-    throw new Error(start.error ?? "Could not start the import.");
+/** True when the drop carries at least one directory entry. */
+export function dropHasFolder(dataTransfer: DataTransfer): boolean {
+  for (const item of Array.from(dataTransfer.items ?? [])) {
+    if (item.webkitGetAsEntry?.()?.isDirectory) return true;
   }
-  try {
-    for (let offset = 0; offset < item.file.size; offset += IMPORT_CHUNK) {
-      const blob = item.file.slice(offset, offset + IMPORT_CHUNK);
-      const data = await blobToBase64(blob);
-      const appended = await appendLocalMusicImport(importId, data);
-      if (appended.status !== "ok") {
-        throw new Error(appended.error ?? "Could not write the imported file.");
-      }
-    }
-    const finished = await finishLocalMusicImport(importId);
-    if (finished.status !== "ok" || !finished.uri) {
-      throw new Error(finished.error ?? "Could not save the imported file.");
-    }
-  } catch (error) {
-    await cancelLocalMusicImport(importId).catch(() => undefined);
-    throw error;
-  }
-}
-
-/** Files and folders from an HTML drop, walking folder entries recursively. */
-export async function filesFromDataTransfer(dataTransfer: DataTransfer): Promise<DroppedFile[]> {
-  const out: DroppedFile[] = [];
-  const seen = new Set<string>();
-  const add = (file: File, name: string): void => {
-    if (!isPlayableName(name)) return;
-    const key = `${name}|${file.size}|${file.lastModified}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ file, name });
-  };
-
-  const entries = Array.from(dataTransfer.items ?? [])
-    .map((item) => item.webkitGetAsEntry?.() ?? null)
-    .filter((entry): entry is FileSystemEntry => entry !== null);
-  for (const entry of entries) {
-    await walkEntry(entry, "", add);
-  }
-  // Some hosts expose `files` but no entries (old webviews, shortcuts).
-  Array.from(dataTransfer.files ?? []).forEach((file) => {
-    add(file, file.webkitRelativePath || file.name);
-  });
-  return out;
-}
-
-async function walkEntry(
-  entry: FileSystemEntry,
-  prefix: string,
-  add: (file: File, name: string) => void
-): Promise<void> {
-  if (entry.isFile) {
-    const file = await fileOf(entry as FileSystemFileEntry);
-    add(file, prefix + entry.name);
-    return;
-  }
-  if (!entry.isDirectory) return;
-  const reader = (entry as FileSystemDirectoryEntry).createReader();
-  const children = await new Promise<FileSystemEntry[]>((resolve, reject) => {
-    const all: FileSystemEntry[] = [];
-    const read = (): void => {
-      reader.readEntries((batch) => {
-        if (batch.length === 0) resolve(all);
-        else {
-          all.push(...batch);
-          read();
-        }
-      }, reject);
-    };
-    read();
-  });
-  for (const child of children) {
-    await walkEntry(child, prefix + entry.name + "/", add);
-  }
-}
-
-function fileOf(entry: FileSystemFileEntry): Promise<File> {
-  return new Promise((resolve, reject) => entry.file(resolve, reject));
+  return false;
 }
 
 /** Removes every indexed row; the audio files themselves are untouched. */
@@ -410,7 +316,10 @@ async function hydrate(rows: LocalSong[], baseUrl: string): Promise<void> {
   show();
   publish({
     status: "ready",
-    progress: state.progress.startsWith("Imported") ? state.progress : "",
+    progress:
+      state.progress.startsWith("Added") || state.progress.startsWith("Imported")
+        ? state.progress
+        : "",
   });
   void loadCovers(rows, baseUrl, run);
 }
@@ -600,12 +509,6 @@ export function folderName(folder: string): string {
   return index >= 0 ? folder.slice(index + 1) : folder;
 }
 
-export function isPlayableName(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return AUDIO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
-}
-
 function mimeOf(uri: string): string {
   const dot = uri.lastIndexOf(".");
   return dot < 0 ? "" : MIME[uri.slice(dot + 1).toLowerCase()] ?? "";
@@ -631,19 +534,6 @@ function clearCache(): void {
   for (const url of coverUrls) URL.revokeObjectURL(url);
   coverUrls.clear();
   trackCache.clear();
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the dropped file."));
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve(comma < 0 ? "" : result.slice(comma + 1));
-    };
-    reader.readAsDataURL(blob);
-  });
 }
 
 function delay(ms: number): Promise<void> {

@@ -84,6 +84,37 @@ class LocalMusicServiceTest {
     }
 
     @Test
+    void aScanReachesNestedSubfolders() throws Exception {
+        Path root = Files.createDirectories(temp.resolve("library"));
+        Path deep = Files.createDirectories(root.resolve("artist").resolve("album"));
+        Path nested = deep.resolve("deep.mp3");
+        Path top = root.resolve("top.mp3");
+        Files.write(nested, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+        Files.write(top, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+
+        LocalMusicService service = open();
+        assertTrue(service.scan(root.toString()).isRight());
+        assertEquals(List.of(nested.toString(), top.toString()).sorted(),
+                service.list().get().map(LocalSong::uri).sorted());
+    }
+
+    @Test
+    void pickedFilesAreIndexedInPlaceWithoutCopying() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("picked"));
+        Path song = folder.resolve("reference.mp3");
+        Path notes = folder.resolve("notes.txt");
+        Files.write(song, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(notes, "not audio");
+
+        LocalMusicService service = open();
+        Either<?, LocalMusicService.ScanSummary> added = service.addFiles(
+                java.util.List.of(song.toString(), notes.toString()));
+        assertTrue(added.isRight(), () -> "addFiles failed: " + added);
+        assertEquals(1, added.get().added());
+        assertEquals(List.of(song.toString()), service.list().get().map(LocalSong::uri));
+    }
+
+    @Test
     void removeAndClearDropTheRows() throws Exception {
         Path folder = Files.createDirectories(temp.resolve("album"));
         Path song = folder.resolve("track.mp3");

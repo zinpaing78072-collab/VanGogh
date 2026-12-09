@@ -504,20 +504,6 @@ export interface LocalScanReply {
   added: number;
 }
 
-/** vangogh/controller/LocalMusicController.java LocalImportStartReply */
-export interface LocalImportStartReply {
-  status: string;
-  error: string | null;
-  importId: string | null;
-}
-
-/** vangogh/controller/LocalMusicController.java LocalImportReply */
-export interface LocalImportReply {
-  status: string;
-  error: string | null;
-  uri: string | null;
-}
-
 // --------------------------------------------------------------------- events
 
 /** Artwork drain events (browse grids and the detail streams). */
@@ -611,19 +597,21 @@ export interface CommandMap {
   pollLocalMusicScan: { args: { generation: number }; reply: LocalScanReply };
   removeLocalSong: { args: { uri: string }; reply: LocalMusicReply };
   clearLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
-  beginLocalMusicImport: { args: { name: string }; reply: LocalImportStartReply };
-  appendLocalMusicImport: {
-    args: { importId: string; data: string };
-    reply: LocalImportReply;
-  };
-  finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
-  cancelLocalMusicImport: { args: { importId: string }; reply: void };
+  addLocalMusicFiles: { args: { paths: string[] }; reply: LocalMusicReply };
   saveLocalSongTags: { args: { tags: LocalSongTag[] }; reply: LocalTagsReply };
 
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
     args: { title?: string; defaultPath?: string };
     reply: string | null;
+  };
+  "dialog:openFiles": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string[] | null;
   };
 
   // home

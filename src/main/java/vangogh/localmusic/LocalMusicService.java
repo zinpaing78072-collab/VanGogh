@@ -9,37 +9,37 @@ import vangogh.storage.UserRepository;
 import vangogh.storage.model.LocalSong;
 import vangogh.storage.model.LocalSongTags;
 
-import java.io.BufferedOutputStream;
 import java.io.IOException;
-import java.io.OutputStream;
+import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Set;
-import java.util.UUID;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.regex.Pattern;
 
 /**
  * Local music library: recursive folder scan, the {@code local_song} index, and
  * the loopback media server the page streams from.
  *
- * <p>A scan walks the chosen folder without following hidden directories,
- * keeps the playable extensions, and inserts every path idempotently. Tags are
- * read once in the page with music-metadata, then saved into {@code local_song}
- * through {@link #saveTags}; a later launch reads the rows instead of reopening
- * every file. Editing a tag in another app shows up after the next read.
+ * <p>A scan walks the chosen folder recursively (following junctions and
+ * symlinks, but never descending into hidden directories), keeps the playable
+ * extensions, and inserts every path idempotently. Tags are read once in the
+ * page with music-metadata, then saved into {@code local_song} through
+ * {@link #saveTags}; a later launch reads the rows instead of reopening every
+ * file. Editing a tag in another app shows up after the next read.
  *
- * <p>Dropped files have no absolute path in a webview, so the page uploads
- * them in chunks; the service writes them under {@code ~/.van-gogh/music} and
- * indexes the resulting path exactly like a scanned file.
+ * <p>Files are always referenced in place: the index stores the absolute path
+ * and the media server streams it, so nothing is copied into the app's own
+ * folder. A webview drop cannot expose the dropped file's path, so the page
+ * opens the native file picker and hands the chosen paths to {@link #addFiles}.
  */
 public final class LocalMusicService implements AutoCloseable {
 
@@ -48,29 +48,10 @@ public final class LocalMusicService implements AutoCloseable {
             "mp3", "m4a", "m4b", "aac", "flac", "ogg", "oga", "opus",
             "wav", "webm", "wma", "aiff", "aif", "mid", "midi");
 
-    private static final Path MUSIC_DIR =
-            Path.of(System.getProperty("user.home"), ".van-gogh", "music");
-    private static final Path IMPORT_DIR = MUSIC_DIR.resolve(".imports");
-    private static final int MAX_NAME = 160;
-    private static final Pattern UNSAFE = Pattern.compile("[<>:\"|?*\\p{Cntrl}]");
-
     private final LocalSongRepository songs;
     private final long userId;
     private final Set<Path> allowed = ConcurrentHashMap.newKeySet();
-    private final ConcurrentHashMap<String, ImportSession> imports = new ConcurrentHashMap<>();
     private final LocalMediaServer media;
-
-    private static final class ImportSession {
-        private final String name;
-        private final Path temp;
-        private final OutputStream output;
-
-        private ImportSession(String name, Path temp, OutputStream output) {
-            this.name = name;
-            this.temp = temp;
-            this.output = output;
-        }
-    }
 
     public LocalMusicService(Database database) {
         this.songs = new LocalSongRepository(database);
@@ -106,7 +87,11 @@ public final class LocalMusicService implements AutoCloseable {
         return songs.saveTags(userId, List.ofAll(tags), Instant.now().getEpochSecond());
     }
 
-    /** Recursively finds playable files under {@code folder} and indexes them. */
+    /**
+     * Recursively finds playable files under {@code folder} and indexes them.
+     * Junctions and directory symlinks are followed, so a music root that links
+     * to albums on another drive scans like the real tree.
+     */
     public Either<FetchError, ScanSummary> scan(String folder) {
         if (folder == null || folder.isBlank()) {
             return Either.left(new FetchError.BadInput("folder", "Choose a music folder first."));
@@ -123,7 +108,8 @@ public final class LocalMusicService implements AutoCloseable {
 
         ArrayList<Path> found = new ArrayList<>();
         try {
-            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+            Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE,
+                    new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
                     if (!dir.equals(root) && dir.getFileName() != null
@@ -143,8 +129,8 @@ public final class LocalMusicService implements AutoCloseable {
 
                 @Override
                 public FileVisitResult visitFileFailed(Path file, IOException error) {
-                    // A locked file or a permission-denied subfolder must not
-                    // abort the whole import.
+                    // A locked file, a permission-denied subfolder or a symlink
+                    // loop must not abort the whole import.
                     return FileVisitResult.CONTINUE;
                 }
             });
@@ -152,11 +138,46 @@ public final class LocalMusicService implements AutoCloseable {
             return Either.left(new FetchError.Storage("scan " + root, error));
         }
 
-        found.sort((left, right) -> left.toString().compareToIgnoreCase(right.toString()));
+        found.sort(Comparator.comparing(Path::toString, String.CASE_INSENSITIVE_ORDER));
         List<String> uris = List.ofAll(found).map(Path::toString);
         int scanned = uris.size();
         return songs.addAll(userId, uris)
                 .map(added -> new ScanSummary(root.toString(), scanned, added))
+                .peek(summary -> uris.forEach(uri -> allowed.add(fileOf(uri))));
+    }
+
+    /**
+     * Indexes files chosen in the native picker, in place. This is the
+     * "reference instead of copy" path: the original paths are stored as-is and
+     * the media server streams them, so the app keeps no second copy.
+     */
+    public Either<FetchError, ScanSummary> addFiles(java.util.List<String> paths) {
+        if (paths == null || paths.isEmpty()) {
+            return Either.left(new FetchError.BadInput("files", "Choose at least one audio file."));
+        }
+        TreeSet<Path> picked = new TreeSet<>(
+                Comparator.comparing(Path::toString, String.CASE_INSENSITIVE_ORDER));
+        for (String raw : paths) {
+            if (raw == null || raw.isBlank()) continue;
+            try {
+                Path file = Path.of(raw).toAbsolutePath().normalize();
+                if (Files.isRegularFile(file) && isPlayable(file)) {
+                    picked.add(file);
+                }
+            } catch (RuntimeException invalid) {
+                // Skip a malformed entry; the rest of the selection still adds.
+            }
+        }
+        if (picked.isEmpty()) {
+            return Either.left(new FetchError.BadInput(
+                    "files", "The selection had no playable audio files."));
+        }
+        List<String> uris = List.ofAll(picked).map(Path::toString);
+        int scanned = uris.size();
+        String folder = picked.first().getParent() == null
+                ? "" : picked.first().getParent().toString();
+        return songs.addAll(userId, uris)
+                .map(added -> new ScanSummary(folder, scanned, added))
                 .peek(summary -> uris.forEach(uri -> allowed.add(fileOf(uri))));
     }
 
@@ -168,73 +189,6 @@ public final class LocalMusicService implements AutoCloseable {
         return songs.clear(userId).peek(removed -> allowed.clear());
     }
 
-    // ------------------------------------------------------- dropped files
-
-    public Either<FetchError, String> beginImport(String name) {
-        try {
-            Files.createDirectories(IMPORT_DIR);
-            String id = UUID.randomUUID().toString();
-            Path temp = IMPORT_DIR.resolve(id + ".part");
-            OutputStream output = new BufferedOutputStream(Files.newOutputStream(
-                    temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING,
-                    StandardOpenOption.WRITE), 64 * 1024);
-            imports.put(id, new ImportSession(
-                    name == null || name.isBlank() ? "track" : name, temp, output));
-            return Either.right(id);
-        } catch (IOException error) {
-            return Either.left(new FetchError.Storage("begin import", error));
-        }
-    }
-
-    public Either<FetchError, Boolean> appendImport(String id, String data) {
-        ImportSession session = imports.get(id);
-        if (session == null) {
-            return Either.left(new FetchError.BadInput("import", "That import expired."));
-        }
-        if (data == null || data.isEmpty()) {
-            return Either.right(true);
-        }
-        try {
-            byte[] bytes = Base64.getDecoder().decode(data);
-            session.output.write(bytes);
-            return Either.right(true);
-        } catch (IOException | IllegalArgumentException error) {
-            cancelImport(id);
-            return Either.left(new FetchError.Storage("write import", error));
-        }
-    }
-
-    public Either<FetchError, String> finishImport(String id) {
-        ImportSession session = imports.remove(id);
-        if (session == null) {
-            return Either.left(new FetchError.BadInput("import", "That import expired."));
-        }
-        try {
-            session.output.close();
-            Path target = uniqueTarget(session.name);
-            Files.createDirectories(target.getParent());
-            Files.move(session.temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            String uri = target.toAbsolutePath().normalize().toString();
-            return songs.addAll(userId, List.of(uri))
-                    .peek(added -> allowed.add(target.toAbsolutePath().normalize()))
-                    .map(added -> uri);
-        } catch (IOException error) {
-            deleteQuietly(session.temp);
-            return Either.left(new FetchError.Storage("save import", error));
-        }
-    }
-
-    public void cancelImport(String id) {
-        ImportSession session = imports.remove(id);
-        if (session == null) return;
-        try {
-            session.output.close();
-        } catch (IOException ignored) {
-            // Best effort: the temp file is deleted below.
-        }
-        deleteQuietly(session.temp);
-    }
-
     // ------------------------------------------------------------- helpers
 
     public static boolean isPlayable(Path file) {
@@ -244,52 +198,11 @@ public final class LocalMusicService implements AutoCloseable {
                 name.substring(dot + 1).toLowerCase(Locale.ROOT));
     }
 
-    /** The page's relative name becomes a safe path under the app's music folder. */
-    private static Path uniqueTarget(String rawName) {
-        String cleaned = rawName.replace('\\', '/');
-        String[] parts = cleaned.split("/");
-        Path relative = MUSIC_DIR;
-        for (String part : parts) {
-            if (part == null) continue;
-            String segment = UNSAFE.matcher(part).replaceAll("_").strip();
-            while (segment.endsWith(".") || segment.endsWith(" ")) {
-                segment = segment.substring(0, segment.length() - 1);
-            }
-            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) continue;
-            if (segment.length() > MAX_NAME) segment = segment.substring(0, MAX_NAME);
-            relative = relative.resolve(segment);
-        }
-        if (relative.equals(MUSIC_DIR)) relative = MUSIC_DIR.resolve("track");
-        Path normalized = relative.toAbsolutePath().normalize();
-        if (!normalized.startsWith(MUSIC_DIR.toAbsolutePath().normalize())) {
-            normalized = MUSIC_DIR.resolve("track");
-        }
-        return withSuffix(normalized, 1);
-    }
-
-    private static Path withSuffix(Path target, int attempt) {
-        if (!Files.exists(target)) return target;
-        String name = target.getFileName().toString();
-        int dot = name.lastIndexOf('.');
-        String stem = dot < 0 ? name : name.substring(0, dot);
-        String extension = dot < 0 ? "" : name.substring(dot);
-        String next = stem + " (" + attempt + ")" + extension;
-        return withSuffix(target.resolveSibling(next), attempt + 1);
-    }
-
     private static Path fileOf(String uri) {
         try {
             return Path.of(uri).toAbsolutePath().normalize();
         } catch (RuntimeException badPath) {
             return Path.of("");
-        }
-    }
-
-    private static void deleteQuietly(Path file) {
-        try {
-            Files.deleteIfExists(file);
-        } catch (IOException ignored) {
-            // Leftover temp files are harmless and cleaned by the next import.
         }
     }
 

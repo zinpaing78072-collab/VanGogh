@@ -16,8 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Reads and small writes are synchronous SQLite calls on the UI thread (the
  * Windows Krema constraint). Only a folder scan is asynchronous: the request
  * returns a generation and the page drains {@code pollLocalMusicScan} until the
- * walk finishes. Dropped-file uploads arrive in 1 MiB base64 chunks so a large
- * FLAC never becomes one giant IPC string.
+ * walk finishes. Files chosen in the native picker are indexed in place by
+ * {@code addLocalMusicFiles}; nothing is copied.
  */
 public class LocalMusicController {
 
@@ -93,32 +93,15 @@ public class LocalMusicController {
         return local.clear().fold(LocalMusicController::fromError, removed -> reload());
     }
 
-    // ------------------------------------------------------- dropped files
-
+    /**
+     * Indexes files picked in the native dialog in place, then returns the
+     * reloaded library. The page hands over absolute paths, never file bytes,
+     * so the original file is what the media server streams.
+     */
     @KremaCommand
-    public LocalImportStartReply beginLocalMusicImport(String name) {
-        return local.beginImport(name).fold(
-                error -> new LocalImportStartReply("error", FetchError.uiMessage(error), null),
-                id -> new LocalImportStartReply("ok", null, id));
-    }
-
-    @KremaCommand
-    public LocalImportReply appendLocalMusicImport(String importId, String data) {
-        return local.appendImport(importId, data).fold(
-                error -> new LocalImportReply("error", FetchError.uiMessage(error), null),
-                ok -> new LocalImportReply("ok", null, null));
-    }
-
-    @KremaCommand
-    public LocalImportReply finishLocalMusicImport(String importId) {
-        return local.finishImport(importId).fold(
-                error -> new LocalImportReply("error", FetchError.uiMessage(error), null),
-                uri -> new LocalImportReply("ok", null, uri));
-    }
-
-    @KremaCommand
-    public void cancelLocalMusicImport(String importId) {
-        local.cancelImport(importId);
+    public LocalMusicReply addLocalMusicFiles(java.util.List<String> paths) {
+        return local.addFiles(paths).fold(
+                LocalMusicController::fromError, summary -> reload());
     }
 
     private LocalMusicReply reload() {
@@ -142,8 +125,4 @@ public class LocalMusicController {
     public record LocalScanReply(
             int generation, String status, String error,
             String folder, int scanned, int added) {}
-
-    public record LocalImportStartReply(String status, String error, String importId) {}
-
-    public record LocalImportReply(String status, String error, String uri) {}
 }
