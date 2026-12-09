@@ -5,11 +5,13 @@ import {
   closeFavorites,
   closeLibrary,
   closeMyMusic,
+  closeSearches,
   closeSettings,
   escapeProfile,
   openFavorites,
   openLibrary,
   openMyMusic,
+  openSearches,
   openSettings,
 } from "./actions";
 import { navDomain, navHome } from "./navigation";
@@ -19,6 +21,7 @@ import { useContent } from "../hooks/useContent";
 import { useDetail } from "../hooks/useDetail";
 import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
+import { useSavedSearches } from "../hooks/useSavedSearches";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
 import { Sidebar } from "../components/shell/Sidebar";
@@ -30,6 +33,8 @@ import { ProfileView } from "../components/profile/ProfileView";
 import { MyListsView } from "../components/library/MyListsView";
 import { FavoritesView } from "../components/library/FavoritesView";
 import { CollectionView } from "../components/library/CollectionView";
+import { MySearchesView } from "../components/searches/MySearchesView";
+import { SavedSearchView } from "../components/searches/SavedSearchView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
@@ -42,6 +47,7 @@ export function App() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
   const detailReturn = useStore((state) => state.detailReturn);
+  const searchesCount = useStore((state) => state.searches.entries.length);
   const { collapsed, toggle } = useNarrowSidebar();
 
   useArtwork();
@@ -51,6 +57,8 @@ export function App() {
   // One library read per page load: a detail page's save buttons need to know
   // whether their record is already saved.
   useLibrary();
+  // One saved-search read per page load: the list and the sidebar count.
+  useSavedSearches();
 
   useEscape(closeSettings, view === "settings");
   // Profile's Escape is two-stage: close the editor, then the page.
@@ -59,6 +67,9 @@ export function App() {
   useEscape(closeFavorites, view === "favorites");
   useEscape(closeCollection, view === "collection");
   useEscape(closeMyMusic, view === "mymusic");
+  // My Searches' list is one level; the set page stages its own Escape so the
+  // confirm dialog gets the key first.
+  useEscape(closeSearches, view === "searches");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -93,13 +104,18 @@ export function App() {
           onLibrary={openLibrary}
           onFavorites={openFavorites}
           onMyMusic={openMyMusic}
+          onSearches={openSearches}
+          searchesCount={searchesCount}
         />
 
         <div className="main-column">
           {/* My Music owns the full column: its top bar replaces the search
-              header, exactly like the standalone prototype. Every other view
-              keeps the app header. */}
-          {view !== "mymusic" && <Header domain={domain} />}
+              header, exactly like the standalone prototype. My Searches is a
+              library destination too: the search box steps aside there. Every
+              other view keeps the app header. */}
+          {view !== "mymusic" && view !== "searches" && view !== "searchset" && (
+            <Header domain={domain} />
+          )}
 
           <HomeView hidden={view !== "home"} />
 
@@ -112,6 +128,10 @@ export function App() {
           <CollectionView hidden={view !== "collection"} />
 
           <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
+
+          <MySearchesView hidden={view !== "searches"} />
+
+          <SavedSearchView hidden={view !== "searchset"} />
 
           <SettingsView hidden={view !== "settings"} />
 

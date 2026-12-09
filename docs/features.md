@@ -78,6 +78,11 @@ contract.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
+- **My Searches** — save a query's result set as it stands (all four shelves from
+  Home, the active shelf from a form) and reopen it offline: cards and artwork
+  are frozen together, a card still opens its live detail page, and **Update
+  results** re-runs the query in place behind a confirmation. Names are unique;
+  a duplicate offers Replace or Rename. See `docs/my-searches.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.

@@ -19,6 +19,9 @@ interface SidebarProps {
   onFavorites: () => void;
   /** My Music: the demo library and its dock. */
   onMyMusic: () => void;
+  /** My Searches: the saved result sets. */
+  onSearches: () => void;
+  searchesCount: number;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -70,6 +73,13 @@ const ICONS: Record<string, ReactNode> = {
       <rect x="16.5" y="14" width="5" height="7" rx="2" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+      <path d="M8 11h6M11 8v6" />
+    </>
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -103,6 +113,8 @@ interface NavItemProps {
   id?: string;
   dataDomain?: DomainKey;
   dataNav?: string;
+  /** A trailing badge, e.g. the saved-search count. */
+  count?: number;
   onClick?: () => void;
 }
 
@@ -115,6 +127,7 @@ function NavItem({
   id,
   dataDomain,
   dataNav,
+  count = 0,
   onClick,
 }: NavItemProps) {
   return (
@@ -126,12 +139,17 @@ function NavItem({
       data-nav={dataNav}
       aria-disabled={inert ? "true" : undefined}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? label : undefined}
+      aria-label={collapsed ? `${label}${count > 0 ? ` (${count})` : ""}` : undefined}
       title={collapsed ? label : ""}
       onClick={inert ? undefined : onClick}
     >
       <NavIcon name={icon} />
       <span className="nav-text">{label}</span>
+      {count > 0 ? (
+        <span className="nav-count" aria-hidden="true">
+          {count}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -148,12 +166,15 @@ export function Sidebar({
   onLibrary,
   onFavorites,
   onMyMusic,
+  onSearches,
+  searchesCount,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
   const onListsView = view === "lists";
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
+  const onSearchesView = view === "searches" || view === "searchset";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -219,6 +240,7 @@ export function Sidebar({
               !onListsView &&
               !onFavoritesView &&
               !onMyMusicView &&
+              !onSearchesView &&
               key === activeDomain
             }
             dataDomain={key}
@@ -251,6 +273,15 @@ export function Sidebar({
           active={onFavoritesView}
           dataNav="favorites"
           onClick={onFavorites}
+        />
+        <NavItem
+          icon="search"
+          label="My Searches"
+          collapsed={collapsed}
+          active={onSearchesView}
+          dataNav="searches"
+          count={searchesCount}
+          onClick={onSearches}
         />
       </nav>
 

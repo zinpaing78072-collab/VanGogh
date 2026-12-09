@@ -388,6 +388,48 @@ export interface HomeSaveReply {
   art: Record<string, string>;
 }
 
+// ------------------------------------------------------------ saved searches
+
+/** Where a saved search ran: Home's four shelves, or one form tab's shelf. */
+export type SearchScope = "home" | LibraryForm;
+
+/**
+ * vangogh/searches/SavedSearch.java — one frozen result set.
+ *
+ * `shelves` mirrors `HomeSet.rows`: the page's own card JSON, one array per
+ * form the query produced. `art` is keyed `form:sourceId`, like Home's cache.
+ */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  savedAt: string;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+}
+
+/** vangogh/controller/SavedSearchController.java Draft */
+export interface SavedSearchDraft {
+  id: string | null;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+  /** The duplicate dialog's Replace answer; false for a first save. */
+  replace: boolean;
+}
+
+/** vangogh/controller/SavedSearchController.java Reply */
+export interface SavedSearchReply {
+  status: string;
+  error: string | null;
+  entries: SavedSearch[];
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -622,6 +664,10 @@ export interface CommandMap {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
     reply: HomeSaveReply;
   };
+
+  // my searches
+  loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
+  saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
 }
 
 export type CommandName = keyof CommandMap;
