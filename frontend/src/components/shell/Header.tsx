@@ -36,13 +36,16 @@ export function Header({ domain }: HeaderProps) {
   const storedQuery = useStore((state) =>
     onHome ? state.home.query : state.sessions[state.activeDomain].browse.query
   );
+  // The reset bumps a counter as well: the user may have typed without
+  // submitting, so an empty store query alone would not clear the field.
+  const searchReset = useStore((state) => state.searchReset);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (inputRef.current && inputRef.current.value !== storedQuery) {
       inputRef.current.value = storedQuery;
     }
-  }, [storedQuery]);
+  }, [storedQuery, searchReset]);
 
   const submit = () => {
     const term = (inputRef.current?.value ?? "").trim();
