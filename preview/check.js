@@ -3050,8 +3050,16 @@ const TESTS = [
 
             const open = await view();
 
-            // A preset fills the base URL and moves the pressed marker.
-            await page.evaluate(`document.querySelector('.provider-chip[data-provider="openai"]').click(); true`);
+            // Custom is a state, not a value: typing a URL and pressing it keeps
+            // what was typed. The Groq preset then fills the base URL back in.
+            await page.evaluate(`
+                const url = document.getElementById("settingsBaseUrl");
+                url.value = "https://example.test/v1";
+                url.dispatchEvent(new Event("input"));
+                document.querySelector('.provider-chip[data-provider="custom"]').click();
+                true`);
+            const custom = await view();
+            await page.evaluate(`document.querySelector('.provider-chip[data-provider="groq"]').click(); true`);
             const preset = await view();
 
             // Saving without a key (none stored, none typed) is refused by the
@@ -3108,9 +3116,9 @@ const TESTS = [
                     open.open + " / nav " + open.navActive + " / forms " + open.formActive),
                 check("the form paints the loaded config, not markup defaults",
                     open.heading === "Settings"
-                        && open.baseUrl === "https://openrouter.ai/api/v1"
-                        && open.model === "baidu/ernie-5.5-flash-preview:free"
-                        && open.timeout === "60" && open.titles === "10"
+                        && open.baseUrl === "https://api.groq.com/openai/v1"
+                        && open.model === "llama-3.3-70b-versatile"
+                        && open.timeout === "30" && open.titles === "10"
                         && open.temperature === "0.7"
                         && open.path === "~/.van-gogh/llm.conf",
                     open.baseUrl + " / " + open.model + " / " + open.timeout + " / "
@@ -3118,11 +3126,14 @@ const TESTS = [
                 check("no stored key: empty field, nothing to reveal",
                     open.keyValue === "" && open.keyType === "password"
                         && open.revealDisabled === true
-                        && open.keyPlaceholder === "sk-…",
+                        && open.keyPlaceholder === "gsk_…",
                     open.keyType + " / " + (open.keyValue === "" ? "empty" : "filled")
                         + " / reveal " + open.revealDisabled),
+                check("Custom keeps the URL that was typed",
+                    custom.baseUrl === "https://example.test/v1" && custom.preset === "custom",
+                    custom.baseUrl + " / " + custom.preset),
                 check("a provider preset fills the base URL",
-                    preset.baseUrl === "https://api.openai.com/v1" && preset.preset === "openai",
+                    preset.baseUrl === "https://api.groq.com/openai/v1" && preset.preset === "groq",
                     preset.baseUrl + " / " + preset.preset),
                 check("saving with no key anywhere is an error, not a write",
                     refused.statusError && /apiKey/.test(refused.status)
@@ -3141,7 +3152,7 @@ const TESTS = [
                         && saved.revealDisabled === false,
                     saved.keyValue + " / " + saved.keyPlaceholder),
                 check("reopening loads the saved config, still without the key",
-                    reopened.baseUrl === "https://api.openai.com/v1"
+                    reopened.baseUrl === "https://api.groq.com/openai/v1"
                         && reopened.temperature === "0.7"
                         && reopened.keyValue === "" && reopened.keyType === "password"
                         && /Key saved/.test(reopened.keyPlaceholder),

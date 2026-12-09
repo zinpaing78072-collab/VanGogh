@@ -187,9 +187,9 @@
     // contract as SettingsController — the key never comes back out, and a
     // blank key on save keeps the stored one.
     var llm = {
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "baidu/ernie-5.5-flash-preview:free",
-        timeoutSeconds: 60,
+        baseUrl: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile",
+        timeoutSeconds: 30,
         titles: 10,
         temperature: 0.7,
         apiKey: null,
