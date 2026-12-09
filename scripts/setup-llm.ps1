@@ -1,8 +1,8 @@
 # Creates %USERPROFILE%\.van-gogh\llm.conf for Windows.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-llm.ps1
-#   powershell -ExecutionPolicy Bypass -File scripts\setup-llm.ps1 -Key sk-or-v1-...
-#   $env:VANGOGH_LLM_KEY = "sk-or-v1-..."; .\scripts\setup-llm.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\setup-llm.ps1 -Key gsk_...
+#   $env:VANGOGH_LLM_KEY = "gsk_..."; .\scripts\setup-llm.ps1
 #
 # Re-running replaces the file. The key never enters the repo: the script
 # writes outside the working tree, in the current user's profile.
@@ -19,7 +19,7 @@ $dir = Join-Path $env:USERPROFILE ".van-gogh"
 $file = Join-Path $dir "llm.conf"
 
 if (-not $Key) {
-    $secure = Read-Host -AsSecureString "OpenRouter API key (input hidden)"
+    $secure = Read-Host -AsSecureString "Groq API key (input hidden)"
     $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
     try {
         $Key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
@@ -41,10 +41,10 @@ $lines = @(
     "apiKey = $Key"
 )
 if ($BaseUrl) { $lines += "baseUrl = $BaseUrl" }
-else { $lines += "# baseUrl = https://openrouter.ai/api/v1" }
+else { $lines += "# baseUrl = https://api.groq.com/openai/v1" }
 if ($Model) { $lines += "model = $Model" }
-else { $lines += "# model   = baidu/ernie-5.5-flash-preview:free" }
-$lines += "# timeoutSeconds = 60", "# titles = 10"
+else { $lines += "# model   = llama-3.3-70b-versatile" }
+$lines += "# timeoutSeconds = 30", "# titles = 10"
 
 # UTF8 without BOM: the reader tolerates one, but there is no reason to add it.
 [System.IO.File]::WriteAllLines($file, $lines, (New-Object System.Text.UTF8Encoding($false)))
