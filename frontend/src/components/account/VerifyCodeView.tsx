@@ -10,8 +10,9 @@ const RESEND_COOLDOWN_SECONDS = 60;
  * The mailed-code screen. The field is uncontrolled so a wrong code keeps
  * exactly what the user typed; the error sits under it and the form stays put.
  *
- * The resend countdown starts when Resend is pressed, not on mount: it is the
- * page's copy of the 60 s floor, and the button is the only thing it gates.
+ * The resend countdown starts when a send succeeds, not when Resend is pressed:
+ * it is the page's copy of the 60 s floor, and a failed send must leave the
+ * button pressable.
  */
 export function VerifyCodeView() {
   const email = useStore((state) => state.account.pendingEmail);
