@@ -48,24 +48,24 @@ class RecommendationServiceTest {
         }
     }
 
-    private ExecutorService io;
+    private ExecutorService executor;
     private StubLlm llm;
     private Supplier<Either<FetchError, LlmConfig>> config;
 
     @BeforeEach
     void setUp() {
-        io = Executors.newFixedThreadPool(4);
+        executor = Executors.newFixedThreadPool(4);
         llm = new StubLlm();
         config = () -> Either.right(CONFIG);
     }
 
     @AfterEach
     void tearDown() {
-        io.shutdownNow();
+        executor.shutdownNow();
     }
 
     private RecommendationService service() {
-        return new RecommendationService(io, llm, config);
+        return new RecommendationService(executor, llm, config);
     }
 
     private static Movie movie(int id, String title) {
@@ -97,6 +97,40 @@ class RecommendationServiceTest {
         assertEquals(1, llm.calls);
         assertTrue(llm.users.get(0).contains("List 5 movies someone who likes dreams should watch"),
                 llm.users.get(0));
+    }
+
+    @Test
+    void aBatchingResolverAnswersTheWholeReplyInOneLookup() {
+        llm.result = Either.right("Alpha | 2000\nBeta | 2001");
+        List<Integer> batches = new ArrayList<>();
+
+        PickResolver<Movie> batching = new PickResolver<>() {
+            @Override
+            public Either<FetchError, Option<Movie>> resolve(Pick pick) {
+                throw new AssertionError("per-pick resolve must not run for a batching resolver");
+            }
+
+            @Override
+            public boolean batchesPicks() {
+                return true;
+            }
+
+            @Override
+            public io.vavr.collection.List<Either<FetchError, Option<Movie>>> resolveAll(
+                    List<Pick> picks) {
+                batches.add(picks.size());
+                return io.vavr.collection.List.of(
+                        Either.right(Option.some(movie(1, "Alpha"))),
+                        Either.right(Option.some(movie(2, "Beta"))));
+            }
+        };
+
+        Either<FetchError, List<Movie>> result = service().recommend(
+                Form.MOVIE, "dreams", batching);
+
+        assertTrue(result.isRight());
+        assertEquals(2, result.get().size());
+        assertEquals(List.of(2), batches);
     }
 
     @Test

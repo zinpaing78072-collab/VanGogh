@@ -312,7 +312,6 @@ public class GeniusMusicService {
                         optString(s, "song_art_image_url"),
                         optString(s, "header_image_url"),
                         optString(s, "song_art_image_thumbnail_url")),
-                DummyMedia.LYRICS,
                 DummyMedia.DURATION_SECONDS,
                 DummyMedia.AUDIO_URL,
                 relatedSongs(s),

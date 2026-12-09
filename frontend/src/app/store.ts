@@ -55,6 +55,7 @@ export function initialState(): AppState {
     activeDomain: "movie",
     view: "home",
     ai: false,
+    searchReset: 0,
     settingsReturn: "home",
     profileReturn: "home",
     detailReturn: "home",

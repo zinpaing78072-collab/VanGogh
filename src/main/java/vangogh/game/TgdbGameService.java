@@ -29,7 +29,7 @@ import com.google.gson.JsonParser;
  * {@code Seq<FetchError>}. Row building stays lenient (missing fields get
  * defaults, as before); only structure-level failures are errors.
  */
-public class TgdbGameService {
+public class TgdbGameService implements GameService {
 
     private static final int MAX_RELATED = 6;
     private static final int MIN_SERIES = 3;

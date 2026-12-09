@@ -93,5 +93,5 @@ breaks every cover (the plain `TmdbClient`/`TgdbClient` never needed it).
 **Failover shares the machine-wide proxy preference.** On this network
 `image.tmdb.org` is TLS-blocked while its API host works; archive.org is not
 blocked, but the condition can change per network. The music client reuses the
-same `~/.van-gogh/poster-proxy.conf` as TMDB/TheGamesDB, with the `wsrv.nl` proxy
+same `~/.van-gogh/poster-proxy.conf` as TMDB/IGDB, with the `wsrv.nl` proxy
 as failover source — see "Debug Record — TMDB posters blocked" in the vault.

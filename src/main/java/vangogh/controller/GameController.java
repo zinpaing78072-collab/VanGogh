@@ -11,8 +11,10 @@ import vangogh.cache.TrendingCache;
 import vangogh.error.FetchError;
 import vangogh.game.Game;
 import vangogh.game.GameDetail;
-import vangogh.game.TgdbGameService;
+import vangogh.game.GameService;
+import vangogh.game.IgdbGameService;
 import vangogh.llm.Form;
+import vangogh.net.ApiKeys;
 import vangogh.recommend.PickResolver;
 import vangogh.recommend.RecommendationService;
 
@@ -40,7 +42,7 @@ public class GameController {
     private static final int IO_THREADS = 6;
 
     private volatile EventEmitter events;
-    private final TgdbGameService service;
+    private final GameService service;
     private final ExecutorService executor;
     private final PickResolver<Game> resolver;
     private final RecommendationService recommendations;
@@ -67,27 +69,28 @@ public class GameController {
 
     /** The app's controller: trending snapshots persist under {@code ~/.van-gogh/trending}. */
     public GameController(TrendingCache cache) {
-        this(new TgdbGameService(resolveApiKey()), newIoPool(), null, cache);
+        this(new IgdbGameService(ApiKeys.igdbClientId(), ApiKeys.igdbClientSecret()),
+                newIoPool(), null, cache);
     }
 
     /** Package-private constructor used by tests. */
-    GameController(TgdbGameService service) {
+    GameController(GameService service) {
         this(service, newIoPool(), null, TrendingCache.disabled());
     }
 
     /** Package-private seam: lets a test inject the pool it will shut down. */
-    GameController(TgdbGameService service, ExecutorService executor) {
+    GameController(GameService service, ExecutorService executor) {
         this(service, executor, null, TrendingCache.disabled());
     }
 
     /** Package-private seam: tests inject the engine and its stubbed model call. */
-    GameController(TgdbGameService service, ExecutorService executor,
+    GameController(GameService service, ExecutorService executor,
                    RecommendationService recommendations) {
         this(service, executor, recommendations, TrendingCache.disabled());
     }
 
     /** Package-private seam: tests inject the engine, its model call and the cache. */
-    GameController(TgdbGameService service, ExecutorService executor,
+    GameController(GameService service, ExecutorService executor,
                    RecommendationService recommendations, TrendingCache cache) {
         this.service = service;
         this.executor = executor;
@@ -421,12 +424,6 @@ public class GameController {
             return;
         }
         detailArtQueue.offer(new PendingArt(ref.slot(), uri.get()));
-    }
-
-    private static String resolveApiKey() {
-        // ⚠️  Hard-coding an API key in source is a security risk — for production,
-        //     load it from an env var or config file and never commit the real key.
-        return vangogh.net.ApiKeys.tgdb();
     }
 
 }

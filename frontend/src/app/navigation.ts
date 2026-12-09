@@ -1,6 +1,7 @@
 import {
   activateDomain,
   closeHomeDetail,
+  resetSearches,
   restoreHomeSet,
   saveHomeDetailScroll,
   saveHomeScroll,
@@ -8,7 +9,29 @@ import {
 } from "./actions";
 import { getState, setState } from "./store";
 import type { DomainKey, ViewKind } from "./types";
-import { loadContent, resumePosters } from "../hooks/useContent";
+import { cancelRequests, loadContent, resumePosters } from "../hooks/useContent";
+
+/** How long the second click may take and still count as the same gesture. */
+const DOUBLE_CLICK_MS = 1000;
+
+let lastNavClick: { id: string; at: number } | null = null;
+
+/** Test seam: forget the pending sidebar click between cases. */
+export function resetNavClicks(): void {
+  lastNavClick = null;
+}
+
+/**
+ * The sidebar's double-click window. The second click on the same entry within
+ * one second is the reset gesture; a slower click, or one on another entry,
+ * starts a fresh window.
+ */
+function isResetClick(id: string): boolean {
+  const now = Date.now();
+  const second = lastNavClick?.id === id && now - lastNavClick.at <= DOUBLE_CLICK_MS;
+  lastNavClick = second ? null : { id, at: now };
+  return second;
+}
 
 /** The two views backed by a form's session scroll: the grid and its detail. */
 function isContentPage(view: ViewKind): boolean {
@@ -130,4 +153,33 @@ export function switchHome(): void {
 
   setState((current) => ({ ...current, view: "home" }));
   restoreScroll(home.scrollY);
+}
+
+/**
+ * The sidebar's Home entry: one click is the normal switch, a second click
+ * within a second clears every search and shows the cached set.
+ */
+export function navHome(): void {
+  if (!isResetClick("home")) {
+    switchHome();
+    return;
+  }
+  cancelRequests();
+  resetSearches();
+  setState((current) => (current.view === "home" ? current : { ...current, view: "home" }));
+  window.scrollTo(0, 0);
+}
+
+/**
+ * The sidebar's form entry: a double-click clears every search and asks for the
+ * form's trending grid, bypassing the cached snapshot.
+ */
+export function navDomain(key: DomainKey): void {
+  if (!isResetClick(key)) {
+    switchDomain(key);
+    return;
+  }
+  cancelRequests();
+  resetSearches();
+  void loadContent(key, "trending", "", true);
 }

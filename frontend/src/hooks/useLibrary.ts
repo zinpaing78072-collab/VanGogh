@@ -23,6 +23,7 @@ import { getState, useStore } from "../app/store";
 import type { Collection, LibraryForm, LibraryItem } from "../app/types";
 import type { CollectionAccent, LibraryDraft, LibraryReply } from "../bridge/types";
 import { itemKey, libraryKey, nextStatus } from "../lib/library";
+import { streamArt } from "../lib/artStream";
 import { messageOf } from "../lib/format";
 
 /**
@@ -42,10 +43,6 @@ const ART_POLL_MS = 150;
  * already represented by the newest one and must not overwrite it.
  */
 let writeSeq = 0;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 /** Read the library once per page load. */
 export function useLibrary(): void {
@@ -82,23 +79,28 @@ export function useLibraryArt(hidden: boolean, itemCount: number): void {
   useEffect(() => {
     if (hidden) return;
     let cancelled = false;
-    void (async () => {
-      try {
-        const total = await refreshLibraryArt();
-        if (total < 0) return;
-        while (!cancelled) {
-          const outstanding = await pollLibraryArt();
-          if (outstanding < 0) return;
-          await sleep(ART_POLL_MS);
-        }
-      } catch {
-        // No bridge (a static preview page): the cards keep their placeholders.
-      }
-    })();
+    // The library drain counts every poster it arms, so its return value
+    // cannot say "everything landed": the store answers that, and stops the
+    // retries once the last blank card fills.
+    void streamArt({
+      arm: refreshLibraryArt,
+      poll: pollLibraryArt,
+      stale: () => cancelled,
+      pollMs: ART_POLL_MS,
+      missing: libraryArtMissing,
+    });
     return () => {
       cancelled = true;
     };
   }, [hidden, itemCount]);
+}
+
+/** A queued row with a poster URL but no artwork yet: a retry's reason to run. */
+function libraryArtMissing(): boolean {
+  const { library } = getState();
+  return library.items.some(
+    (item) => item.artUrl.trim() !== "" && !library.art[itemKey(item)]
+  );
 }
 
 /** The libraryArt event handler: `id` is `form:sourceId`. */

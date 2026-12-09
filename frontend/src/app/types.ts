@@ -13,6 +13,7 @@ import type {
   MovieDetail,
   Song,
   SongDetail,
+  SongLyricsReply,
   QueryKind,
 } from "../bridge/types";
 
@@ -61,6 +62,11 @@ export interface DetailState<D> {
   detail: D | null;
   /** slot -> data URI ("poster", "cast:0", "still:1", …). */
   art: Record<string, string>;
+  /**
+   * Music only: the LRCLIB lookup that runs after the detail. Null until the
+   * first poll lands (the panel shows "searching" for that state).
+   */
+  lyrics?: SongLyricsReply | null;
   error: string | null;
 }
 
@@ -193,6 +199,8 @@ export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
   ai: boolean;
+  /** Bumped by the sidebar's double-click reset to empty the search box. */
+  searchReset: number;
   sessions: Sessions;
   /** Which view Settings was opened over, so Cancel/Escape can return. */
   settingsReturn: ViewKind;
