@@ -1372,6 +1372,12 @@
         return { status: "ok", error: null, baseUrl: "", songs: [] };
     }
 
+    // The preview never has rows, so a tag write is a no-op acknowledgement
+    // rather than an unmocked-command error.
+    function saveLocalSongTagsMock() {
+        return { status: "ok", error: null, saved: 0 };
+    }
+
     function refreshLibraryArtMock() {
         library.artQueue = library.items
             .filter(function (item) { return !!item.artUrl; })
@@ -1717,6 +1723,9 @@
             }
             if (command === "loadLocalMusic") {
                 return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "saveLocalSongTags") {
+                return Promise.resolve(saveLocalSongTagsMock());
             }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());

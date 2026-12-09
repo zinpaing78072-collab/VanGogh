@@ -46,9 +46,15 @@ final class MigrationFixtures {
         return new String(baselineBytes(), StandardCharsets.UTF_8);
     }
 
-    /** Lowercase hex SHA-256 of the committed V1, pinned by {@link MigrationTest}. */
+    /**
+     * Lowercase hex SHA-256 of the committed V1, pinned by {@link MigrationTest}.
+     * Line endings are normalized because a Windows checkout rewrites the file
+     * to CRLF; Flyway's own checksum is line-based, so this does not weaken the
+     * "V1 is frozen" guard.
+     */
     static String baselineSha256() throws Exception {
-        byte[] digest = MessageDigest.getInstance("SHA-256").digest(baselineBytes());
+        byte[] digest = MessageDigest.getInstance("SHA-256")
+                .digest(baselineSql().replace("\r\n", "\n").getBytes(StandardCharsets.UTF_8));
         StringBuilder hex = new StringBuilder(digest.length * 2);
         for (byte b : digest) {
             hex.append(Character.forDigit((b >> 4) & 0xf, 16))

@@ -16,6 +16,8 @@ import type {
   LocalImportStartReply,
   LocalMusicReply,
   LocalScanReply,
+  LocalSongTag,
+  LocalTagsReply,
   LlmSettingsReply,
   Movie,
   QueryKind,
@@ -229,6 +231,14 @@ export function finishLocalMusicImport(importId: string): Promise<LocalImportRep
 
 export function cancelLocalMusicImport(importId: string): Promise<void> {
   return invoke("cancelLocalMusicImport", { importId });
+}
+
+/**
+ * Saves the tags read in one hydrate pass. Sent as one batch: the Java command
+ * is synchronous on the UI thread and writes the whole batch in one transaction.
+ */
+export function saveLocalSongTags(tags: LocalSongTag[]): Promise<LocalTagsReply> {
+  return invoke("saveLocalSongTags", { tags });
 }
 
 // ---------------------------------------------------------------------- home

@@ -444,14 +444,54 @@ export interface ThemeReply {
   backdrops: ThemeBackdrop[];
 }
 
+/** vangogh/storage/model/LocalSong.java — one `local_song` row. */
+export interface LocalSong {
+  /** Absolute path; also the row's identity together with the user. */
+  uri: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  albumArtist: string | null;
+  genre: string | null;
+  year: number;
+  /** Length in milliseconds; 0 when unknown. */
+  durationMs: number;
+  trackNo: number;
+  /** Parent path of `uri`, derived on the Java side; null on an unread row. */
+  folder: string | null;
+  /** Epoch second of the last tag read; 0 means "read the file and save". */
+  tagsReadAt: number;
+}
+
+/** The tag values the page sends to `saveLocalSongTags`. */
+export interface LocalSongTag {
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  genre: string;
+  year: number;
+  durationMs: number;
+  trackNo: number;
+}
+
 /** vangogh/controller/LocalMusicController.java LocalMusicReply */
 export interface LocalMusicReply {
   status: string;
   error: string | null;
   /** Prefix for `&path=<absolute path>`; empty when the media server failed. */
   baseUrl: string;
-  /** Absolute paths indexed in `local_song`. */
-  songs: string[];
+  /** Rows indexed in `local_song`, tags included. */
+  songs: LocalSong[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalTagsReply */
+export interface LocalTagsReply {
+  status: string;
+  error: string | null;
+  /** Rows updated; a URI removed mid-read is simply not counted. */
+  saved: number;
 }
 
 /** vangogh/controller/LocalMusicController.java LocalScanReply */
@@ -578,6 +618,7 @@ export interface CommandMap {
   };
   finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
   cancelLocalMusicImport: { args: { importId: string }; reply: void };
+  saveLocalSongTags: { args: { tags: LocalSongTag[] }; reply: LocalTagsReply };
 
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
