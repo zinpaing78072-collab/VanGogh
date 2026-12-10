@@ -80,6 +80,24 @@ export function pollArt(domain: keyof typeof DOMAINS): Promise<number> {
   }
 }
 
+/**
+ * Re-arm the result set already on screen: retry only the posters that failed,
+ * without re-running the search or the recommendation. −1 when every fetchable
+ * card already has artwork.
+ */
+export function refreshArt(domain: keyof typeof DOMAINS): Promise<number> {
+  switch (domain) {
+    case "movie":
+      return invoke("refreshMoviePosters", {});
+    case "game":
+      return invoke("refreshGamePosters", {});
+    case "music":
+      return invoke("refreshGeniusMusicPosters", {});
+    case "book":
+      return invoke("refreshBookCovers", {});
+  }
+}
+
 export function requestDetail(
   domain: keyof typeof DOMAINS,
   item: unknown

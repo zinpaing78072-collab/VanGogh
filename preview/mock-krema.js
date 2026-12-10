@@ -95,6 +95,14 @@
         pollGeniusMusicPosters: "music",
         pollBookCovers: "book"
     };
+    // The re-arm is the same drain retried: the mock answers with what is still
+    // queued, exactly like the Java side (which re-fetches only its misses).
+    var FORM_BY_ART_REFRESH = {
+        refreshMoviePosters: "movie",
+        refreshGamePosters: "game",
+        refreshGeniusMusicPosters: "music",
+        refreshBookCovers: "book"
+    };
     var EVENT_BY_FORM = {
         movie: "poster",
         game: "gamePoster",
@@ -390,6 +398,29 @@
             if (generation) artDone[generation] = true;
             return -1;
         }
+        return drainArtQueue(generation, form);
+    }
+
+    /**
+     * Re-arm for a form. The fixtures' unfetchable card (movie 278) has no
+     * artwork URL, so there is nothing to retry: answer with what the first
+     * stream still owes, so the page drains it instead of skipping the poll.
+     */
+    function refreshArtMock(form) {
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            return -1;
+        }
+        if (artQueue[generation] !== null) {
+            return artQueue[generation].length === 0 ? -1 : artQueue[generation].length;
+        }
+        var queue = buildArtQueue(generation, form);
+        artQueue[generation] = queue;
+        return queue.length === 0 ? -1 : queue.length;
+    }
+
+    function drainArtQueue(generation, form) {
         if (artQueue[generation] === null) {
             artQueue[generation] = buildArtQueue(generation, form);
         }
@@ -1839,6 +1870,9 @@
             }
             if (FORM_BY_ART[command]) {
                 return Promise.resolve(pollArt(FORM_BY_ART[command]));
+            }
+            if (FORM_BY_ART_REFRESH[command]) {
+                return Promise.resolve(refreshArtMock(FORM_BY_ART_REFRESH[command]));
             }
             if (command === "requestSongDetail") {
                 return Promise.resolve(requestDetail(args));

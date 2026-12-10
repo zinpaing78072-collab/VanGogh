@@ -116,6 +116,7 @@ class MovieControllerTest {
         final List<String> posterCalls = new ArrayList<>();
         final List<String> detailArtCalls = new ArrayList<>();
         int trendingCalls;
+        int searchCalls;
 
         StubClient() {
             super("test-key");
@@ -129,6 +130,7 @@ class MovieControllerTest {
 
         @Override
         public io.vavr.control.Try<ApiResponse> searchMovie(String query) {
+            searchCalls++;
             return io.vavr.control.Try.success(searchResponse);
         }
 
@@ -505,6 +507,53 @@ class MovieControllerTest {
             }
         }
         assertEquals(-1, result);
+    }
+
+    @Test
+    void refreshMoviePostersRetriesTheFailedPosterWithoutReRunningTheSearch() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger posterAttempts =
+                new java.util.concurrent.atomic.AtomicInteger();
+        StubClient client = new StubClient() {
+            @Override
+            public io.vavr.control.Option<String> loadPosterDataUri(String posterUrl) {
+                posterCalls.add(posterUrl);
+                return posterAttempts.getAndIncrement() == 0
+                        ? io.vavr.control.Option.none()
+                        : io.vavr.control.Option.some("data:image/jpeg;base64,retried");
+            }
+        };
+        client.searchResponse = new ApiResponse(200, VALID_JSON, null);
+        MovieController controller = controllerWith(serviceWith(client));
+        TestEventEmitter emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        int gen = controller.requestMovies("search", "Inception", false);
+        assertEquals("done", drainData(controller, gen).status());
+        assertEquals(-1, drainPosters(controller)); // the first fetch failed
+        assertEquals(0, emitter.emitted.size());
+        assertEquals(1, client.searchCalls);
+
+        // The re-arm retries only the miss and never re-runs the content query.
+        assertEquals(1, controller.refreshMoviePosters());
+        assertEquals(-1, drainPosters(controller));
+        assertEquals(1, client.searchCalls, "a poster retry must not re-run the search");
+        assertEquals(1, emitter.emitted.size());
+        KremaEvent event = emitter.emitted.get(0);
+        assertEquals("poster", event.name());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) event.payload();
+        assertEquals(27205, payload.get("id"));
+
+        assertEquals(-1, controller.refreshMoviePosters(), "nothing failed twice");
+    }
+
+    @Test
+    void refreshMoviePostersIsQuietBeforeAnyRequest() {
+        StubClient client = new StubClient();
+        MovieController controller = controllerWith(serviceWith(client));
+
+        assertEquals(-1, controller.refreshMoviePosters());
+        assertTrue(client.posterCalls.isEmpty());
     }
 
     @Test
