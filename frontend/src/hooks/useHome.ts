@@ -97,9 +97,11 @@ export function retryHomeLoad(): void {
 async function drainHomeArt(): Promise<void> {
   const seq = ++homeArtSeq;
   // A completed stream can still leave cards blank: the backend skips the
-  // images it could not fetch, so re-arm it and fetch only those misses.
+  // images it could not fetch, so re-arm it and fetch only those misses. The
+  // arm names the set on screen: a Surprise print may save the next one
+  // while this drain is still running.
   await streamArt({
-    arm: refreshHomeArt,
+    arm: () => refreshHomeArt(getState().home.builtAt),
     poll: pollHomeArt,
     stale: () => seq !== homeArtSeq,
     pollMs: ART_POLL_MS,
