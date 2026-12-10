@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { backToBrowse, detailStateFor, openDetail } from "../../../app/actions";
 import { useStore } from "../../../app/store";
-import type { Game, GameDetail, RelatedGame } from "../../../bridge/types";
+import type { Game, GameDetail, LibraryDraft, RelatedGame } from "../../../bridge/types";
 import { cn } from "../../../lib/cn";
 import { gameDraft } from "../../../lib/library";
 import { draftOfGame, gameKey } from "../../../lib/myGames";
@@ -9,6 +9,7 @@ import { secureLink } from "../../../lib/format";
 import { useEscape } from "../../../hooks/useEscape";
 import { useSavedItem } from "../../../hooks/useLibrary";
 import { useMyGame, type MyGameEntry } from "../../../hooks/useMyGames";
+import { CollectionMenuButton } from "../CollectionMenuButton";
 
 /**
  * Game detail: the immersive layout.
@@ -186,6 +187,8 @@ function Hero({
   art,
   watchlist,
   favorite,
+  collectionIds,
+  build,
   myGame,
   onWatchlist,
   onFavorite,
@@ -194,6 +197,8 @@ function Hero({
   art: Record<string, string>;
   watchlist: boolean;
   favorite: boolean;
+  collectionIds: number[];
+  build: () => LibraryDraft;
   myGame: MyGameEntry;
   onWatchlist: () => void;
   onFavorite: () => void;
@@ -256,7 +261,7 @@ function Hero({
             onClick={onWatchlist}
           >
             <span aria-hidden="true">{watchlist ? "✓" : "+"}</span>{" "}
-            {watchlist ? "In My Lists" : "Add to My Lists"}
+            {watchlist ? "Saved" : "Save"}
           </button>
           <button
             type="button"
@@ -278,6 +283,12 @@ function Hero({
           >
             <span aria-hidden="true">{favorite ? "♥" : "♡"}</span> Favorite
           </button>
+          <CollectionMenuButton
+            className="game-action"
+            title={detail.title}
+            collectionIds={collectionIds}
+            build={build}
+          />
           {youtube ? (
             <a
               className="game-action"
@@ -699,6 +710,8 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
         art={art}
         watchlist={saved.watchlist}
         favorite={saved.favorite}
+        collectionIds={saved.collectionIds}
+        build={() => gameDraft(detail)}
         myGame={myGame}
         onWatchlist={saved.toggleWatchlist}
         onFavorite={saved.toggleFavorite}

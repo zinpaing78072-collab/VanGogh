@@ -83,7 +83,8 @@ contract.
 - **Favorites** — a destination of its own: the saved rows filed into named
   collections, with many-to-many membership and an Unfiled lane for starred rows.
   A collection's page has the full checklist; a browse card's right-click menu
-  files it in place (and can create a shelf inline). Filing never happens on a
+  files it in place (and can create a shelf inline), and every detail page
+  carries the same menu behind a Collections action. Filing never happens on a
   lane card. See `docs/collections.md`.
 - **My Games** — the local install library, separate from My Lists and from the
   IGDB catalogue. Add an install folder through the native picker, or press
