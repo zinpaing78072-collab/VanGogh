@@ -13,8 +13,10 @@ import type {
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  LocalGame,
   ProfileFields,
   QueryKind,
+  SavedSearch,
   Sessions,
 } from "./types";
 
@@ -251,7 +253,10 @@ export function openDetail(key: DomainKey, item: unknown): void {
       error: null,
     }));
     const detailReturn =
-      from === "lists" || from === "favorites" || from === "collection"
+      from === "lists" ||
+      from === "favorites" ||
+      from === "collection" ||
+      from === "searchset"
         ? from
         : "browse";
     return {
@@ -261,6 +266,7 @@ export function openDetail(key: DomainKey, item: unknown): void {
       detailReturn,
       favoritesScroll: from === "favorites" ? scroll : next.favoritesScroll,
       collectionScroll: from === "collection" ? scroll : next.collectionScroll,
+      searchSetScroll: from === "searchset" ? scroll : next.searchSetScroll,
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -352,6 +358,7 @@ export function backToBrowse(key: DomainKey): void {
   }));
   if (target === "favorites") restorePageScroll(state.favoritesScroll);
   else if (target === "collection") restorePageScroll(state.collectionScroll);
+  else if (target === "searchset") restorePageScroll(state.searchSetScroll);
 }
 
 export function openSettings(): void {
@@ -407,6 +414,194 @@ export function openMyMusic(): void {
 /** Escape returns to the grid, exactly like My Lists. */
 export function closeMyMusic(): void {
   setState((state) => (state.view !== "mymusic" ? state : { ...state, view: "browse" }));
+}
+
+// ------------------------------------------------------------------ my games
+
+/**
+ * My Games is its own destination, like My Music: the local install index and
+ * its detail pane live in their own slice, so opening it never touches a
+ * content form's session.
+ */
+export function openMyGames(): void {
+  setState((state) => (state.view === "mygames" ? state : { ...state, view: "mygames" }));
+}
+
+/**
+ * Escape steps out of one level: an open game detail closes back to the grid,
+ * and the grid itself leaves for the browse view.
+ */
+export function escapeMyGames(): void {
+  const state = getState();
+  if (state.view !== "mygames") return;
+  if (state.myGames.selectedKey) {
+    selectMyGame(null);
+    return;
+  }
+  closeMyGames();
+}
+
+/** Escape leaves My Games for the browse grid. */
+export function closeMyGames(): void {
+  setState((state) => (state.view !== "mygames" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyGamesLoad(): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale. The open
+ * detail is kept only while its row still exists; a first load stays on the
+ * library grid rather than jumping straight into a one-row detail.
+ */
+export function finishMyGames(rows: LocalGame[]): void {
+  setState((state) => {
+    const selected =
+      state.myGames.selectedKey &&
+      rows.some((row) => row.key === state.myGames.selectedKey)
+        ? state.myGames.selectedKey
+        : null;
+    return {
+      ...state,
+      myGames: {
+        ...state.myGames,
+        status: "ready",
+        rows,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyGames(error: string): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or launch: the rows stay, one line reports the reason. */
+export function noticeMyGames(error: string): void {
+  setState((state) => ({ ...state, myGames: { ...state.myGames, notice: error } }));
+}
+
+export function clearMyGamesNotice(): void {
+  setState((state) =>
+    state.myGames.notice === ""
+      ? state
+      : { ...state, myGames: { ...state.myGames, notice: "" } }
+  );
+}
+
+export function selectMyGame(key: string | null): void {
+  setState((state) =>
+    state.myGames.selectedKey === key
+      ? state
+      : { ...state, myGames: { ...state.myGames, selectedKey: key } }
+  );
+}
+
+// -------------------------------------------------------------- my searches
+
+/**
+ * My Searches is a destination, like Favorites. The list is the saved result
+ * sets; the set page is one entry, painted from its frozen shelves and art.
+ */
+
+export function startSearchesLoad(): void {
+  setState((state) =>
+    state.searches.status === "loading"
+      ? state
+      : { ...state, searches: { ...state.searches, status: "loading", error: null } }
+  );
+}
+
+export function finishSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+export function failSearches(error: string): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "error", entries: [], error },
+  }));
+}
+
+/** A write reply carries the whole list, the way the library replies do. */
+export function replaceSavedSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+/** The list, restored at the scroll it was left at. */
+export function openSearches(): void {
+  setState((state) =>
+    state.view === "searches"
+      ? state
+      : {
+          ...state,
+          view: "searches",
+          searches: { ...state.searches, openId: null, notice: "" },
+        }
+  );
+  restorePageScroll(getState().searchesScroll);
+}
+
+/** Escape leaves the list for the browse grid. */
+export function closeSearches(): void {
+  setState((state) => (state.view !== "searches" ? state : { ...state, view: "browse" }));
+}
+
+/** One saved set: the list's scroll is kept for the way back. */
+export function openSavedSet(id: string): void {
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+  setState((state) => ({
+    ...state,
+    view: "searchset",
+    searches: { ...state.searches, openId: id, notice: "" },
+    searchesScroll: state.view === "searches" ? scroll : state.searchesScroll,
+    searchSetScroll: 0,
+  }));
+  restorePageScroll(0);
+}
+
+/** Back from one set to the list, at its own scroll. */
+export function closeSavedSet(): void {
+  const state = getState();
+  if (state.view !== "searchset") return;
+  setState((current) => ({
+    ...current,
+    view: "searches",
+    searches: { ...current.searches, openId: null, notice: "" },
+  }));
+  restorePageScroll(state.searchesScroll);
+}
+
+export function setSearchesNotice(notice: string): void {
+  setState((state) =>
+    state.searches.notice === notice
+      ? state
+      : { ...state, searches: { ...state.searches, notice } }
+  );
+}
+
+export function setSearchesUpdating(updating: boolean): void {
+  setState((state) =>
+    state.searches.updating === updating
+      ? state
+      : { ...state, searches: { ...state.searches, updating } }
+  );
 }
 
 export function startLibraryLoad(): void {
@@ -701,6 +896,9 @@ export function finishHomeSet(set: HomeSet, art: Record<string, string> = {}): v
       ...home,
       status: "ready",
       error: null,
+      // The page re-keys every rail card on this: a revealed set replays the
+      // staggered entrance, even when some picks repeat from the last one.
+      reveal: home.reveal + 1,
       builtAt: set.builtAt ?? "",
       seeds: set.seeds ?? [],
       setRows: {

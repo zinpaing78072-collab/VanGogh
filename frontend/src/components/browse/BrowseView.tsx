@@ -8,6 +8,7 @@ import { cn } from "../../lib/cn";
 import { BookCard } from "../cards/BookCard";
 import { MusicCard } from "../cards/MusicCard";
 import { PosterCard } from "../cards/PosterCard";
+import { SaveSearchButton } from "../searches/SaveSearchButton";
 
 interface BrowseViewProps {
   hidden: boolean;
@@ -101,9 +102,12 @@ export function BrowseView({ hidden }: BrowseViewProps) {
   return (
     <main className={cn("container", hidden && "hidden")} id="browseView">
       <section className="trending-section">
-        <h2 className="section-title" id="sectionTitle">
-          {browse.title}
-        </h2>
+        <div className="browse-head">
+          <h2 className="section-title" id="sectionTitle">
+            {browse.title}
+          </h2>
+          <SaveSearchButton scope={domain} />
+        </div>
         <div className="card-grid" id="movieGrid">
           {browse.status === "loading" ? <SkeletonGrid domain={domain} /> : null}
           {browse.error ? <EmptyState message={browse.error} banner /> : null}

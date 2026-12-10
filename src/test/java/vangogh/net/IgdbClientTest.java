@@ -9,6 +9,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -105,5 +107,28 @@ class IgdbClientTest {
         assertEquals("IGDB request interrupted", thrown.getMessage());
         assertEquals(1, attempts.get(), "an interrupted thread or malformed body is not a transport fault");
         assertEquals(0, pauses.get());
+    }
+
+    @Test
+    void aClientNeedsBothTwitchCredentials() {
+        assertFalse(new IgdbClient("", "").configured());
+        assertFalse(new IgdbClient("id-only", "").configured());
+        assertFalse(new IgdbClient("", "secret-only").configured());
+        assertTrue(new IgdbClient("id", "secret").configured());
+    }
+
+    @Test
+    void aQueryIsAPostWithTheTwitchCredentialsAndTheBody() throws Exception {
+        IgdbClient client = new IgdbClient("id", "secret");
+
+        assertEquals("https://api.igdb.com/v4/games", client.apiUrl("games"));
+        assertEquals("https://api.igdb.com/v4/multiquery", client.apiUrl("multiquery"));
+
+        var request = client.buildRequest("games", "fields id;", "token-1");
+        assertEquals("https://api.igdb.com/v4/games", request.url().toString());
+        assertEquals("POST", request.method(), "IGDB reads are POSTs, body and all");
+        assertEquals("id", request.header("Client-ID"));
+        assertEquals("Bearer token-1", request.header("Authorization"));
+        assertNull(request.header("X-Relay-Key"), "nothing sits in front of IGDB here");
     }
 }

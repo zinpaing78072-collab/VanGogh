@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import {
@@ -19,10 +13,9 @@ import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
 import {
   clearLocalFiles,
-  filesFromDataTransfer,
   folderName,
   folderOf,
-  importDroppedFiles,
+  importMusicFiles,
   importMusicFolder,
   removeLocalFile,
   useLocalLibrary,
@@ -171,7 +164,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const [notiOpen, setNotiOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [dropActive, setDropActive] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   // WebKit can fire the first `dragover` before React commits the drag-start
@@ -264,7 +256,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     setToast(playerError);
   }
 
-  // A drop outside the + panel must not make the webview navigate to the file.
+  // A file dropped on the page must not make the webview navigate to it.
   useEffect(() => {
     if (hidden) return;
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -325,19 +317,14 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     await importMusicFolder();
   };
 
-  const dropFiles = async (event: ReactDragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setDropActive(false);
-    const files = await filesFromDataTransfer(event.dataTransfer);
-    if (files.length === 0) {
-      notify("Drop audio files or a folder in this panel.");
-      return;
-    }
-    notify(`Importing ${plural(files.length, "file")}…`);
-    await importDroppedFiles(files);
+  const openFiles = async () => {
+    notify("Choose audio files…");
+    await importMusicFiles();
   };
 
+  // A webview drop never exposes the dropped file's path, so import is done
+  // through the OS pickers: a folder opens the folder picker, files open the
+  // multi-file picker. Either way the originals are indexed in place.
   const removeTrack = async (track: Track) => {
     if (track.demo || !track.path) return;
     await removeLocalFile(track.path);
@@ -450,7 +437,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                   <header className="popover-head">
                     <div>
                       <div className="eyebrow">ADD MUSIC</div>
-                      <h2>Open a folder or drop files</h2>
+                      <h2>Open a folder or add files</h2>
                     </div>
                     <button
                       type="button"
@@ -461,44 +448,18 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       ×
                     </button>
                   </header>
-                  <div
-                    className={cn("add-dropzone", dropActive && "is-over")}
-                    tabIndex={0}
-                    role="button"
-                    aria-label="Import music"
-                    onClick={() => void openFolder()}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void openFolder();
-                      }
-                    }}
-                    onDragEnter={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragLeave={() => setDropActive(false)}
-                    onDrop={(event) => void dropFiles(event)}
-                  >
-                    <span className="dropzone-icon" aria-hidden="true">
-                      ⇣
-                    </span>
-                    <strong>Drop audio files or folders here</strong>
-                    <span>
-                      Files are copied into the app&apos;s music folder and indexed in local_song.
-                    </span>
+                  <div className="shortcuts">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => void openFolder()}
+                    >
+                      Open folder…
+                    </button>
+                    <button type="button" className="btn" onClick={() => void openFiles()}>
+                      Add files…
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    className="btn primary popover-wide"
-                    onClick={() => void openFolder()}
-                  >
-                    Open folder…
-                  </button>
                   <p className="popover-note" role="status" aria-live="polite">
                     {local.error
                       ? local.error
@@ -564,8 +525,8 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       <div className="noti-main">
                         <strong>Add music with +</strong>
                         <span>
-                          Folders are scanned once; dropped files are copied into the app and saved
-                          to local_song.
+                          Folders are scanned recursively; files are linked where they live and
+                          saved to local_song.
                         </span>
                       </div>
                       <span className="noti-time">tip</span>
@@ -1217,12 +1178,15 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             {local.tracks.length > 0
               ? `${plural(local.tracks.length, "track")} indexed in local_song.`
               : "No files indexed yet: the bundled demo rows stand in."}{" "}
-            Scanned folders are indexed once; dropped files are copied into the app&apos;s music
-            folder. Clearing the library removes index rows, not files on disk.
+            Scanned folders are indexed once; picked files stay where they are, so the app never
+            keeps a second copy. Clearing the library removes index rows, not files on disk.
           </p>
           <div className="shortcuts">
             <button type="button" className="btn" onClick={() => void openFolder()}>
               Import folder…
+            </button>
+            <button type="button" className="btn" onClick={() => void openFiles()}>
+              Add files…
             </button>
             <button
               type="button"

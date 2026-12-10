@@ -34,6 +34,14 @@
  *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
+ *   invoke("loadLocalGames", {})              → { status, error, games }
+ *   invoke("addLocalGame", { …draft })        → the whole local index
+ *   invoke("addLocalGameFolder", { path })    → the whole local index
+ *   invoke("linkLocalGameFolder", { key, path }) → the whole local index
+ *   invoke("removeLocalGame", { key })        → the whole local index
+ *   invoke("playLocalGame", { key })          → { status, error } (never launches)
+ *   invoke("loadSavedSearches", {})           → { status, error, entries }
+ *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
@@ -92,6 +100,14 @@
         pollMusicPosters: "music",
         pollGeniusMusicPosters: "music",
         pollBookCovers: "book"
+    };
+    // The re-arm is the same drain retried: the mock answers with what is still
+    // queued, exactly like the Java side (which re-fetches only its misses).
+    var FORM_BY_ART_REFRESH = {
+        refreshMoviePosters: "movie",
+        refreshGamePosters: "game",
+        refreshGeniusMusicPosters: "music",
+        refreshBookCovers: "book"
     };
     var EVENT_BY_FORM = {
         movie: "poster",
@@ -187,9 +203,9 @@
     // contract as SettingsController — the key never comes back out, and a
     // blank key on save keeps the stored one.
     var llm = {
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "baidu/ernie-5.5-flash-preview:free",
-        timeoutSeconds: 60,
+        baseUrl: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile",
+        timeoutSeconds: 30,
         titles: 10,
         temperature: 0.7,
         apiKey: null,
@@ -388,6 +404,29 @@
             if (generation) artDone[generation] = true;
             return -1;
         }
+        return drainArtQueue(generation, form);
+    }
+
+    /**
+     * Re-arm for a form. The fixtures' unfetchable card (movie 278) has no
+     * artwork URL, so there is nothing to retry: answer with what the first
+     * stream still owes, so the page drains it instead of skipping the poll.
+     */
+    function refreshArtMock(form) {
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            return -1;
+        }
+        if (artQueue[generation] !== null) {
+            return artQueue[generation].length === 0 ? -1 : artQueue[generation].length;
+        }
+        var queue = buildArtQueue(generation, form);
+        artQueue[generation] = queue;
+        return queue.length === 0 ? -1 : queue.length;
+    }
+
+    function drainArtQueue(generation, form) {
         if (artQueue[generation] === null) {
             artQueue[generation] = buildArtQueue(generation, form);
         }
@@ -1306,6 +1345,180 @@
         return home.artQueue.length;
     }
 
+    // ------------------------------------------------------------ my searches
+
+    var searches = {
+        entries: [],
+        seeded: false,
+        loads: 0,
+        saves: 0,
+        replaces: 0,
+        duplicates: 0
+    };
+
+    function cloneSavedSearch(entry) {
+        return {
+            id: entry.id,
+            name: entry.name,
+            query: entry.query,
+            scope: entry.scope,
+            kind: entry.kind,
+            savedAt: entry.savedAt,
+            shelves: JSON.parse(JSON.stringify(entry.shelves)),
+            art: Object.assign({}, entry.art)
+        };
+    }
+
+    /* The real store persists artwork with each entry, so a saved set opens
+     * with no request. The fixture ships cards only, so the first load paints
+     * the same generated art every other surface shows. */
+    function seedSearches() {
+        if (searches.seeded) {
+            return;
+        }
+        searches.seeded = true;
+        (fixtures.savedSearches || []).forEach(function (entry) {
+            var art = {};
+            Object.keys(entry.shelves || {}).forEach(function (form) {
+                (entry.shelves[form] || []).forEach(function (item) {
+                    var id = item[ID_FIELD[form]];
+                    var uri = artFor(form, item);
+                    if (id != null && uri) {
+                        art[form + ":" + id] = uri;
+                    }
+                });
+            });
+            searches.entries.push({
+                id: entry.id,
+                name: entry.name,
+                query: entry.query || "",
+                scope: entry.scope,
+                kind: entry.kind || "search",
+                savedAt: entry.savedAt || new Date().toISOString(),
+                shelves: JSON.parse(JSON.stringify(entry.shelves)),
+                art: art
+            });
+        });
+    }
+
+    function searchesReply() {
+        return {
+            status: "ok",
+            error: null,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    function searchesProblem(status, message) {
+        return {
+            status: status,
+            error: message,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    /* Same shape rule as SavedSearch.usable: a Home entry claims all four
+     * shelves, a tab entry claims its own. An empty array is a real answer. */
+    function savedShelfShapeOk(scope, shelves) {
+        if (!shelves) {
+            return false;
+        }
+        if (scope === "home") {
+            return ["movie", "music", "book", "game"].every(function (form) {
+                return Array.isArray(shelves[form]);
+            });
+        }
+        return Array.isArray(shelves[scope]);
+    }
+
+    /* The Java store keeps only data-URI images; the preview also shows
+     * relative fixture paths, so this is the lenient version of the same
+     * filter (a `form:id` key with a non-empty string under the size cap). */
+    function savedArt(input) {
+        var art = {};
+        if (!input) {
+            return art;
+        }
+        Object.keys(input).forEach(function (key) {
+            var uri = input[key];
+            var colon = key.indexOf(":");
+            var form = colon > 0 ? key.slice(0, colon) : "";
+            if (["movie", "music", "book", "game"].indexOf(form) >= 0
+                && typeof uri === "string" && uri.length > 0 && uri.length <= 1000000) {
+                art[key] = uri;
+            }
+        });
+        return art;
+    }
+
+    function loadSavedSearchesMock() {
+        seedSearches();
+        searches.loads += 1;
+        return searchesReply();
+    }
+
+    function saveSavedSearchMock(args) {
+        seedSearches();
+        args = args || {};
+        searches.saves += 1;
+
+        var name = String(args.name || "").trim();
+        if (!name) {
+            return searchesProblem("error", "Give this search a name.");
+        }
+
+        var id = String(args.id || "").trim();
+        var scope = String(args.scope || "").toLowerCase();
+        var shelves = args.shelves || null;
+        if (["home", "movie", "music", "book", "game"].indexOf(scope) < 0
+            || !savedShelfShapeOk(scope, shelves)) {
+            return searchesProblem("error", "This search has no shelves to save.");
+        }
+
+        var byId = -1;
+        var byName = -1;
+        var key = name.toLowerCase();
+        searches.entries.forEach(function (entry, index) {
+            if (id && entry.id === id) {
+                byId = index;
+            }
+            if (index !== byId && entry.name.trim().toLowerCase() === key) {
+                byName = index;
+            }
+        });
+
+        // A new name that already exists is a question, not a write.
+        if (byId < 0 && byName >= 0 && !args.replace) {
+            searches.duplicates += 1;
+            console.log("[preview] saved search duplicate: " + name);
+            return { status: "duplicate", error: null, entries: searches.entries.map(cloneSavedSearch) };
+        }
+
+        var target = byId >= 0 ? byId : (args.replace ? byName : -1);
+        var frozen = {
+            name: name,
+            query: args.query || "",
+            scope: scope,
+            kind: String(args.kind || "search").toLowerCase() || "search",
+            shelves: JSON.parse(JSON.stringify(shelves)),
+            art: savedArt(args.art)
+        };
+
+        if (target >= 0) {
+            var old = searches.entries[target];
+            // Replacing keeps the entry's identity and the day it was saved.
+            searches.entries[target] = Object.assign({ id: old.id, savedAt: old.savedAt }, frozen);
+            searches.replaces += 1;
+            console.log("[preview] saved search replaced: " + name);
+        } else {
+            var entryId = id || ("preview-search-" + (searches.entries.length + 1) + "-" + Date.now());
+            searches.entries.push(Object.assign(
+                { id: entryId, savedAt: new Date().toISOString() }, frozen));
+            console.log("[preview] saved search saved: " + name + " scope=" + scope);
+        }
+        return searchesReply();
+    }
+
     function cloneLibraryItem(item) {
         var copy = {};
         Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
@@ -1370,6 +1583,312 @@
     // honest "not found" state instead of an unmocked-command error.
     function loadLocalMusicMock() {
         return { status: "ok", error: null, baseUrl: "", songs: [] };
+    }
+
+    // The preview never has rows, so a tag write is a no-op acknowledgement
+    // rather than an unmocked-command error.
+    function saveLocalSongTagsMock() {
+        return { status: "ok", error: null, saved: 0 };
+    }
+
+    // My Games: a tiny in-memory index so the destination paints real cards and
+    // the pill/removal round-trips work. Nothing is launched or written to disk.
+    var localGames = [
+        {
+            key: "thegamesdb:1024",
+            title: "Night Circuit",
+            year: 2021,
+            genre: "Racing",
+            coverUrl: "",
+            folder: "C:/Games/Night Circuit",
+            executable: "C:/Games/Night Circuit/NightCircuit.exe",
+            addedAt: 1735689600,
+            lastPlayedAt: 1736294400,
+            playtimeSeconds: 12240,
+            state: "ready",
+            running: false
+        },
+        {
+            key: "thegamesdb:2048",
+            title: "The Long Orchard",
+            year: 2018,
+            genre: "Adventure",
+            coverUrl: "",
+            folder: null,
+            executable: null,
+            addedAt: 1735776000,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "unlinked",
+            running: false
+        },
+        {
+            key: "folder:C:/Games/Old Harbour",
+            title: "Old Harbour",
+            year: 0,
+            genre: "",
+            coverUrl: "",
+            folder: "C:/Games/Old Harbour",
+            executable: null,
+            addedAt: 1735862400,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "missing",
+            running: false
+        }
+    ];
+    // The check suite presses Play twice and asserts one launch reached the mock.
+    var localGamePlays = 0;
+    var localGameStops = 0;
+    var localGameLaunchAdds = 0;
+    var localGameLaunchSelects = 0;
+
+    // Every launch file a row can start. The ready demo row lists the file
+    // detection picked plus a launcher; a drop or browse appends a custom one.
+    var localGameLaunchFiles = {
+        "thegamesdb:1024": [
+            {
+                path: "C:/Games/Night Circuit/NightCircuit.exe",
+                name: "NightCircuit.exe",
+                relative: "NightCircuit.exe",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Games/Night Circuit/Launcher.exe",
+                name: "Launcher.exe",
+                relative: "Launcher.exe",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ]
+    };
+
+    function localGamesReply() {
+        return {
+            status: "ok",
+            error: null,
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function localGameLaunchReply(key) {
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localGameLaunchFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function loadLocalGamesMock() {
+        return localGamesReply();
+    }
+
+    function addLocalGameMock(args) {
+        args = args || {};
+        if (!args.key) {
+            return { status: "error", error: "The game has no catalogue id.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            localGames.push({
+                key: String(args.key),
+                title: args.title || "Untitled game",
+                year: Number(args.year) || 0,
+                genre: args.genre || "",
+                coverUrl: args.coverUrl || "",
+                folder: null,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "unlinked",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function addLocalGameFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a game folder first.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.folder === args.path; })) {
+            localGames.push({
+                key: "folder:" + args.path,
+                title: String(args.path).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled game",
+                year: 0,
+                genre: "",
+                coverUrl: "",
+                folder: args.path,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "nofile",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function linkLocalGameFolderMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        found.folder = args.path || found.folder;
+        found.executable = null;
+        found.state = "nofile";
+        localGameLaunchFiles[found.key] = [];
+        return localGamesReply();
+    }
+
+    function loadLocalGameLaunchFilesMock(args) {
+        args = args || {};
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        return localGameLaunchReply(args.key);
+    }
+
+    function addLocalGameLaunchFileMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "That launch file is not readable.", key: args.key, files: [], games: [] };
+        }
+        var files = localGameLaunchFiles[args.key] || [];
+        var name = String(args.path).split(/[\\/]/).pop();
+        var existing = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!existing) {
+            files.forEach(function (file) { file.selected = false; });
+            files.push({
+                path: String(args.path),
+                name: name,
+                relative: name,
+                custom: true,
+                selected: true,
+                recommended: false
+            });
+            localGameLaunchAdds += 1;
+        }
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+        });
+        localGameLaunchFiles[args.key] = files;
+        found.executable = String(args.path);
+        found.state = "ready";
+        return localGameLaunchReply(args.key);
+    }
+
+    function selectLocalGameExecutableMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var chosen = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!chosen) {
+            return {
+                status: "error",
+                error: "That launch file is not in the list.",
+                key: args.key,
+                files: [],
+                games: []
+            };
+        }
+        files.forEach(function (file) { file.selected = file.path === args.path; });
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (found) {
+            found.executable = chosen.path;
+            found.state = "ready";
+        }
+        localGameLaunchSelects += 1;
+        return localGameLaunchReply(args.key);
+    }
+
+    function resolveLocalGameDropMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var match = files.filter(function (file) {
+            return file.name.toLowerCase() === String(args.name || "").toLowerCase();
+        })[0];
+        return { status: "ok", error: null, path: match ? match.path : null };
+    }
+
+    function removeLocalGameMock(args) {
+        args = args || {};
+        localGames = localGames.filter(function (game) { return game.key !== args.key; });
+        return localGamesReply();
+    }
+
+    function playLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        var live = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+            if (game.running) live = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games." };
+        }
+        if (live) {
+            return {
+                status: "error",
+                error: live.key === found.key
+                    ? "This game is already running."
+                    : "Another game is already running. Stop it first.",
+                games: []
+            };
+        }
+        if (found.state === "ready") {
+            localGamePlays += 1;
+            found.lastPlayedAt = Math.floor(Date.now() / 1000);
+            found.running = true;
+            return localGamesReply();
+        }
+        return {
+            status: "error",
+            error: found.state === "unlinked"
+                ? "Link a game folder first."
+                : "No game file was found in this folder.",
+            games: []
+        };
+    }
+
+    function stopLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        if (!found.running) {
+            return { status: "error", error: "That game is not running.", games: [] };
+        }
+        found.running = false;
+        localGameStops += 1;
+        return localGamesReply();
     }
 
     function refreshLibraryArtMock() {
@@ -1652,6 +2171,9 @@
             if (FORM_BY_ART[command]) {
                 return Promise.resolve(pollArt(FORM_BY_ART[command]));
             }
+            if (FORM_BY_ART_REFRESH[command]) {
+                return Promise.resolve(refreshArtMock(FORM_BY_ART_REFRESH[command]));
+            }
             if (command === "requestSongDetail") {
                 return Promise.resolve(requestDetail(args));
             }
@@ -1712,6 +2234,53 @@
             if (command === "loadLocalMusic") {
                 return Promise.resolve(loadLocalMusicMock());
             }
+            if (command === "saveLocalSongTags") {
+                return Promise.resolve(saveLocalSongTagsMock());
+            }
+            if (command === "addLocalMusicFiles") {
+                // The preview has no Java index to write to; acknowledge the
+                // picked paths so the UI returns to the demo library.
+                return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "loadLocalGames") {
+                return Promise.resolve(loadLocalGamesMock());
+            }
+            if (command === "addLocalGame") {
+                return Promise.resolve(addLocalGameMock(args));
+            }
+            if (command === "addLocalGameFolder") {
+                return Promise.resolve(addLocalGameFolderMock(args));
+            }
+            if (command === "linkLocalGameFolder") {
+                return Promise.resolve(linkLocalGameFolderMock(args));
+            }
+            if (command === "removeLocalGame") {
+                return Promise.resolve(removeLocalGameMock(args));
+            }
+            if (command === "playLocalGame") {
+                return Promise.resolve(playLocalGameMock(args));
+            }
+            if (command === "stopLocalGame") {
+                return Promise.resolve(stopLocalGameMock(args));
+            }
+            if (command === "loadLocalGameLaunchFiles") {
+                return Promise.resolve(loadLocalGameLaunchFilesMock(args));
+            }
+            if (command === "addLocalGameLaunchFile") {
+                return Promise.resolve(addLocalGameLaunchFileMock(args));
+            }
+            if (command === "selectLocalGameExecutable") {
+                return Promise.resolve(selectLocalGameExecutableMock(args));
+            }
+            if (command === "resolveLocalGameDrop") {
+                return Promise.resolve(resolveLocalGameDropMock(args));
+            }
+            if (command === "dialog:openFile"
+                || command === "dialog:openFiles"
+                || command === "dialog:selectFolder") {
+                // Cancelling the picker is the honest preview behaviour.
+                return Promise.resolve(null);
+            }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());
             }
@@ -1744,6 +2313,12 @@
             }
             if (command === "pollHomeArt") {
                 return Promise.resolve(pollHomeArtMock());
+            }
+            if (command === "loadSavedSearches") {
+                return Promise.resolve(loadSavedSearchesMock());
+            }
+            if (command === "saveSavedSearch") {
+                return Promise.resolve(saveSavedSearchMock(args));
             }
 
             console.warn("[preview] unmocked command: " + command);
@@ -1808,6 +2383,10 @@
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
+                localGamePlays: localGamePlays,
+                localGameStops: localGameStops,
+                localGameLaunchAdds: localGameLaunchAdds,
+                localGameLaunchSelects: localGameLaunchSelects,
                 homeLoads: home.loads,
                 homeSaves: home.saves,
                 homeArtEmitted: home.artEmitted,
@@ -1816,6 +2395,16 @@
                 homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
                     return ((home.set.rows && home.set.rows[form]) || []).length;
                 }) : [],
+                searchesLoads: searches.loads,
+                searchesSaves: searches.saves,
+                searchesReplaces: searches.replaces,
+                searchesDuplicates: searches.duplicates,
+                savedSearches: searches.entries.length,
+                savedShelfCounts: searches.entries.map(function (entry) {
+                    return Object.keys(entry.shelves || {}).reduce(function (sum, form) {
+                        return sum + (entry.shelves[form] || []).length;
+                    }, 0);
+                }),
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,
