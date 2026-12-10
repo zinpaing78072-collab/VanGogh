@@ -526,6 +526,7 @@ export interface CommandMap {
   requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
+  refreshMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
   pollMovieDetail: { args: { generation: number }; reply: DetailReply<MovieDetail> };
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
@@ -534,6 +535,7 @@ export interface CommandMap {
   requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
+  refreshGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
   pollGameDetail: { args: { generation: number }; reply: DetailReply<GameDetail> };
   pollGameDetailArt: { args: Record<string, never>; reply: number };
@@ -542,6 +544,7 @@ export interface CommandMap {
   requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
+  refreshGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
   pollSongDetailArt: { args: Record<string, never>; reply: number };
@@ -551,6 +554,7 @@ export interface CommandMap {
   requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
+  refreshBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };
   pollBookDetail: { args: { generation: number }; reply: DetailReply<BookDetail> };
   pollBookDetailArt: { args: Record<string, never>; reply: number };
