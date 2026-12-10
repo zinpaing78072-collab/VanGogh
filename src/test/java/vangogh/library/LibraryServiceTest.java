@@ -306,7 +306,7 @@ class LibraryServiceTest {
     }
 
     @Test
-    void aCollectionFilesAFavoriteAndTheItemCarriesTheShelfIds() {
+    void aCollectionFilesASavedItemAndTheItemCarriesTheShelfIds() {
         LibraryService library = library();
         ok(library.save(movie("1", "Heat", true, true)));
         long shelfId = ok(library.saveCollection(shelf("Neon Noir"), NOW));
@@ -318,7 +318,7 @@ class LibraryServiceTest {
     }
 
     @Test
-    void oneFavoriteCanHangInSeveralShelves() {
+    void oneSavedItemCanHangInSeveralShelves() {
         LibraryService library = library();
         ok(library.save(movie("1", "Heat", true, true)));
         long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
@@ -331,23 +331,36 @@ class LibraryServiceTest {
     }
 
     @Test
-    void clearingTheStarDropsTheItemFromEveryCollection() {
+    void clearingTheStarKeepsTheItemInItsCollections() {
         LibraryService library = library();
         ok(library.save(movie("1", "Heat", true, true)));
         long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
         ok(library.setCollectionMember(noir, "movie:1", true, NOW));
 
-        // Membership only exists for favorites: the star is the door.
+        // The star is an independent flag; unfiling is its own action.
         ok(library.save(movie("1", "Heat", true, false)));
 
-        assertEquals(java.util.List.of(), ok(library.load()).get(0).collectionIds());
-        assertTrue(ok(library.snapshot()).collections().get(0).memberIds().isEmpty());
+        assertEquals(java.util.List.of(noir), ok(library.load()).get(0).collectionIds());
+        assertEquals(java.util.List.of(noir),
+                ok(library.snapshot()).collections().get(0).memberIds());
     }
 
     @Test
-    void aNonFavoriteCannotJoinACollection() {
+    void aSavedItemJoinsACollectionWithoutBeingStarred() {
         LibraryService library = library();
         ok(library.save(movie("1", "Heat", true, false)));
+        long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
+
+        ok(library.setCollectionMember(noir, "movie:1", true, NOW));
+
+        LibraryItem item = ok(library.load()).get(0);
+        assertFalse(item.favorite());
+        assertEquals(java.util.List.of(noir), item.collectionIds());
+    }
+
+    @Test
+    void anItemThatIsNotSavedCannotJoinACollection() {
+        LibraryService library = library();
         long noir = ok(library.saveCollection(shelf("Neon Noir"), NOW));
 
         assertTrue(library.setCollectionMember(noir, "movie:1", true, NOW).isLeft());

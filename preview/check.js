@@ -556,6 +556,42 @@ async function clickAt(page, selector) {
     return box;
 }
 
+// A real right-click at a viewport point, after the test has chosen the target
+// with its own hit test (the menu probes are computed, not selected).
+async function rightClickPoint(page, x, y) {
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1
+    });
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1
+    });
+}
+
+// A real right-click: Chrome fires contextmenu on the release, after the
+// pointerdown a browser menu would consume. The hit test proves the card
+// itself was under the pointer, not a control or another card.
+async function rightClickAt(page, selector) {
+    const box = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        const y = r.y + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return JSON.stringify({
+            found: true,
+            x: Math.round(x),
+            y: Math.round(y),
+            hit: !!hit && (hit === el || el.contains(hit))
+        });
+    })()`));
+    if (!box.found) {
+        throw new Error("rightClickAt: no element for " + selector);
+    }
+    await rightClickPoint(page, box.x, box.y);
+    return box;
+}
+
 // A hover may animate only what the compositor can carry. A `filter` or
 // `box-shadow` tween re-rasterizes the poster, or re-blurs the shadow, on every
 // frame of the transition — work Starry Night's hover never does, and the
@@ -789,9 +825,10 @@ const TESTS = [
                                 fits: period <= rail.clientWidth + 1,
                                 sets: sets.length,
                                 flowing: rail.classList.contains("is-flowing"),
-                                copiesInert: [...sets].slice(1).every((copy) =>
+                                copiesDecorative: [...sets].slice(1).every((copy) =>
                                     copy.getAttribute("aria-hidden") === "true"
-                                    && copy.hasAttribute("inert"))
+                                    && [...copy.querySelectorAll("button")].every((button) =>
+                                        button.tabIndex === -1))
                             };
                         })()
                     })),
@@ -831,10 +868,10 @@ const TESTS = [
                 check("the sidebar starts with Home, then the four forms",
                     d.order.slice(0, 5).join(",") === "home,movie,music,book,game",
                     d.order.join(",")),
-                check("an overflowing rail loops with inert copies",
+                check("an overflowing rail loops with decorative copies",
                     d.rows.every((row) => row.loop.fits
                         ? row.loop.sets === 1 && !row.loop.flowing
-                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesInert),
+                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesDecorative),
                     d.rows.map((row) => row.loop.sets + (row.loop.flowing ? " flow" : " still")).join(",")),
                 check("the launch rails are wide enough to flow",
                     d.rows.some((row) => !row.loop.fits),
@@ -1152,6 +1189,246 @@ const TESTS = [
                     removed.savePressed + " / " + afterRemove.queueLength),
                 check("the controls exist on all four forms",
                     Object.values(formButtons).every(Boolean), JSON.stringify(formButtons))
+            ];
+        }
+    },
+    {
+        name: "card menu files a card without starring it",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const menu = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("cardMenu");
+                return {
+                    open: !!el,
+                    pairs: el ? [...el.querySelectorAll(".card-menu-item[data-collection]")].map(button => ({
+                        id: button.dataset.collection,
+                        name: (button.querySelector(".card-menu-name") || {}).textContent || "",
+                        pressed: button.getAttribute("aria-pressed")
+                    })) : [],
+                    checked: el ? [...el.querySelectorAll('.card-menu-item[aria-pressed="true"]')]
+                        .map(button => button.dataset.collection) : [],
+                    createOpen: !!el && !!el.querySelector(".card-menu-create input"),
+                    error: ((el && el.querySelector(".card-menu-error")) || {}).textContent || "",
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            const card = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.querySelector('#movieGrid .movie-card[data-movie-id="157336"]');
+                const save = el.querySelector("[data-card-save]");
+                const fav = el.querySelector("[data-card-favorite]");
+                return {
+                    savePressed: save.getAttribute("aria-pressed"),
+                    favPressed: fav.getAttribute("aria-pressed")
+                };
+            })())`));
+
+            const setInput = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+
+            const before = await card();
+
+            // Right-click the poster: the menu opens and the detail stays shut.
+            const hit = await rightClickAt(page, '#movieGrid .movie-card[data-movie-id="157336"]');
+            await page.waitFor('!!document.getElementById("cardMenu")');
+            const opened = await menu();
+
+            // Tick Neon Noir. The card was unsaved, so this saves it first.
+            await page.evaluate(`document.querySelector('.card-menu-item[data-collection="1"]').click(); true`);
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
+            const filed = await menu();
+            const afterFile = await card();
+
+            // Escape closes the menu without opening the card.
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("cardMenu")');
+            const closed = await menu();
+
+            // The new row is in My Lists and not starred.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+            await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
+            const row = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const row = document.querySelector('#libraryQueue .lib-qcard[data-id="movie:157336"]');
+                return {
+                    inQueue: !!row,
+                    favorite: !!row && !!row.querySelector(".lib-pill.favorite")
+                };
+            })())`));
+
+            // Back to the grid; the ellipsis opens the same menu.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const menuHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-menu]');
+            await page.waitFor('!!document.getElementById("cardMenu")');
+            await page.evaluate(`document.querySelector("[data-card-menu-new]").click(); true`);
+            await page.waitFor('!!document.querySelector(".card-menu-create input")');
+            await setInput(".card-menu-create input", "Weekend Rewatch");
+            await page.evaluate(`document.querySelector(".card-menu-create button[type=submit]").click(); true`);
+            await page.waitFor("window.__preview.stats().collectionSaves >= 1");
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
+            const created = await menu();
+            const createdShelf = created.pairs.find((pair) => pair.name === "Weekend Rewatch");
+
+            // Both shelves are in Favorites and hold the card.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
+            await page.waitFor('!document.getElementById("favoritesView").classList.contains("hidden")');
+            const lanes = JSON.parse(await page.evaluate(`JSON.stringify({
+                neon: !!document.querySelector('#lane-1 [data-id="movie:157336"]'),
+                created: [...document.querySelectorAll("#favoritesLanes [data-lane]")]
+                    .some(lane => lane.querySelector('[data-id="movie:157336"]')
+                        && (lane.querySelector(".fav-lane-title") || {}).textContent.indexOf("Weekend Rewatch") >= 0)
+            })`));
+
+            return [
+                check("a real right-click lands on the card", hit.hit, hit.hit),
+                check("right-click opens the collection menu without the detail",
+                    opened.open && !opened.detailOpen && opened.pairs.length === 4,
+                    opened.open + " / detail " + opened.detailOpen + " / " + opened.pairs.length),
+                check("ticking a shelf saves an unstarred card first",
+                    afterFile.savePressed === "true" && afterFile.favPressed === "false",
+                    afterFile.savePressed + " / " + afterFile.favPressed),
+                check("the card is in My Lists but not starred",
+                    row.inQueue && !row.favorite, row.inQueue + " / " + row.favorite),
+                check("the menu paints the shelf as ticked",
+                    filed.checked.indexOf("1") >= 0, filed.checked.join(",")),
+                check("Escape closes the menu without opening the detail",
+                    !closed.open && !closed.detailOpen, closed.open + " / " + closed.detailOpen),
+                check("the ellipsis opens the same menu",
+                    menuHit.hit && created.createOpen === false, menuHit.hit + " / " + created.createOpen),
+                check("the inline create adds a shelf and files the card",
+                    !!createdShelf && createdShelf.pressed === "true"
+                        && created.checked.indexOf(createdShelf.id) >= 0 && !created.error,
+                    createdShelf ? createdShelf.pressed + " / " + created.checked.join(",") : "missing"),
+                check("Favorites shows the card under the ticked and created shelves",
+                    lanes.neon && lanes.created, lanes.neon + " / " + lanes.created)
+            ];
+        }
+    },
+    {
+        name: "home rail cards open the collection menu",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            const controls = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rails = [...document.querySelectorAll("#homeView .home-rail")];
+                return {
+                    rails: rails.length,
+                    cards: rails.map(rail => rail.querySelectorAll(".home-rail-card:not(.skeleton-card)").length),
+                    menus: rails.map(rail => rail.querySelectorAll("[data-card-menu]").length)
+                };
+            })())`));
+
+            const menu = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("cardMenu");
+                return {
+                    open: !!el,
+                    names: el ? [...el.querySelectorAll(".card-menu-item[data-collection] .card-menu-name")]
+                        .map(node => node.textContent) : [],
+                    pressed: el ? [...el.querySelectorAll(".card-menu-item[data-collection]")]
+                        .map(node => node.getAttribute("aria-pressed")) : [],
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            // Hovering a rail holds its flow, so the card cannot slide out from
+            // under the pointer between the hit test and the right-click.
+            const railBox = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const r = document.querySelector('#homeView .home-rail[data-rail="movie"]')
+                    .getBoundingClientRect();
+                return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+            })())`));
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved", x: railBox.x, y: railBox.y, button: "none", buttons: 0
+            });
+            await page.evaluate(`new Promise(resolve => setTimeout(resolve, 120))`);
+
+            // The visible part of a looping rail may be any copy, so pick the
+            // first unsaved card the pointer can actually reach inside the
+            // shelf: clicking its shelf must save a plain row, not just toggle.
+            const target = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rail = document.querySelector('#homeView .home-rail[data-rail="movie"]');
+                const bounds = rail.getBoundingClientRect();
+                const cards = [...rail.querySelectorAll(".home-rail-card:not(.skeleton-card)")];
+                const card = cards.find((node) => {
+                    const save = node.querySelector("[data-card-save]");
+                    if (!save || save.getAttribute("aria-pressed") !== "false") return false;
+                    const r = node.getBoundingClientRect();
+                    const x = r.left + r.width / 2;
+                    const y = r.top + r.height / 2;
+                    if (x < bounds.left + r.width / 2 || x > bounds.right - r.width / 2) return false;
+                    if (y < bounds.top || y > bounds.bottom) return false;
+                    const hit = document.elementFromPoint(x, y);
+                    return !!hit && (hit === node || node.contains(hit));
+                });
+                if (!card) return { found: false };
+                const r = card.getBoundingClientRect();
+                return {
+                    found: true,
+                    id: card.dataset.movieId,
+                    x: Math.round(r.left + r.width / 2),
+                    y: Math.round(r.top + r.height / 2),
+                    copy: [...rail.querySelectorAll(".home-rail-set")]
+                        .indexOf(card.closest(".home-rail-set"))
+                };
+            })())`));
+
+            if (target.found) await rightClickPoint(page, target.x, target.y);
+            let opened = await menu();
+            if (target.found && !opened.open) {
+                try {
+                    await page.waitFor('!!document.getElementById("cardMenu")', 2000);
+                    opened = await menu();
+                } catch (err) {
+                    opened = await menu();
+                }
+            }
+
+            // Tick the first shelf: the card is unsaved, so this files it as a
+            // plain save, the same way the browse grid's menu does.
+            let filed = opened;
+            let filedStats = null;
+            if (opened.open) {
+                await page.evaluate(
+                    `document.querySelector('.card-menu-item[data-collection]').click(); true`);
+                try {
+                    await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1", 2000);
+                } catch (err) { /* asserted below */ }
+                filedStats = await page.stats();
+                filed = await menu();
+            }
+
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.evaluate(`new Promise(resolve => setTimeout(resolve, 80))`);
+            const closed = await menu();
+
+            return [
+                check("every Home rail card carries the save controls",
+                    controls.rails === 4
+                        && controls.cards.every((count, index) => count > 0
+                            && controls.menus[index] === count),
+                    JSON.stringify(controls)),
+                check("right-click on a Home card lands on the card",
+                    target.found && !opened.detailOpen,
+                    JSON.stringify(target) + " / detail " + opened.detailOpen),
+                check("right-click on a Home card opens the collection menu",
+                    target.found && opened.open && opened.names.length === 4,
+                    opened.open + " / " + opened.names.length + " / copy "
+                        + (target.copy === undefined ? "?" : target.copy)),
+                check("a Home card's menu files an unstarred save",
+                    filed.pressed[0] === "true" && !!filedStats && filedStats.librarySaves >= 1,
+                    filed.pressed.join(",") + " / saved "
+                        + (filedStats ? filedStats.librarySaves : "?")
+                        + " / " + target.id),
+                check("Escape closes the Home card menu", !closed.open, closed.open)
             ];
         }
     },
@@ -2862,6 +3139,11 @@ const TESTS = [
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
 
+            // A saved row that is not starred can be filed too.
+            await click('#collectionMembers input[data-member="music:5049949"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 3");
+            const unstarredFiled = await collection();
+
             // The name is unique per user: the error stays inline on the page.
             await type("#collectionName", "Late-Night Reads");
             await click("#collectionSave");
@@ -2891,6 +3173,8 @@ const TESTS = [
 
             // The renamed shelf and its colour came back to the lanes.
             const afterEdit = await lanes();
+            const unstarredInLane = afterEdit.cards.some(
+                card => card.id === "music:5049949");
 
             // --- a fresh draft: fields save before the checklist unlocks
             await click("#newCollection");
@@ -2947,8 +3231,8 @@ const TESTS = [
                         && open.names[3].indexOf("Long Haul") === 0
                         && open.names[4].indexOf("Unfiled") === 0,
                     open.names.join(" | ")),
-                check("filed favorites leave Unfiled empty",
-                    open.unfiled.indexOf("Everything is filed") !== -1, open.unfiled),
+                check("every starred row is filed, so Unfiled is empty",
+                    open.unfiled.indexOf("No starred rows") !== -1, open.unfiled),
                 check("the index lists All, four collections and Unfiled",
                     open.index.length === 6 && open.index[0] === "all"
                         && open.index[5] === "unfiled",
@@ -2982,6 +3266,10 @@ const TESTS = [
                     renamed.heading + " / " + renamed.blurb),
                 check("unfiling a favorite writes immediately",
                     unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("a saved row joins a collection without being starred",
+                    unstarredFiled.checked.indexOf("music:5049949") >= 0
+                        && unstarredInLane,
+                    unstarredFiled.checked.join(",") + " / lane " + unstarredInLane),
                 check("a taken name reports inline, not as a page error",
                     duplicate.error.indexOf("already taken") !== -1,
                     duplicate.error),

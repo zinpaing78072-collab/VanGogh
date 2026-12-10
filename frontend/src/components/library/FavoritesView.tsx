@@ -16,8 +16,10 @@ import { libraryCard } from "../../lib/libraryCard";
 /**
  * Favorites — the shelves screen.
  *
- * Favorites are filed into named collections; an item can hang in several
- * shelves, and "Unfiled" means "in none of them". All filing happens on a
+ * Saved rows are filed into named collections; an item can hang in several
+ * shelves, and the star is an independent flag. A lane shows every filed member
+ * (starred or not), while "Unfiled" stays the starred rows that belong to no
+ * shelf — a plain save lives in My Lists, not here. All filing happens on a
  * collection's page (the lanes carry no card controls), so a lane is: a header
  * with the Edit button, and the cards. The index jumps between lanes.
  */
@@ -120,7 +122,7 @@ function Lane({
           </button>
         ) : null}
       </div>
-      <div className="fav-rail" role="list" aria-label={`${title} favorites`}>
+      <div className="fav-rail" role="list" aria-label={`${title} saved items`}>
         {items.map((item, index) => (
           <div role="listitem" key={itemKey(item)}>
             <LaneCard item={item} index={index} artwork={art[itemKey(item)]} />
@@ -129,8 +131,8 @@ function Lane({
         {items.length === 0 ? (
           <div className="fav-lane-empty">
             {id === null
-              ? "Everything is filed."
-              : "Nothing filed yet — open it to add favorites."}
+              ? "No starred rows are waiting to be filed."
+              : "Nothing filed yet — open it to add saved items."}
           </div>
         ) : null}
       </div>
@@ -138,7 +140,7 @@ function Lane({
   );
 }
 
-const UNFILED_BLURB = "Kept, not filed yet. Open a collection to add favorites.";
+const UNFILED_BLURB = "Starred, not filed yet. Open a collection to add saved items.";
 
 interface FavoritesViewProps {
   hidden: boolean;
@@ -148,11 +150,16 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
   const library = useStore((state) => state.library);
   useLibraryArt(hidden, library.items.length);
 
-  const favorites = sortBySaved(library.items.filter((item) => item.favorite));
+  const saved = sortBySaved(library.items);
   const known = new Set(library.collections.map((collection) => collection.id));
   const shelvesOf = (item: LibraryItem) =>
     item.collectionIds.filter((id) => known.has(id));
-  const unfiled = favorites.filter((item) => shelvesOf(item).length === 0);
+  const filed = saved.filter((item) => shelvesOf(item).length > 0);
+  const unfiled = saved.filter(
+    (item) => item.favorite && shelvesOf(item).length === 0
+  );
+  const shown = saved.filter((item) => item.favorite || shelvesOf(item).length > 0);
+  const hasShelves = library.collections.length > 0;
 
   const [activeJump, setActiveJump] = useState<string>("all");
   const jumpId =
@@ -182,17 +189,17 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
         </div>
       ) : null}
 
-      {library.status !== "error" && favorites.length === 0 ? (
+      {library.status !== "error" && !hasShelves && shown.length === 0 ? (
         <div className="lib-empty" id="favoritesEmpty">
-          <strong>Nothing starred yet</strong>
-          Star something in My Lists and it will appear here, ready to file.
+          <strong>Nothing filed yet</strong>
+          Star something in My Lists, or open a collection and tick saved items.
           <button type="button" className="fav-new" id="favoritesToLists" onClick={() => openLibrary(false)}>
             Go to My Lists
           </button>
         </div>
       ) : null}
 
-      {library.status !== "error" && favorites.length > 0 ? (
+      {library.status !== "error" && (hasShelves || shown.length > 0) ? (
         <div className="fav-layout">
           <aside className="fav-index" id="favoritesIndex" aria-label="Collections">
             <p className="fav-index-label">Index</p>
@@ -202,10 +209,10 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
               className={cn(jumpId === "all" && "active")}
               onClick={() => jump("all")}
             >
-              All collections <span className="fav-n">{favorites.length}</span>
+              All collections <span className="fav-n">{shown.length}</span>
             </button>
             {library.collections.map((collection) => {
-              const count = favorites.filter((item) =>
+              const count = filed.filter((item) =>
                 shelvesOf(item).includes(collection.id)
               ).length;
               return (
@@ -253,7 +260,7 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
                 title={collection.name}
                 blurb={collection.blurb}
                 accent={collection.accent}
-                items={favorites.filter((item) => shelvesOf(item).includes(collection.id))}
+                items={filed.filter((item) => shelvesOf(item).includes(collection.id))}
                 art={library.art}
               />
             ))}
