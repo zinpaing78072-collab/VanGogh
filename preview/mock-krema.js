@@ -40,6 +40,8 @@
  *   invoke("linkLocalGameFolder", { key, path }) → the whole local index
  *   invoke("removeLocalGame", { key })        → the whole local index
  *   invoke("playLocalGame", { key })          → { status, error } (never launches)
+ *   invoke("loadSavedSearches", {})           → { status, error, entries }
+ *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
@@ -98,6 +100,14 @@
         pollMusicPosters: "music",
         pollGeniusMusicPosters: "music",
         pollBookCovers: "book"
+    };
+    // The re-arm is the same drain retried: the mock answers with what is still
+    // queued, exactly like the Java side (which re-fetches only its misses).
+    var FORM_BY_ART_REFRESH = {
+        refreshMoviePosters: "movie",
+        refreshGamePosters: "game",
+        refreshGeniusMusicPosters: "music",
+        refreshBookCovers: "book"
     };
     var EVENT_BY_FORM = {
         movie: "poster",
@@ -394,6 +404,29 @@
             if (generation) artDone[generation] = true;
             return -1;
         }
+        return drainArtQueue(generation, form);
+    }
+
+    /**
+     * Re-arm for a form. The fixtures' unfetchable card (movie 278) has no
+     * artwork URL, so there is nothing to retry: answer with what the first
+     * stream still owes, so the page drains it instead of skipping the poll.
+     */
+    function refreshArtMock(form) {
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            return -1;
+        }
+        if (artQueue[generation] !== null) {
+            return artQueue[generation].length === 0 ? -1 : artQueue[generation].length;
+        }
+        var queue = buildArtQueue(generation, form);
+        artQueue[generation] = queue;
+        return queue.length === 0 ? -1 : queue.length;
+    }
+
+    function drainArtQueue(generation, form) {
         if (artQueue[generation] === null) {
             artQueue[generation] = buildArtQueue(generation, form);
         }
@@ -1312,6 +1345,180 @@
         return home.artQueue.length;
     }
 
+    // ------------------------------------------------------------ my searches
+
+    var searches = {
+        entries: [],
+        seeded: false,
+        loads: 0,
+        saves: 0,
+        replaces: 0,
+        duplicates: 0
+    };
+
+    function cloneSavedSearch(entry) {
+        return {
+            id: entry.id,
+            name: entry.name,
+            query: entry.query,
+            scope: entry.scope,
+            kind: entry.kind,
+            savedAt: entry.savedAt,
+            shelves: JSON.parse(JSON.stringify(entry.shelves)),
+            art: Object.assign({}, entry.art)
+        };
+    }
+
+    /* The real store persists artwork with each entry, so a saved set opens
+     * with no request. The fixture ships cards only, so the first load paints
+     * the same generated art every other surface shows. */
+    function seedSearches() {
+        if (searches.seeded) {
+            return;
+        }
+        searches.seeded = true;
+        (fixtures.savedSearches || []).forEach(function (entry) {
+            var art = {};
+            Object.keys(entry.shelves || {}).forEach(function (form) {
+                (entry.shelves[form] || []).forEach(function (item) {
+                    var id = item[ID_FIELD[form]];
+                    var uri = artFor(form, item);
+                    if (id != null && uri) {
+                        art[form + ":" + id] = uri;
+                    }
+                });
+            });
+            searches.entries.push({
+                id: entry.id,
+                name: entry.name,
+                query: entry.query || "",
+                scope: entry.scope,
+                kind: entry.kind || "search",
+                savedAt: entry.savedAt || new Date().toISOString(),
+                shelves: JSON.parse(JSON.stringify(entry.shelves)),
+                art: art
+            });
+        });
+    }
+
+    function searchesReply() {
+        return {
+            status: "ok",
+            error: null,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    function searchesProblem(status, message) {
+        return {
+            status: status,
+            error: message,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    /* Same shape rule as SavedSearch.usable: a Home entry claims all four
+     * shelves, a tab entry claims its own. An empty array is a real answer. */
+    function savedShelfShapeOk(scope, shelves) {
+        if (!shelves) {
+            return false;
+        }
+        if (scope === "home") {
+            return ["movie", "music", "book", "game"].every(function (form) {
+                return Array.isArray(shelves[form]);
+            });
+        }
+        return Array.isArray(shelves[scope]);
+    }
+
+    /* The Java store keeps only data-URI images; the preview also shows
+     * relative fixture paths, so this is the lenient version of the same
+     * filter (a `form:id` key with a non-empty string under the size cap). */
+    function savedArt(input) {
+        var art = {};
+        if (!input) {
+            return art;
+        }
+        Object.keys(input).forEach(function (key) {
+            var uri = input[key];
+            var colon = key.indexOf(":");
+            var form = colon > 0 ? key.slice(0, colon) : "";
+            if (["movie", "music", "book", "game"].indexOf(form) >= 0
+                && typeof uri === "string" && uri.length > 0 && uri.length <= 1000000) {
+                art[key] = uri;
+            }
+        });
+        return art;
+    }
+
+    function loadSavedSearchesMock() {
+        seedSearches();
+        searches.loads += 1;
+        return searchesReply();
+    }
+
+    function saveSavedSearchMock(args) {
+        seedSearches();
+        args = args || {};
+        searches.saves += 1;
+
+        var name = String(args.name || "").trim();
+        if (!name) {
+            return searchesProblem("error", "Give this search a name.");
+        }
+
+        var id = String(args.id || "").trim();
+        var scope = String(args.scope || "").toLowerCase();
+        var shelves = args.shelves || null;
+        if (["home", "movie", "music", "book", "game"].indexOf(scope) < 0
+            || !savedShelfShapeOk(scope, shelves)) {
+            return searchesProblem("error", "This search has no shelves to save.");
+        }
+
+        var byId = -1;
+        var byName = -1;
+        var key = name.toLowerCase();
+        searches.entries.forEach(function (entry, index) {
+            if (id && entry.id === id) {
+                byId = index;
+            }
+            if (index !== byId && entry.name.trim().toLowerCase() === key) {
+                byName = index;
+            }
+        });
+
+        // A new name that already exists is a question, not a write.
+        if (byId < 0 && byName >= 0 && !args.replace) {
+            searches.duplicates += 1;
+            console.log("[preview] saved search duplicate: " + name);
+            return { status: "duplicate", error: null, entries: searches.entries.map(cloneSavedSearch) };
+        }
+
+        var target = byId >= 0 ? byId : (args.replace ? byName : -1);
+        var frozen = {
+            name: name,
+            query: args.query || "",
+            scope: scope,
+            kind: String(args.kind || "search").toLowerCase() || "search",
+            shelves: JSON.parse(JSON.stringify(shelves)),
+            art: savedArt(args.art)
+        };
+
+        if (target >= 0) {
+            var old = searches.entries[target];
+            // Replacing keeps the entry's identity and the day it was saved.
+            searches.entries[target] = Object.assign({ id: old.id, savedAt: old.savedAt }, frozen);
+            searches.replaces += 1;
+            console.log("[preview] saved search replaced: " + name);
+        } else {
+            var entryId = id || ("preview-search-" + (searches.entries.length + 1) + "-" + Date.now());
+            searches.entries.push(Object.assign(
+                { id: entryId, savedAt: new Date().toISOString() }, frozen));
+            console.log("[preview] saved search saved: " + name + " scope=" + scope);
+        }
+        return searchesReply();
+    }
+
     function cloneLibraryItem(item) {
         var copy = {};
         Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
@@ -1970,6 +2177,9 @@
             if (FORM_BY_ART[command]) {
                 return Promise.resolve(pollArt(FORM_BY_ART[command]));
             }
+            if (FORM_BY_ART_REFRESH[command]) {
+                return Promise.resolve(refreshArtMock(FORM_BY_ART_REFRESH[command]));
+            }
             if (command === "requestSongDetail") {
                 return Promise.resolve(requestDetail(args));
             }
@@ -2110,6 +2320,12 @@
             if (command === "pollHomeArt") {
                 return Promise.resolve(pollHomeArtMock());
             }
+            if (command === "loadSavedSearches") {
+                return Promise.resolve(loadSavedSearchesMock());
+            }
+            if (command === "saveSavedSearch") {
+                return Promise.resolve(saveSavedSearchMock(args));
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -2185,6 +2401,16 @@
                 homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
                     return ((home.set.rows && home.set.rows[form]) || []).length;
                 }) : [],
+                searchesLoads: searches.loads,
+                searchesSaves: searches.saves,
+                searchesReplaces: searches.replaces,
+                searchesDuplicates: searches.duplicates,
+                savedSearches: searches.entries.length,
+                savedShelfCounts: searches.entries.map(function (entry) {
+                    return Object.keys(entry.shelves || {}).reduce(function (sum, form) {
+                        return sum + (entry.shelves[form] || []).length;
+                    }, 0);
+                }),
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,

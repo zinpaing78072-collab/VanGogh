@@ -23,6 +23,8 @@ import type {
   LlmSettingsReply,
   Movie,
   QueryKind,
+  SavedSearchDraft,
+  SavedSearchReply,
   Song,
   SongLyricsReply,
 } from "./types";
@@ -79,6 +81,24 @@ export function pollArt(domain: keyof typeof DOMAINS): Promise<number> {
       return invoke("pollGeniusMusicPosters", {});
     case "book":
       return invoke("pollBookCovers", {});
+  }
+}
+
+/**
+ * Re-arm the result set already on screen: retry only the posters that failed,
+ * without re-running the search or the recommendation. −1 when every fetchable
+ * card already has artwork.
+ */
+export function refreshArt(domain: keyof typeof DOMAINS): Promise<number> {
+  switch (domain) {
+    case "movie":
+      return invoke("refreshMoviePosters", {});
+    case "game":
+      return invoke("refreshGamePosters", {});
+    case "music":
+      return invoke("refreshGeniusMusicPosters", {});
+    case "book":
+      return invoke("refreshBookCovers", {});
   }
 }
 
@@ -396,4 +416,16 @@ export function saveHomeSet(set: {
 /** The Home print's key check; `hasApiKey` is all it reads. */
 export function loadLlmSettings(): Promise<LlmSettingsReply> {
   return invoke("loadLlmSettings", {});
+}
+
+// -------------------------------------------------------------- my searches
+
+/** The whole saved list, cards and artwork included; opening one is offline. */
+export function loadSavedSearches(): Promise<SavedSearchReply> {
+  return invoke("loadSavedSearches", {});
+}
+
+/** Create, replace or update one entry; the reply is the whole list again. */
+export function saveSavedSearch(draft: SavedSearchDraft): Promise<SavedSearchReply> {
+  return invoke("saveSavedSearch", draft);
 }

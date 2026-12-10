@@ -16,6 +16,7 @@ import type {
   LocalGame,
   ProfileFields,
   QueryKind,
+  SavedSearch,
   Sessions,
 } from "./types";
 
@@ -252,7 +253,10 @@ export function openDetail(key: DomainKey, item: unknown): void {
       error: null,
     }));
     const detailReturn =
-      from === "lists" || from === "favorites" || from === "collection"
+      from === "lists" ||
+      from === "favorites" ||
+      from === "collection" ||
+      from === "searchset"
         ? from
         : "browse";
     return {
@@ -262,6 +266,7 @@ export function openDetail(key: DomainKey, item: unknown): void {
       detailReturn,
       favoritesScroll: from === "favorites" ? scroll : next.favoritesScroll,
       collectionScroll: from === "collection" ? scroll : next.collectionScroll,
+      searchSetScroll: from === "searchset" ? scroll : next.searchSetScroll,
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -353,6 +358,7 @@ export function backToBrowse(key: DomainKey): void {
   }));
   if (target === "favorites") restorePageScroll(state.favoritesScroll);
   else if (target === "collection") restorePageScroll(state.collectionScroll);
+  else if (target === "searchset") restorePageScroll(state.searchSetScroll);
 }
 
 export function openSettings(): void {
@@ -498,6 +504,103 @@ export function selectMyGame(key: string | null): void {
     state.myGames.selectedKey === key
       ? state
       : { ...state, myGames: { ...state.myGames, selectedKey: key } }
+  );
+}
+
+// -------------------------------------------------------------- my searches
+
+/**
+ * My Searches is a destination, like Favorites. The list is the saved result
+ * sets; the set page is one entry, painted from its frozen shelves and art.
+ */
+
+export function startSearchesLoad(): void {
+  setState((state) =>
+    state.searches.status === "loading"
+      ? state
+      : { ...state, searches: { ...state.searches, status: "loading", error: null } }
+  );
+}
+
+export function finishSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+export function failSearches(error: string): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "error", entries: [], error },
+  }));
+}
+
+/** A write reply carries the whole list, the way the library replies do. */
+export function replaceSavedSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+/** The list, restored at the scroll it was left at. */
+export function openSearches(): void {
+  setState((state) =>
+    state.view === "searches"
+      ? state
+      : {
+          ...state,
+          view: "searches",
+          searches: { ...state.searches, openId: null, notice: "" },
+        }
+  );
+  restorePageScroll(getState().searchesScroll);
+}
+
+/** Escape leaves the list for the browse grid. */
+export function closeSearches(): void {
+  setState((state) => (state.view !== "searches" ? state : { ...state, view: "browse" }));
+}
+
+/** One saved set: the list's scroll is kept for the way back. */
+export function openSavedSet(id: string): void {
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+  setState((state) => ({
+    ...state,
+    view: "searchset",
+    searches: { ...state.searches, openId: id, notice: "" },
+    searchesScroll: state.view === "searches" ? scroll : state.searchesScroll,
+    searchSetScroll: 0,
+  }));
+  restorePageScroll(0);
+}
+
+/** Back from one set to the list, at its own scroll. */
+export function closeSavedSet(): void {
+  const state = getState();
+  if (state.view !== "searchset") return;
+  setState((current) => ({
+    ...current,
+    view: "searches",
+    searches: { ...current.searches, openId: null, notice: "" },
+  }));
+  restorePageScroll(state.searchesScroll);
+}
+
+export function setSearchesNotice(notice: string): void {
+  setState((state) =>
+    state.searches.notice === notice
+      ? state
+      : { ...state, searches: { ...state.searches, notice } }
+  );
+}
+
+export function setSearchesUpdating(updating: boolean): void {
+  setState((state) =>
+    state.searches.updating === updating
+      ? state
+      : { ...state, searches: { ...state.searches, updating } }
   );
 }
 

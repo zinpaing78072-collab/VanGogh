@@ -10,7 +10,9 @@ import type {
   LibraryStatus,
   LocalGame,
   LocalGameLaunchFile,
-  Movie,  MovieDetail,
+  Movie,
+  MovieDetail,
+  SavedSearch,
   Song,
   SongDetail,
   SongLyricsReply,
@@ -26,6 +28,7 @@ export type {
   HomeSeed,
   LocalGame,
   LocalGameLaunchFile,
+  SavedSearch,
 };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
@@ -46,7 +49,9 @@ export type ViewKind =
   | "favorites"
   | "collection"
   | "mymusic"
-  | "mygames";
+  | "mygames"
+  | "searches"
+  | "searchset";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -203,6 +208,24 @@ export interface MyGamesState {
   notice: string;
 }
 
+/**
+ * My Searches: the saved result sets and the one set page.
+ *
+ * The list is read once at launch from `searches.json`; a save or an update
+ * replaces it wholesale with the reply, the way the library list works.
+ */
+export interface SearchesState {
+  status: Status;
+  entries: SavedSearch[];
+  error: string | null;
+  /** The entry the set page paints; null while the list is visible. */
+  openId: string | null;
+  /** An Update run is re-fetching this set's shelves. */
+  updating: boolean;
+  /** One line under the set header: an update failure or its confirmation. */
+  notice: string;
+}
+
 export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
@@ -215,7 +238,7 @@ export interface AppState {
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
   /** Where a detail was opened from, so Back returns there. */
-  detailReturn: "home" | "browse" | "lists" | "favorites" | "collection";
+  detailReturn: "home" | "browse" | "lists" | "favorites" | "collection" | "searchset";
   /** The collection page's shelf; null opens a new draft. */
   collectionId: number | null;
   /** Where the collection page was opened from (Favorites). */
@@ -223,8 +246,11 @@ export interface AppState {
   /** Page scroll to restore when a view is re-entered. */
   favoritesScroll: number;
   collectionScroll: number;
+  searchesScroll: number;
+  searchSetScroll: number;
   profile: ProfileState;
   library: LibraryState;
   home: HomeState;
   myGames: MyGamesState;
+  searches: SearchesState;
 }

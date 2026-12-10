@@ -80,6 +80,8 @@ export function initialState(): AppState {
     collectionReturn: "favorites",
     favoritesScroll: 0,
     collectionScroll: 0,
+    searchesScroll: 0,
+    searchSetScroll: 0,
     profile: {
       name: "John",
       username: "john",
@@ -108,6 +110,14 @@ export function initialState(): AppState {
     },
     home: emptyHome(),
     myGames: emptyMyGames(),
+    searches: {
+      status: "idle",
+      entries: [],
+      error: null,
+      openId: null,
+      updating: false,
+      notice: "",
+    },
   };
 }
 

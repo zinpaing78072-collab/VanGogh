@@ -388,6 +388,48 @@ export interface HomeSaveReply {
   art: Record<string, string>;
 }
 
+// ------------------------------------------------------------ saved searches
+
+/** Where a saved search ran: Home's four shelves, or one form tab's shelf. */
+export type SearchScope = "home" | LibraryForm;
+
+/**
+ * vangogh/searches/SavedSearch.java — one frozen result set.
+ *
+ * `shelves` mirrors `HomeSet.rows`: the page's own card JSON, one array per
+ * form the query produced. `art` is keyed `form:sourceId`, like Home's cache.
+ */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  savedAt: string;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+}
+
+/** vangogh/controller/SavedSearchController.java Draft */
+export interface SavedSearchDraft {
+  id: string | null;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+  /** The duplicate dialog's Replace answer; false for a first save. */
+  replace: boolean;
+}
+
+/** vangogh/controller/SavedSearchController.java Reply */
+export interface SavedSearchReply {
+  status: string;
+  error: string | null;
+  entries: SavedSearch[];
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -608,6 +650,7 @@ export interface CommandMap {
   requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
+  refreshMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
   pollMovieDetail: { args: { generation: number }; reply: DetailReply<MovieDetail> };
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
@@ -616,6 +659,7 @@ export interface CommandMap {
   requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
+  refreshGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
   pollGameDetail: { args: { generation: number }; reply: DetailReply<GameDetail> };
   pollGameDetailArt: { args: Record<string, never>; reply: number };
@@ -624,6 +668,7 @@ export interface CommandMap {
   requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
+  refreshGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
   pollSongDetailArt: { args: Record<string, never>; reply: number };
@@ -633,6 +678,7 @@ export interface CommandMap {
   requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
+  refreshBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };
   pollBookDetail: { args: { generation: number }; reply: DetailReply<BookDetail> };
   pollBookDetailArt: { args: Record<string, never>; reply: number };
@@ -728,6 +774,10 @@ export interface CommandMap {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
     reply: HomeSaveReply;
   };
+
+  // my searches
+  loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
+  saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
 }
 
 export type CommandName = keyof CommandMap;
