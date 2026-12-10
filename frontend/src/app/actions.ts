@@ -804,6 +804,9 @@ export function finishHomeSet(set: HomeSet, art: Record<string, string> = {}): v
       ...home,
       status: "ready",
       error: null,
+      // The page re-keys every rail card on this: a revealed set replays the
+      // staggered entrance, even when some picks repeat from the last one.
+      reveal: home.reveal + 1,
       builtAt: set.builtAt ?? "",
       seeds: set.seeds ?? [],
       setRows: {

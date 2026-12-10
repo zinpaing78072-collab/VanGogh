@@ -27,6 +27,7 @@ function emptySession<I, D>(title: string): Session<I, D> {
 export function emptyHome(): HomeState {
   return {
     status: "idle",
+    reveal: 0,
     builtAt: "",
     seeds: [] as HomeSeed[],
     rows: {
