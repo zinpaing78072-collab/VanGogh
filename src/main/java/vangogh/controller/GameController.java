@@ -57,6 +57,16 @@ public class GameController {
     private final AtomicInteger posterDelivered = new AtomicInteger();
     private final AtomicInteger posterSkipped = new AtomicInteger();
 
+    /**
+     * The current result set's poster sources, so a re-arm can retry exactly
+     * the images that failed. Cleared by the next request.
+     */
+    private record PosterRef(String id, String url) {}
+
+    private final java.util.Set<String> posterFailed = ConcurrentHashMap.newKeySet();
+    private volatile int posterRefsGen = -1;
+    private volatile java.util.List<PosterRef> posterRefs = java.util.List.of();
+
     /** One-slot handoff for the latest completed fetch (written by the IO pool, drained on the UI thread). */
     private final LatestResult<Either<FetchError, java.util.List<Game>>> pendingData = new LatestResult<>();
 
@@ -185,6 +195,10 @@ public class GameController {
                         Option.none())
                 : result.get();
         Either<FetchError, java.util.List<Game>> either = loaded.data();
+        java.util.List<Game> games = either.isRight() ? either.get() : java.util.List.of();
+        // Remember this request's poster sources before the data drain runs, so
+        // a re-arm after the drain can retry only the images that failed.
+        setPosterRefs(gen, games);
 
         if (loaded.artwork().isDefined()) {
             java.util.Map<String, String> artwork = loaded.artwork().get();
@@ -201,7 +215,6 @@ public class GameController {
             return;
         }
 
-        java.util.List<Game> games = either.isRight() ? either.get() : java.util.List.of();
         List<Game> posterable = List.ofAll(games)
                 .filter(g -> g.posterUrl() != null && !g.posterUrl().isEmpty());
         java.util.Map<String, String> artwork = new ConcurrentHashMap<>();
@@ -267,26 +280,96 @@ public class GameController {
         return Math.max(outstanding, 0);
     }
 
+    /**
+     * Re-arms the posters that failed for the result set on screen, so a Home
+     * search row's skipped card gets a second chance without re-running the
+     * search or the recommendation. Returns the outstanding count, or −1 when
+     * every fetchable card already has one.
+     */
+    @KremaCommand
+    public int refreshGamePosters() {
+        int gen = generation.get();
+        if (posterRefsGen != gen) {
+            return -1;
+        }
+        int outstanding = posterTotal.get() - posterDelivered.get() - posterSkipped.get();
+        if (outstanding > 0) {
+            return outstanding; // the first stream is still landing
+        }
+        java.util.List<PosterRef> retry = new java.util.ArrayList<>();
+        for (PosterRef ref : posterRefs) {
+            if (posterFailed.remove(ref.id())) {
+                retry.add(ref);
+            }
+        }
+        if (retry.isEmpty()) {
+            return -1;
+        }
+        posterTotal.addAndGet(retry.size());
+        for (PosterRef ref : retry) {
+            executor.submit(() -> retryPoster(ref, gen));
+        }
+        return retry.size();
+    }
+
+    /** Remembers the result set's poster sources, replacing the previous set's. */
+    private void setPosterRefs(int gen, java.util.List<Game> games) {
+        java.util.List<PosterRef> refs = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Game game : games) {
+            String url = game.posterUrl();
+            String id = String.valueOf(game.id());
+            if (url != null && !url.isEmpty() && seen.add(id)) {
+                refs.add(new PosterRef(id, url));
+            }
+        }
+        posterFailed.clear();
+        posterRefs = java.util.List.copyOf(refs);
+        posterRefsGen = gen;
+    }
+
+    private void retryPoster(PosterRef ref, int gen) {
+        fetchPoster(Integer.parseInt(ref.id()), ref.url(), gen)
+                .filter(ignore -> generation.get() == gen)
+                .peek(uri -> posterQueue.offer(
+                        new PendingPoster(Integer.parseInt(ref.id()), uri)));
+    }
+
     /** Clears the poster bookkeeping for a fresh render (UI-thread only). */
     private void resetPosterTracking() {
         posterQueue.clear();
         posterTotal.set(0);
         posterDelivered.set(0);
         posterSkipped.set(0);
+        posterFailed.clear();
+        posterRefs = java.util.List.of();
+        posterRefsGen = -1;
     }
 
     private void fetchAndOffer(int id, String posterUrl, int gen,
                                java.util.Map<String, String> artwork) {
+        Option<String> uri = fetchPoster(id, posterUrl, gen);
+        if (uri.isEmpty()) {
+            return;
+        }
+        artwork.put(String.valueOf(id), uri.get());
+        posterQueue.offer(new PendingPoster(id, uri.get()));
+    }
+
+    /** One poster fetch plus the failure bookkeeping a re-arm reads. */
+    private Option<String> fetchPoster(int id, String posterUrl, int gen) {
+        String key = String.valueOf(id);
         Option<String> uri = service.posterDataUri(posterUrl)
                 .filter(ignore -> generation.get() == gen);
         if (uri.isEmpty()) {
             if (generation.get() == gen) {
                 posterSkipped.incrementAndGet();
+                posterFailed.add(key);
             }
-            return;
+            return Option.none();
         }
-        artwork.put(String.valueOf(id), uri.get());
-        posterQueue.offer(new PendingPoster(id, uri.get()));
+        posterFailed.remove(key);
+        return uri;
     }
 
     // -------------------------------------------------------------- detail
