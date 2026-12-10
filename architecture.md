@@ -14,7 +14,8 @@ shapes rather than copying code from a doc.
 
 My Music is the one section that is not a remote form: it indexes and plays
 local files instead of calling an API, so it keeps its own layers. That slice is
-documented in "My Music — local songs" below.
+documented in "My Music - local songs" below. My Games follows the same pattern
+for installs and is documented next to it.
 
 ## The pattern
 
@@ -200,6 +201,79 @@ clock tick re-renders the dock, not fifty rows.
 - The demo library is a fallback, never a second library: it appears only
   when the index is empty.
 
+## My Games - local installs
+
+My Games is the second local destination and the fifth Library entry. It is not
+a `DomainIpc` row and it is not My Lists or Favorites: the IGDB game form stays
+the remote catalogue, while My Games indexes the installs already on the
+machine. A row is metadata plus two absolute path references, so nothing is
+copied and uninstalling from the page is impossible.
+
+| Layer | File | Job |
+|---|---|---|
+| Index | `src/main/java/vangogh/storage/LocalGameRepository` | `local_game` rows: list, find, byFolder, idempotent add, link, touchPlayed, remove, clear; `local_game_launch` extras per row |
+| Install | `src/main/java/vangogh/localgames/GameInstall` | bounded candidate walk, state calculation, file validation, guarded launch |
+| Shortcut | `src/main/java/vangogh/localgames/GameShortcut` | compact Windows `.lnk` target parse plus known-folder search |
+| Service | `src/main/java/vangogh/localgames/LocalGameService` | catalogue add, folder import, link/re-link, remove, launch files, play, stop |
+| Controller | `src/main/java/vangogh/controller/LocalGameController` | synchronous `@KremaCommand` surface; a write returns the reloaded library |
+| Page store | `frontend/src/app/store.ts` (`myGames` slice) and `hooks/useMyGames.ts` | rows, selected row, writes, pill state |
+| View | `frontend/src/components/mygames/MyGamesView.tsx` | install grid plus selected-game detail pane |
+
+### Keys and states
+
+- A row's key is its identity: `thegamesdb:<id>` for a catalogue game (the
+  detail page's "Add to My Games" pill) or `folder:<absolute path>` for an
+  import. `UNIQUE(user_id, game_key)` makes both add routes idempotent, and a
+  partial unique index on `(user_id, folder)` stops two rows claiming one
+  install while leaving unlinked rows alone.
+- Install state is read from disk on every list: `ready` when the folder and the
+  recorded game file exist, `unlinked` when no folder is chosen, `missing` when
+  the folder disappeared, `nofile` when the folder is there but no game file is
+  recorded.
+- The detail page's launch picker lists every candidate file in the install
+  plus shortcuts added later. Picking one writes it to `local_game.executable`,
+  so Play always starts the file shown in the dropdown; the page still sends a
+  key, never a path to run.
+- Extra launch files live in `local_game_launch`, keyed by `(user_id,
+  game_key, path)`: a dropped or browsed shortcut survives reloads and re-links
+  to the same row. Removing the row cascades the table.
+- A dropped file is recorded by its path when the webview exposes one.
+  WebView2 usually hides it, so the page asks `resolveLocalGameDrop` to match
+  the bare name inside the install folder, Desktop and Start Menu, and only
+  then opens the native picker.
+- Play resolves a Windows `.lnk` to its target so playtime attaches to the real
+  process; when the shortcut cannot be parsed it starts the `.lnk` through
+  `cmd /c start`. Either way the file must still sit inside the install folder
+  or be a previously added launch file.
+- One game runs at a time: `LocalGameService` refuses a second launch while any
+  row is live, and the page disables every other Play button. Stop ends the
+  session, and cards read "Ready to play" at rest and "Now playing" while live.
+- Playtime accumulates into `playtime_seconds` in small increments while the
+  process runs plus a final flush when it exits.
+
+### Rules
+
+- Folder imports are titled from the folder name; a catalogue add keeps the
+  catalogue title and artwork when it is linked later.
+- Detection is a bounded walk (three levels, a capped entry count): it collects
+  every file that looks startable, scores the platform's native binaries first,
+  and skips uninstallers, setup tools and redistributables. The picker can be
+  reloaded without re-indexing the row.
+- Writes are synchronous SQLite calls on the UI thread and answer with the whole
+  reloaded library, so there is no generation or drain. A failed link or launch
+  keeps the rows and reports one line.
+- `local_game` schema changes go through a new migration; V4 creates the table,
+  V5 adds `playtime_seconds`, and V6 adds `local_game_launch`.
+- My Games and My Lists are separate memberships: the pill adds only to My
+  Games, and neither library mirrors the other.
+
+### Where the page lives
+
+`App.tsx` keeps `MyGamesView` mounted with `hidden={view !== "mygames"}`, so the
+index and the selected row survive navigation. Like My Music, the view owns the
+main column and paints its own top bar in place of the search header; Escape
+returns to the browse grid.
+
 ## Related files
 
 - `AGENTS.md` — commands, IPC constraints, frontend invariants, git workflow
@@ -207,7 +281,12 @@ clock tick re-renders the dock, not fifty rows.
 - `docs/music-domain.md` — the remote music path (Genius, MusicBrainz, covers)
 - `src/main/java/vangogh/controller/` — one controller per form
 - `src/main/java/vangogh/localmusic/` — local scan, index service, media server
+- `src/main/java/vangogh/localgames/` — install detection, launch files, guarded launch
 - `frontend/src/bridge/domains.ts` — the one-row-per-form IPC contract
 - `frontend/src/components/mymusic/` — local library, transport, dock, visuals
+- `frontend/src/components/mygames/` — the local install library and its pane
 - `src/main/resources/db/migration/V3__local_song_metadata.sql` — tag columns
+- `src/main/resources/db/migration/V4__local_game.sql` — local install rows
+- `src/main/resources/db/migration/V5__local_game_playtime.sql` — playtime column
+- `src/main/resources/db/migration/V6__local_game_launch.sql` — saved launch files
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

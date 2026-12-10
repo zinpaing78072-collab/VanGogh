@@ -7,9 +7,11 @@ import {
   closeMyMusic,
   closeSearches,
   closeSettings,
+  escapeMyGames,
   escapeProfile,
   openFavorites,
   openLibrary,
+  openMyGames,
   openMyMusic,
   openSearches,
   openSettings,
@@ -37,6 +39,7 @@ import { MySearchesView } from "../components/searches/MySearchesView";
 import { SavedSearchView } from "../components/searches/SavedSearchView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
+import { MyGamesView } from "../components/mygames/MyGamesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -67,6 +70,7 @@ export function App() {
   useEscape(closeFavorites, view === "favorites");
   useEscape(closeCollection, view === "collection");
   useEscape(closeMyMusic, view === "mymusic");
+  useEscape(escapeMyGames, view === "mygames");
   // My Searches' list is one level; the set page stages its own Escape so the
   // confirm dialog gets the key first.
   useEscape(closeSearches, view === "searches");
@@ -104,18 +108,19 @@ export function App() {
           onLibrary={openLibrary}
           onFavorites={openFavorites}
           onMyMusic={openMyMusic}
+          onMyGames={openMyGames}
           onSearches={openSearches}
           searchesCount={searchesCount}
         />
 
         <div className="main-column">
-          {/* My Music owns the full column: its top bar replaces the search
-              header, exactly like the standalone prototype. My Searches is a
-              library destination too: the search box steps aside there. Every
-              other view keeps the app header. */}
-          {view !== "mymusic" && view !== "searches" && view !== "searchset" && (
-            <Header domain={domain} />
-          )}
+          {/* My Music and My Games own the full column; My Searches is a
+              library destination too: the search box steps aside there.
+              Every other view keeps the app header. */}
+          {view !== "mymusic" &&
+            view !== "mygames" &&
+            view !== "searches" &&
+            view !== "searchset" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 
@@ -128,6 +133,8 @@ export function App() {
           <CollectionView hidden={view !== "collection"} />
 
           <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
+
+          <MyGamesView hidden={view !== "mygames"} />
 
           <MySearchesView hidden={view !== "searches"} />
 

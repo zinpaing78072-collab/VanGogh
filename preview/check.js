@@ -1971,6 +1971,17 @@ const TESTS = [
                 text: document.querySelector('#gameView [data-action="watchlist"]').textContent.trim()
             })`));
 
+            // My Games is a second, independent library: the pill writes the
+            // row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#gameView [data-action="my-games"]').click(); true`);
+            await page.waitFor(`document.querySelector('#gameView [data-action="my-games"]').getAttribute("aria-pressed") === "true"`);
+            const myGames = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#gameView [data-action="my-games"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#gameView [data-action="my-games"]').textContent.trim(),
+                disabled: document.querySelector('#gameView [data-action="my-games"]').disabled,
+                listPressed: document.querySelector('#gameView [data-action="watchlist"]').getAttribute("aria-pressed")
+            })`));
+
             // A screenshot opens the in-view lightbox; Escape closes the
             // lightbox first and only the second Escape leaves the page.
             await page.evaluate(`document.querySelector("#gameView .game-still-open").click(); true`);
@@ -2060,7 +2071,7 @@ const TESTS = [
                     d.related === 4 && d.relatedKicker === "Same series",
                     d.related + " / " + d.relatedKicker),
                 check("hero carries trailer, watchlist, favorite and record actions",
-                    d.actions === 4 && d.recordLink >= 1, d.actions + " / " + d.recordLink),
+                    d.actions === 5 && d.recordLink >= 1, d.actions + " / " + d.recordLink),
                 check("boxart and fanart stream into their slots",
                     d.boxartArt === 1 && d.heroArt === 1, d.boxartArt + " / " + d.heroArt),
                 check("every screenshot streams into its slot", d.stillArt === 3, d.stillArt),
@@ -2076,6 +2087,10 @@ const TESTS = [
                 check("watchlist toggles on and says so",
                     watchlist.pressed === "true" && watchlist.text.indexOf("In My Lists") !== -1,
                     watchlist.pressed + " / " + watchlist.text),
+                check("the my-games pill adds the row and locks itself",
+                    myGames.pressed === "true" && myGames.text.indexOf("In My Games") !== -1
+                        && myGames.disabled && myGames.listPressed === "true",
+                    myGames.pressed + " / " + myGames.text + " / " + myGames.disabled),
                 check("a screenshot opens the lightbox with the same image",
                     lightbox.open && lightbox.src.indexOf("data:image/svg") === 0
                         && lightbox.caption.indexOf("Screenshot 1") !== -1,
@@ -4213,6 +4228,288 @@ const TESTS = [
                 check("the nav icon eases opacity, colour and glow",
                     d.navTween === "opacity, color, filter", d.navTween)
             ];
+        }
+    },
+    {
+        name: "my games: a card opens its local detail, Play becomes Now Playing",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const back = async () => {
+                await click('#myGameDetail [data-action="back-to-library"]');
+                await page.waitFor('document.getElementById("myGameDetail") === null');
+            };
+
+            await click('#sidebarNav [data-nav="mygames"]');
+            await page.waitFor(
+                '!document.getElementById("myGamesView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myGamesView .mg-card[data-game]").length === 3');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myGamesView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myGamesView .mg-topbar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mygames"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                cards: document.querySelectorAll("#myGamesView .mg-card[data-game]").length,
+                states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
+                    .map((card) => card.dataset.state).join(","),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // Every card carries its own Play control, so a session can start
+            // from the grid without opening the detail first.
+            const cardControls = Number(await page.evaluate(
+                'document.querySelectorAll(\'#myGamesView .mg-card [data-action="play"]\').length'));
+
+            // A card leaves the grid for My Games' own detail page, never the
+            // IGDB catalogue detail. It leads with tracked total playtime.
+            await click('#myGamesView .mg-card[data-state="ready"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            const ready = JSON.parse(await page.evaluate(`JSON.stringify({
+                gridHidden: document.querySelector("#myGamesView .mg-card[data-game]") === null,
+                title: ((document.querySelector("#myGameDetail .mg-detail-title") || {}).textContent || "").trim(),
+                folder: ((document.querySelector("#myGameDetail .mg-path") || {}).textContent || "").trim(),
+                file: document.querySelectorAll("#myGameDetail .mg-path")[1]?.textContent || "",
+                playtime: ((document.querySelector("#myGameDetail .mg-stat .mg-stat-value") || {}).textContent || "").trim(),
+                playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                playLabel: (document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent || "",
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
+                localDetail: document.querySelector("#myGameDetail") !== null,
+                catalogueHidden: document.getElementById("gameView").classList.contains("hidden")
+            })`));
+            // The cover frame is only mounted while a row is open, so its shape
+            // is measured here rather than after the test leaves the page.
+            const heroShape = await shapeInvariants(page, "#myGameDetail .mg-hero");
+
+            // The install lists every file it can start; the dropdown's value
+            // is the row's executable, so Play follows the picker.
+            await page.waitFor(
+                'document.querySelectorAll("#mgLaunchSelect option").length === 2');
+            const launch = JSON.parse(await page.evaluate(`JSON.stringify({
+                options: [...document.querySelectorAll("#mgLaunchSelect option")]
+                    .map((option) => option.textContent.trim()),
+                value: document.getElementById("mgLaunchSelect").value,
+                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim(),
+                browse: !!document.querySelector('#myGameDetail [data-action="browse-launch"]'),
+                dropZone: !!document.getElementById("myGameDropZone")
+            })`));
+
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mgLaunchSelect");
+                const setter = Object.getOwnPropertyDescriptor(
+                    HTMLSelectElement.prototype, "value").set;
+                setter.call(select, "C:/Games/Night Circuit/Launcher.exe");
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.getElementById("mgLaunchSelect").value.endsWith("Launcher.exe")'
+                + ' && window.__preview.stats().localGameLaunchSelects === 1');
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.getElementById("mgLaunchSelect").value,
+                file: ((document.querySelectorAll("#myGameDetail .mg-path")[1] || {}).textContent || "").trim()
+            })`));
+
+            // A dropped shortcut joins the list and becomes the selected file.
+            await page.evaluate(`(() => {
+                const file = new File(["shortcut"], "Bootstrap.exe");
+                Object.defineProperty(file, "path", {
+                    value: "C:/Games/Night Circuit/Bootstrap.exe"
+                });
+                const data = new DataTransfer();
+                data.items.add(file);
+                document.getElementById("myGameDropZone").dispatchEvent(
+                    new DragEvent("drop", {
+                        bubbles: true, cancelable: true, dataTransfer: data
+                    }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'window.__preview.stats().localGameLaunchAdds === 1'
+                + ' && document.querySelectorAll("#mgLaunchSelect option").length === 3'
+                + ' && !document.getElementById("myGameDropZone").classList.contains("is-busy")');
+            const dropped = JSON.parse(await page.evaluate(`JSON.stringify({
+                options: [...document.querySelectorAll("#mgLaunchSelect option")]
+                    .map((option) => option.textContent.trim()),
+                value: document.getElementById("mgLaunchSelect").value,
+                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim()
+            })`));
+
+            // WebView2 hides `path` on a dropped File; the bare name still
+            // resolves on the Java side, so the drop records the same file.
+            await page.evaluate(`(() => {
+                const file = new File(["shortcut"], "Launcher.exe");
+                const data = new DataTransfer();
+                data.items.add(file);
+                document.getElementById("myGameDropZone").dispatchEvent(
+                    new DragEvent("drop", {
+                        bubbles: true, cancelable: true, dataTransfer: data
+                    }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.getElementById("mgLaunchSelect").value.endsWith("Launcher.exe")'
+                + ' && !document.getElementById("myGameDropZone").classList.contains("is-busy")');
+            const named = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.getElementById("mgLaunchSelect").value,
+                adds: window.__preview.stats().localGameLaunchAdds
+            })`));
+
+            // Play flips the button to Now Playing on the same reply, and a
+            // disabled second press never reaches the bridge.
+            const playHit = await clickAt(page, '#myGameDetail [data-action="play"]');
+            await page.waitFor('window.__preview.stats().localGamePlays === 1');
+            await page.waitFor(
+                `(document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent?.indexOf("Now Playing") !== -1`);
+            const playing = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: ((document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent || "").trim(),
+                disabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                live: !!document.querySelector("#myGameDetail .mg-now")
+            })`));
+
+            await clickAt(page, '#myGameDetail [data-action="play"]');
+            await sleep(250);
+            const playsAfterSecondPress = Number(await page.evaluate(
+                "window.__preview.stats().localGamePlays"));
+
+            // Back on the grid the running row reads Now playing and offers
+            // Stop, while every other card's Play is held by the one launch.
+            await back();
+            const runningCard = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector("#myGamesView .mg-card.is-running");
+                const others = [...document.querySelectorAll("#myGamesView .mg-card:not(.is-running)")];
+                return {
+                    pill: ((card && card.querySelector(".mg-state")) || {}).textContent || "",
+                    hasStop: !!(card && card.querySelector('[data-action="stop"]')),
+                    hasPlay: !!(card && card.querySelector('[data-action="play"]')),
+                    othersBlocked: others.every((other) => {
+                        const play = other.querySelector('[data-action="play"]');
+                        return play ? play.disabled : true;
+                    })
+                };
+            })())`));
+
+            await click('#myGamesView .mg-card.is-running [data-action="stop"]');
+            await page.waitFor('window.__preview.stats().localGameStops === 1');
+            await page.waitFor(
+                `((document.querySelector("#myGamesView .mg-card[data-state=\\"ready\\"] .mg-state") || {}).textContent || "").indexOf("Ready to play") !== -1`);
+            const stopped = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector('#myGamesView .mg-card[data-state="ready"]');
+                const play = card.querySelector('[data-action="play"]');
+                return {
+                    pill: (card.querySelector(".mg-state") || {}).textContent || "",
+                    hasStop: !!card.querySelector('[data-action="stop"]'),
+                    playDisabled: play ? play.disabled : true
+                };
+            })())`));
+
+            // An unlinked row opens the same local page with Play disabled.
+            await click('#myGamesView .mg-card[data-state="unlinked"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            const unlinked = JSON.parse(await page.evaluate(`JSON.stringify({
+                playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
+                hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
+            })`));
+
+            // Removing a row drops it from the index; the folder is not the
+            // page's to touch.
+            await back();
+            await click('#myGamesView .mg-card[data-state="missing"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            await click('#myGameDetail [data-action="remove"]');
+            await page.waitFor(
+                'document.getElementById("myGameDetail") === null && document.querySelectorAll("#myGamesView .mg-card[data-game]").length === 2');
+            const removed = JSON.parse(await page.evaluate(
+                'document.querySelectorAll("#myGamesView .mg-card[data-game]").length'));
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myGamesView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Games opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden && opened.appHeader === false,
+                    opened.visible + " / " + opened.browseHidden + " / " + opened.appHeader),
+                check("the destination has its own heading and no form reads active",
+                    opened.topbar && opened.navActive && opened.formActive === 0,
+                    opened.topbar + " / " + opened.navActive + " / " + opened.formActive),
+                check("every indexed row paints a card with its install state",
+                    opened.cards === 3 && opened.states === "ready,unlinked,missing",
+                    opened.cards + " / " + opened.states),
+                check("every card carries its own Play control",
+                    cardControls === 3, cardControls + " play buttons"),
+                check("a card opens My Games' own detail, not the IGDB game page",
+                    ready.localDetail && ready.gridHidden && ready.catalogueHidden,
+                    ready.localDetail + " / grid " + ready.gridHidden
+                        + " / igdb " + ready.catalogueHidden),
+                check("the local detail names the game and its install",
+                    ready.title === "Night Circuit"
+                        && ready.folder.indexOf("C:/Games/Night Circuit") !== -1
+                        && ready.file.indexOf("NightCircuit.exe") !== -1,
+                    ready.title + " / " + ready.folder + " / " + ready.file),
+                check("the install lists every launch file and starts on the detected one",
+                    launch.options.length === 2
+                        && launch.options[0].indexOf("NightCircuit.exe") === 0
+                        && launch.options[1] === "Launcher.exe"
+                        && launch.value.endsWith("NightCircuit.exe")
+                        && launch.hint.indexOf("2 launch files") === 0
+                        && launch.browse && launch.dropZone,
+                    launch.options.join(", ") + " / " + launch.value),
+                check("picking another file points Play at it",
+                    picked.value.endsWith("Launcher.exe")
+                        && picked.file === "Launcher.exe",
+                    picked.value + " / " + picked.file),
+                check("a dropped shortcut joins the list and becomes the launch file",
+                    dropped.options.length === 3
+                        && dropped.options[2].indexOf("Bootstrap.exe") === 0
+                        && dropped.value.endsWith("Bootstrap.exe")
+                        && dropped.hint.indexOf("3 launch files") === 0,
+                    dropped.options.join(", ") + " / " + dropped.value),
+                check("a drop without a path resolves by name, no duplicate row",
+                    named.value.endsWith("Launcher.exe") && named.adds === 1,
+                    named.value + " / " + named.adds + " added"),
+                check("the stat band leads with Steam-style total playtime",
+                    ready.playtime === "3.4 hours" && ready.playDisabled === false,
+                    ready.playtime + " / play disabled " + ready.playDisabled),
+                check("Play is a live control on a ready row",
+                    playHit.hit && ready.playLabel.indexOf("Play") !== -1,
+                    playHit.hit + " / " + ready.playLabel.trim()),
+                check("Play turns into Now Playing and disables itself",
+                    playing.label.indexOf("Now Playing") !== -1 && playing.disabled && playing.live,
+                    playing.label + " / " + playing.disabled + " / " + playing.live),
+                check("a second press cannot start another copy",
+                    playsAfterSecondPress === 1, playsAfterSecondPress + " launches"),
+                check("the running card reads Now playing and offers Stop",
+                    runningCard.pill.indexOf("Now playing") !== -1 && runningCard.hasStop
+                        && !runningCard.hasPlay && runningCard.othersBlocked,
+                    runningCard.pill + " / stop " + runningCard.hasStop
+                        + " / others blocked " + runningCard.othersBlocked),
+                check("Stop returns the card to Ready to play",
+                    stopped.pill.indexOf("Ready to play") !== -1 && !stopped.hasStop
+                        && stopped.playDisabled === false,
+                    stopped.pill + " / stop " + stopped.hasStop
+                        + " / play disabled " + stopped.playDisabled),
+                check("an unlinked row disables Play and says why",
+                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
+                        && unlinked.hint.indexOf("Link the folder") !== -1,
+                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)
+                        + " / " + unlinked.hint.slice(0, 22)),
+                check("removing a row drops it from the index", removed === 2, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Games adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
         }
     },
     myMusicSkinTest("starry"),

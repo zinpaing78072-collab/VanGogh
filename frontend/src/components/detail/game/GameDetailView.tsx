@@ -4,9 +4,11 @@ import { useStore } from "../../../app/store";
 import type { Game, GameDetail, RelatedGame } from "../../../bridge/types";
 import { cn } from "../../../lib/cn";
 import { gameDraft } from "../../../lib/library";
+import { draftOfGame, gameKey } from "../../../lib/myGames";
 import { secureLink } from "../../../lib/format";
 import { useEscape } from "../../../hooks/useEscape";
 import { useSavedItem } from "../../../hooks/useLibrary";
+import { useMyGame, type MyGameEntry } from "../../../hooks/useMyGames";
 
 /**
  * Game detail: the immersive layout.
@@ -184,6 +186,7 @@ function Hero({
   art,
   watchlist,
   favorite,
+  myGame,
   onWatchlist,
   onFavorite,
 }: {
@@ -191,6 +194,7 @@ function Hero({
   art: Record<string, string>;
   watchlist: boolean;
   favorite: boolean;
+  myGame: MyGameEntry;
   onWatchlist: () => void;
   onFavorite: () => void;
 }) {
@@ -253,6 +257,17 @@ function Hero({
           >
             <span aria-hidden="true">{watchlist ? "✓" : "+"}</span>{" "}
             {watchlist ? "In My Lists" : "Add to My Lists"}
+          </button>
+          <button
+            type="button"
+            className={cn("game-action game-action-mygames", myGame.added && "active")}
+            data-action="my-games"
+            aria-pressed={myGame.added}
+            disabled={myGame.busy || myGame.added}
+            onClick={myGame.add}
+          >
+            <span aria-hidden="true">{myGame.added ? "✓" : "▣"}</span>{" "}
+            {myGame.added ? "In My Games" : "Add to My Games"}
           </button>
           <button
             type="button"
@@ -659,6 +674,9 @@ function Lightbox({
 
 function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, string> }) {
   const saved = useSavedItem("game", String(detail.id), () => gameDraft(detail));
+  // The pill reads the My Games index, not My Lists: the two libraries are
+  // separate, and adding to one never adds to the other.
+  const myGame = useMyGame(gameKey(detail.id), () => draftOfGame(detail));
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption: string } | null>(
     null
   );
@@ -681,6 +699,7 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
         art={art}
         watchlist={saved.watchlist}
         favorite={saved.favorite}
+        myGame={myGame}
         onWatchlist={saved.toggleWatchlist}
         onFavorite={saved.toggleFavorite}
       />

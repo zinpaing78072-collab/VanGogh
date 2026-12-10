@@ -13,6 +13,7 @@ import type {
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  LocalGame,
   ProfileFields,
   QueryKind,
   SavedSearch,
@@ -413,6 +414,97 @@ export function openMyMusic(): void {
 /** Escape returns to the grid, exactly like My Lists. */
 export function closeMyMusic(): void {
   setState((state) => (state.view !== "mymusic" ? state : { ...state, view: "browse" }));
+}
+
+// ------------------------------------------------------------------ my games
+
+/**
+ * My Games is its own destination, like My Music: the local install index and
+ * its detail pane live in their own slice, so opening it never touches a
+ * content form's session.
+ */
+export function openMyGames(): void {
+  setState((state) => (state.view === "mygames" ? state : { ...state, view: "mygames" }));
+}
+
+/**
+ * Escape steps out of one level: an open game detail closes back to the grid,
+ * and the grid itself leaves for the browse view.
+ */
+export function escapeMyGames(): void {
+  const state = getState();
+  if (state.view !== "mygames") return;
+  if (state.myGames.selectedKey) {
+    selectMyGame(null);
+    return;
+  }
+  closeMyGames();
+}
+
+/** Escape leaves My Games for the browse grid. */
+export function closeMyGames(): void {
+  setState((state) => (state.view !== "mygames" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyGamesLoad(): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale. The open
+ * detail is kept only while its row still exists; a first load stays on the
+ * library grid rather than jumping straight into a one-row detail.
+ */
+export function finishMyGames(rows: LocalGame[]): void {
+  setState((state) => {
+    const selected =
+      state.myGames.selectedKey &&
+      rows.some((row) => row.key === state.myGames.selectedKey)
+        ? state.myGames.selectedKey
+        : null;
+    return {
+      ...state,
+      myGames: {
+        ...state.myGames,
+        status: "ready",
+        rows,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyGames(error: string): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or launch: the rows stay, one line reports the reason. */
+export function noticeMyGames(error: string): void {
+  setState((state) => ({ ...state, myGames: { ...state.myGames, notice: error } }));
+}
+
+export function clearMyGamesNotice(): void {
+  setState((state) =>
+    state.myGames.notice === ""
+      ? state
+      : { ...state, myGames: { ...state.myGames, notice: "" } }
+  );
+}
+
+export function selectMyGame(key: string | null): void {
+  setState((state) =>
+    state.myGames.selectedKey === key
+      ? state
+      : { ...state, myGames: { ...state.myGames, selectedKey: key } }
+  );
 }
 
 // -------------------------------------------------------------- my searches

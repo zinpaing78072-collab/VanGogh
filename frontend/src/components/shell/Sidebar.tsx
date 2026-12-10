@@ -19,6 +19,8 @@ interface SidebarProps {
   onFavorites: () => void;
   /** My Music: the demo library and its dock. */
   onMyMusic: () => void;
+  /** My Games: the local install library. */
+  onMyGames: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
   searchesCount: number;
@@ -166,6 +168,7 @@ export function Sidebar({
   onLibrary,
   onFavorites,
   onMyMusic,
+  onMyGames,
   onSearches,
   searchesCount,
 }: SidebarProps) {
@@ -174,6 +177,7 @@ export function Sidebar({
   const onListsView = view === "lists";
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
+  const onMyGamesView = view === "mygames";
   const onSearchesView = view === "searches" || view === "searchset";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
@@ -240,6 +244,7 @@ export function Sidebar({
               !onListsView &&
               !onFavoritesView &&
               !onMyMusicView &&
+              !onMyGamesView &&
               !onSearchesView &&
               key === activeDomain
             }
@@ -265,6 +270,14 @@ export function Sidebar({
           active={onMyMusicView}
           dataNav="mymusic"
           onClick={onMyMusic}
+        />
+        <NavItem
+          icon="game"
+          label="My Games"
+          collapsed={collapsed}
+          active={onMyGamesView}
+          dataNav="mygames"
+          onClick={onMyGames}
         />
         <NavItem
           icon="favorites"

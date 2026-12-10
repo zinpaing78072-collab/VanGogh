@@ -34,6 +34,12 @@
  *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
+ *   invoke("loadLocalGames", {})              → { status, error, games }
+ *   invoke("addLocalGame", { …draft })        → the whole local index
+ *   invoke("addLocalGameFolder", { path })    → the whole local index
+ *   invoke("linkLocalGameFolder", { key, path }) → the whole local index
+ *   invoke("removeLocalGame", { key })        → the whole local index
+ *   invoke("playLocalGame", { key })          → { status, error } (never launches)
  *   invoke("loadSavedSearches", {})           → { status, error, entries }
  *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
@@ -1585,6 +1591,306 @@
         return { status: "ok", error: null, saved: 0 };
     }
 
+    // My Games: a tiny in-memory index so the destination paints real cards and
+    // the pill/removal round-trips work. Nothing is launched or written to disk.
+    var localGames = [
+        {
+            key: "thegamesdb:1024",
+            title: "Night Circuit",
+            year: 2021,
+            genre: "Racing",
+            coverUrl: "",
+            folder: "C:/Games/Night Circuit",
+            executable: "C:/Games/Night Circuit/NightCircuit.exe",
+            addedAt: 1735689600,
+            lastPlayedAt: 1736294400,
+            playtimeSeconds: 12240,
+            state: "ready",
+            running: false
+        },
+        {
+            key: "thegamesdb:2048",
+            title: "The Long Orchard",
+            year: 2018,
+            genre: "Adventure",
+            coverUrl: "",
+            folder: null,
+            executable: null,
+            addedAt: 1735776000,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "unlinked",
+            running: false
+        },
+        {
+            key: "folder:C:/Games/Old Harbour",
+            title: "Old Harbour",
+            year: 0,
+            genre: "",
+            coverUrl: "",
+            folder: "C:/Games/Old Harbour",
+            executable: null,
+            addedAt: 1735862400,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "missing",
+            running: false
+        }
+    ];
+    // The check suite presses Play twice and asserts one launch reached the mock.
+    var localGamePlays = 0;
+    var localGameStops = 0;
+    var localGameLaunchAdds = 0;
+    var localGameLaunchSelects = 0;
+
+    // Every launch file a row can start. The ready demo row lists the file
+    // detection picked plus a launcher; a drop or browse appends a custom one.
+    var localGameLaunchFiles = {
+        "thegamesdb:1024": [
+            {
+                path: "C:/Games/Night Circuit/NightCircuit.exe",
+                name: "NightCircuit.exe",
+                relative: "NightCircuit.exe",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Games/Night Circuit/Launcher.exe",
+                name: "Launcher.exe",
+                relative: "Launcher.exe",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ]
+    };
+
+    function localGamesReply() {
+        return {
+            status: "ok",
+            error: null,
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function localGameLaunchReply(key) {
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localGameLaunchFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function loadLocalGamesMock() {
+        return localGamesReply();
+    }
+
+    function addLocalGameMock(args) {
+        args = args || {};
+        if (!args.key) {
+            return { status: "error", error: "The game has no catalogue id.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            localGames.push({
+                key: String(args.key),
+                title: args.title || "Untitled game",
+                year: Number(args.year) || 0,
+                genre: args.genre || "",
+                coverUrl: args.coverUrl || "",
+                folder: null,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "unlinked",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function addLocalGameFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a game folder first.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.folder === args.path; })) {
+            localGames.push({
+                key: "folder:" + args.path,
+                title: String(args.path).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled game",
+                year: 0,
+                genre: "",
+                coverUrl: "",
+                folder: args.path,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "nofile",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function linkLocalGameFolderMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        found.folder = args.path || found.folder;
+        found.executable = null;
+        found.state = "nofile";
+        localGameLaunchFiles[found.key] = [];
+        return localGamesReply();
+    }
+
+    function loadLocalGameLaunchFilesMock(args) {
+        args = args || {};
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        return localGameLaunchReply(args.key);
+    }
+
+    function addLocalGameLaunchFileMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "That launch file is not readable.", key: args.key, files: [], games: [] };
+        }
+        var files = localGameLaunchFiles[args.key] || [];
+        var name = String(args.path).split(/[\\/]/).pop();
+        var existing = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!existing) {
+            files.forEach(function (file) { file.selected = false; });
+            files.push({
+                path: String(args.path),
+                name: name,
+                relative: name,
+                custom: true,
+                selected: true,
+                recommended: false
+            });
+            localGameLaunchAdds += 1;
+        }
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+        });
+        localGameLaunchFiles[args.key] = files;
+        found.executable = String(args.path);
+        found.state = "ready";
+        return localGameLaunchReply(args.key);
+    }
+
+    function selectLocalGameExecutableMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var chosen = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!chosen) {
+            return {
+                status: "error",
+                error: "That launch file is not in the list.",
+                key: args.key,
+                files: [],
+                games: []
+            };
+        }
+        files.forEach(function (file) { file.selected = file.path === args.path; });
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (found) {
+            found.executable = chosen.path;
+            found.state = "ready";
+        }
+        localGameLaunchSelects += 1;
+        return localGameLaunchReply(args.key);
+    }
+
+    function resolveLocalGameDropMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var match = files.filter(function (file) {
+            return file.name.toLowerCase() === String(args.name || "").toLowerCase();
+        })[0];
+        return { status: "ok", error: null, path: match ? match.path : null };
+    }
+
+    function removeLocalGameMock(args) {
+        args = args || {};
+        localGames = localGames.filter(function (game) { return game.key !== args.key; });
+        return localGamesReply();
+    }
+
+    function playLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        var live = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+            if (game.running) live = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games." };
+        }
+        if (live) {
+            return {
+                status: "error",
+                error: live.key === found.key
+                    ? "This game is already running."
+                    : "Another game is already running. Stop it first.",
+                games: []
+            };
+        }
+        if (found.state === "ready") {
+            localGamePlays += 1;
+            found.lastPlayedAt = Math.floor(Date.now() / 1000);
+            found.running = true;
+            return localGamesReply();
+        }
+        return {
+            status: "error",
+            error: found.state === "unlinked"
+                ? "Link a game folder first."
+                : "No game file was found in this folder.",
+            games: []
+        };
+    }
+
+    function stopLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        if (!found.running) {
+            return { status: "error", error: "That game is not running.", games: [] };
+        }
+        found.running = false;
+        localGameStops += 1;
+        return localGamesReply();
+    }
+
     function refreshLibraryArtMock() {
         library.artQueue = library.items
             .filter(function (item) { return !!item.artUrl; })
@@ -1942,7 +2248,42 @@
                 // picked paths so the UI returns to the demo library.
                 return Promise.resolve(loadLocalMusicMock());
             }
-            if (command === "dialog:openFiles" || command === "dialog:selectFolder") {
+            if (command === "loadLocalGames") {
+                return Promise.resolve(loadLocalGamesMock());
+            }
+            if (command === "addLocalGame") {
+                return Promise.resolve(addLocalGameMock(args));
+            }
+            if (command === "addLocalGameFolder") {
+                return Promise.resolve(addLocalGameFolderMock(args));
+            }
+            if (command === "linkLocalGameFolder") {
+                return Promise.resolve(linkLocalGameFolderMock(args));
+            }
+            if (command === "removeLocalGame") {
+                return Promise.resolve(removeLocalGameMock(args));
+            }
+            if (command === "playLocalGame") {
+                return Promise.resolve(playLocalGameMock(args));
+            }
+            if (command === "stopLocalGame") {
+                return Promise.resolve(stopLocalGameMock(args));
+            }
+            if (command === "loadLocalGameLaunchFiles") {
+                return Promise.resolve(loadLocalGameLaunchFilesMock(args));
+            }
+            if (command === "addLocalGameLaunchFile") {
+                return Promise.resolve(addLocalGameLaunchFileMock(args));
+            }
+            if (command === "selectLocalGameExecutable") {
+                return Promise.resolve(selectLocalGameExecutableMock(args));
+            }
+            if (command === "resolveLocalGameDrop") {
+                return Promise.resolve(resolveLocalGameDropMock(args));
+            }
+            if (command === "dialog:openFile"
+                || command === "dialog:openFiles"
+                || command === "dialog:selectFolder") {
                 // Cancelling the picker is the honest preview behaviour.
                 return Promise.resolve(null);
             }
@@ -2048,6 +2389,10 @@
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
+                localGamePlays: localGamePlays,
+                localGameStops: localGameStops,
+                localGameLaunchAdds: localGameLaunchAdds,
+                localGameLaunchSelects: localGameLaunchSelects,
                 homeLoads: home.loads,
                 homeSaves: home.saves,
                 homeArtEmitted: home.artEmitted,

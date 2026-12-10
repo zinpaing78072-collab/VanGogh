@@ -8,6 +8,8 @@ import type {
   LibraryForm,
   LibraryItem,
   LibraryStatus,
+  LocalGame,
+  LocalGameLaunchFile,
   Movie,
   MovieDetail,
   SavedSearch,
@@ -17,7 +19,17 @@ import type {
   QueryKind,
 } from "../bridge/types";
 
-export type { QueryKind, LibraryForm, LibraryItem, LibraryStatus, Collection, HomeSeed, SavedSearch };
+export type {
+  QueryKind,
+  LibraryForm,
+  LibraryItem,
+  LibraryStatus,
+  Collection,
+  HomeSeed,
+  LocalGame,
+  LocalGameLaunchFile,
+  SavedSearch,
+};
 
 export type DomainKey = "movie" | "music" | "book" | "game";
 
@@ -37,6 +49,7 @@ export type ViewKind =
   | "favorites"
   | "collection"
   | "mymusic"
+  | "mygames"
   | "searches"
   | "searchset";
 
@@ -188,6 +201,20 @@ export interface HomeState {
 }
 
 /**
+ * My Games: the local install index. Rows are IPC-backed; the selected key is
+ * page state so reopening the destination restores the same game detail.
+ */
+export interface MyGamesState {
+  status: Status;
+  rows: LocalGame[];
+  error: string | null;
+  /** The open detail's row key; null shows the library grid. */
+  selectedKey: string | null;
+  /** One line above the grid: a link/play failure that is not a load error. */
+  notice: string;
+}
+
+/**
  * My Searches: the saved result sets and the one set page.
  *
  * The list is read once at launch from `searches.json`; a save or an update
@@ -230,5 +257,6 @@ export interface AppState {
   profile: ProfileState;
   library: LibraryState;
   home: HomeState;
+  myGames: MyGamesState;
   searches: SearchesState;
 }
