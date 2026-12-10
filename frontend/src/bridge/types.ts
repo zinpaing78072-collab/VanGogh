@@ -768,7 +768,7 @@ export interface CommandMap {
 
   // home
   loadHomeSet: { args: Record<string, never>; reply: HomeSnapshot | null };
-  refreshHomeArt: { args: Record<string, never>; reply: number };
+  refreshHomeArt: { args: { builtAt: string }; reply: number };
   pollHomeArt: { args: Record<string, never>; reply: number };
   saveHomeSet: {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };

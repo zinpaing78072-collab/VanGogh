@@ -171,6 +171,12 @@ export interface HomeRowState {
 export interface HomeState {
   /** The set read: idle → loading → ready | error. */
   status: Status;
+  /**
+   * Bumped every time a set paints (launch load, Surprise reveal). Rail cards
+   * key on it, so a revealed set remounts and replays the staggered entrance
+   * instead of swapping cards silently — even when a pick repeats.
+   */
+  reveal: number;
   builtAt: string;
   seeds: HomeSeed[];
   rows: Record<DomainKey, HomeRowState>;

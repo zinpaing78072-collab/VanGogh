@@ -133,6 +133,10 @@ function RowCards({ form }: { form: DomainKey }) {
   const busy = useStore((state) => state.home.busy);
   const mode = useStore((state) => state.home.mode);
   const query = useStore((state) => state.home.query);
+  // A revealed set bumps `reveal`; folding it into each card key remounts the
+  // rail so the staggered entrance replays, instead of only the cards whose own
+  // id changed animating while repeats sat still.
+  const reveal = useStore((state) => state.home.reveal);
 
   // A print in flight must not blank a row that already has cards: Surprise
   // during the launch print would otherwise replace the prepared set with
@@ -160,7 +164,7 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Movie[]).map((item, index) => (
             <PosterCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               domain="movie"
               item={item}
               index={index}
@@ -176,7 +180,7 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Game[]).map((item, index) => (
             <PosterCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               domain="game"
               item={item}
               index={index}
@@ -192,7 +196,7 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Song[]).map((item, index) => (
             <MusicCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               item={item}
               index={index}
               artwork={artwork(item)}
@@ -207,7 +211,7 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Book[]).map((item, index) => (
             <BookCard
-              key={item.workKey}
+              key={`${reveal}:${item.workKey}`}
               item={item}
               index={index}
               artwork={artwork(item)}

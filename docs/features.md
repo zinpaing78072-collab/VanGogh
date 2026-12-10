@@ -28,7 +28,9 @@ contract.
   back to the shipped `home/sample-set.json`. A silent print runs after first
   paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
-  print. The header's search box fills all four rows at once. A Home card opens
+  print. A reveal replays the rails' staggered card entrance, so a new set pops
+  in even when some picks repeat. The header's search box fills all four rows at
+  once. A Home card opens
   its own detail, so the form tabs keep their sessions. Fetched posters are kept
   in `~/.van-gogh/home-art.json` beside the set, so a launch paints complete
   rails with no network; only a card with no cached image streams in. See
@@ -49,7 +51,9 @@ contract.
   serves the stored posters from the database (My Lists), or retries just the
   failed URLs (Home's content rows); a card that fails three times keeps its
   placeholder. A row's re-arm never re-runs the search or the recommendation.
-  The browse grid's posters ride the content request, so it has no re-arm.
+  Surprise's reveal names the set it is showing, so a print that lands in the
+  background cannot pull the retry onto the newer, still-unseen set. The browse
+  grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
