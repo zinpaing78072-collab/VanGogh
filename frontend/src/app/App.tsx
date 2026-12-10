@@ -6,9 +6,11 @@ import {
   closeLibrary,
   closeMyMusic,
   closeSettings,
+  escapeMyGames,
   escapeProfile,
   openFavorites,
   openLibrary,
+  openMyGames,
   openMyMusic,
   openSettings,
 } from "./actions";
@@ -32,6 +34,7 @@ import { FavoritesView } from "../components/library/FavoritesView";
 import { CollectionView } from "../components/library/CollectionView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
+import { MyGamesView } from "../components/mygames/MyGamesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -59,6 +62,7 @@ export function App() {
   useEscape(closeFavorites, view === "favorites");
   useEscape(closeCollection, view === "collection");
   useEscape(closeMyMusic, view === "mymusic");
+  useEscape(escapeMyGames, view === "mygames");
 
   // Escape leaves a detail. The game lightbox is an overlay on top of it, so it
   // gets the key first (it marks itself open with data-lightbox-open).
@@ -93,13 +97,13 @@ export function App() {
           onLibrary={openLibrary}
           onFavorites={openFavorites}
           onMyMusic={openMyMusic}
+          onMyGames={openMyGames}
         />
 
         <div className="main-column">
-          {/* My Music owns the full column: its top bar replaces the search
-              header, exactly like the standalone prototype. Every other view
-              keeps the app header. */}
-          {view !== "mymusic" && <Header domain={domain} />}
+          {/* My Music and My Games own the full column: their own top bars
+              replace the search header. Every other view keeps the app header. */}
+          {view !== "mymusic" && view !== "mygames" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 
@@ -112,6 +116,8 @@ export function App() {
           <CollectionView hidden={view !== "collection"} />
 
           <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
+
+          <MyGamesView hidden={view !== "mygames"} />
 
           <SettingsView hidden={view !== "settings"} />
 

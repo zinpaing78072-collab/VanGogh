@@ -12,6 +12,10 @@ import type {
   LibraryDraft,
   LibraryForm,
   LibraryReply,
+  LocalGameDraft,
+  LocalGameDropReply,
+  LocalGameLaunchReply,
+  LocalGamesReply,
   LocalMusicReply,
   LocalScanReply,
   LocalSongTag,
@@ -255,6 +259,113 @@ export function addLocalMusicFiles(paths: string[]): Promise<LocalMusicReply> {
  */
 export function saveLocalSongTags(tags: LocalSongTag[]): Promise<LocalTagsReply> {
   return invoke("saveLocalSongTags", { tags });
+}
+
+// --------------------------------------------------------------- local games
+
+/**
+ * What a launch picker can show. The list is generous because a Windows game
+ * often starts through a `.lnk` or a `.bat`; the Java side still rejects a
+ * file that is not inside the install folder unless it is a shortcut.
+ */
+const GAME_LAUNCH_EXTENSIONS = [
+  "exe",
+  "bat",
+  "cmd",
+  "lnk",
+  "app",
+  "appimage",
+  "sh",
+  "x86_64",
+] as const;
+
+/** The native folder picker for an install folder; null when cancelled. */
+export function chooseGameFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a game folder" });
+}
+
+/**
+ * The native single-file picker for a launch file. It is also the fallback for
+ * a drop the webview reports with no path: the user picks the same shortcut
+ * again and the file is recorded.
+ */
+export function chooseGameLaunchFile(defaultPath?: string): Promise<string | null> {
+  return invoke("dialog:openFile", {
+    title: "Choose a game launch file",
+    defaultPath,
+    filters: [
+      { name: "Game launch files", extensions: [...GAME_LAUNCH_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+}
+
+/** Every launchable file in a row's install folder, plus added shortcuts. */
+export function loadLocalGameLaunchFiles(key: string): Promise<LocalGameLaunchReply> {
+  return invoke("loadLocalGameLaunchFiles", { key });
+}
+
+/** Records one launch file and makes it the selected one. */
+export function addLocalGameLaunchFile(key: string, path: string): Promise<LocalGameLaunchReply> {
+  return invoke("addLocalGameLaunchFile", { key, path });
+}
+
+/** Switches the recorded game file to another entry in the picker. */
+export function selectLocalGameExecutable(
+  key: string,
+  path: string
+): Promise<LocalGameLaunchReply> {
+  return invoke("selectLocalGameExecutable", { key, path });
+}
+
+/**
+ * Turns a dropped file's bare name into a path when the webview hides it. A
+ * null path means nothing matched and the page should open the native picker.
+ */
+export function resolveLocalGameDrop(key: string, name: string): Promise<LocalGameDropReply> {
+  return invoke("resolveLocalGameDrop", { key, name });
+}
+
+/** Every My Games row, newest first, with its install state. */
+export function loadLocalGames(): Promise<LocalGamesReply> {
+  return invoke("loadLocalGames", {});
+}
+
+/** The detail page's pill: a catalogue game starts unlinked. */
+export function addLocalGame(draft: LocalGameDraft): Promise<LocalGamesReply> {
+  return invoke("addLocalGame", draft);
+}
+
+/** Picks a folder and adds it as one already-linked row. */
+export function addLocalGameFolder(path: string): Promise<LocalGamesReply> {
+  return invoke("addLocalGameFolder", { path });
+}
+
+/** Links (or re-links) an existing row to a picked install folder. */
+export function linkLocalGameFolder(key: string, path: string): Promise<LocalGamesReply> {
+  return invoke("linkLocalGameFolder", { key, path });
+}
+
+export function removeLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("removeLocalGame", { key });
+}
+
+/**
+ * Starts the game file recorded on the row and answers with the reloaded
+ * library. The page sends a key, never a path: the executable comes from the
+ * database.
+ */
+export function playLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("playLocalGame", { key });
+}
+
+/**
+ * Stops the launch this app started for the row and answers with the reloaded
+ * library. A second game cannot be launched while one is live, so Stop is the
+ * only way back to a ready row once Play has fired.
+ */
+export function stopLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("stopLocalGame", { key });
 }
 
 // ---------------------------------------------------------------------- home

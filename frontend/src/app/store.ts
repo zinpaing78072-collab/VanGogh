@@ -1,5 +1,12 @@
 import { useSyncExternalStore } from "react";
-import type { AppState, BrowseState, DomainKey, HomeState, Session } from "./types";
+import type {
+  AppState,
+  BrowseState,
+  DomainKey,
+  HomeState,
+  MyGamesState,
+  Session,
+} from "./types";
 import type { HomeSeed } from "../bridge/types";
 
 export function emptyBrowse(title: string): BrowseState<never> {
@@ -50,6 +57,16 @@ export function emptyHome(): HomeState {
   };
 }
 
+export function emptyMyGames(): MyGamesState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    selectedKey: null,
+    notice: "",
+  };
+}
+
 export function initialState(): AppState {
   return {
     activeDomain: "movie",
@@ -90,6 +107,7 @@ export function initialState(): AppState {
       game: emptySession("Trending Games"),
     },
     home: emptyHome(),
+    myGames: emptyMyGames(),
   };
 }
 

@@ -504,6 +504,88 @@ export interface LocalScanReply {
   added: number;
 }
 
+// ----------------------------------------------------------------- local games
+
+/**
+ * How a My Games row's install reads on disk:
+ * `ready` — folder and game file exist; `unlinked` — no folder chosen yet;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but the
+ * recorded game file is not.
+ */
+export type LocalGameState = "ready" | "unlinked" | "missing" | "nofile";
+
+/** vangogh/storage/model/LocalGame.java View — one row plus its install state. */
+export interface LocalGame {
+  /** `thegamesdb:<id>` for a catalogue game, `folder:<path>` for an import. */
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  /** The catalogue cover's source URL; artwork is not cached for local rows. */
+  coverUrl: string;
+  /** Absolute install folder; null until the row is linked. */
+  folder: string | null;
+  /** Absolute game file inside `folder`; null when detection found none. */
+  executable: string | null;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastPlayedAt: number;
+  /** Total tracked playtime in seconds; 0 means the row has never run. */
+  playtimeSeconds: number;
+  state: LocalGameState;
+  /** True while a launch from this app is still alive. */
+  running: boolean;
+}
+
+/** The page's "Add to My Games" payload; mirrors LocalGameDraft.java. */
+export interface LocalGameDraft {
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  coverUrl: string;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGamesReply */
+export interface LocalGamesReply {
+  status: string;
+  error: string | null;
+  games: LocalGame[];
+}
+
+/** vangogh/localgames/LaunchFile.java — one entry in the launch picker. */
+export interface LocalGameLaunchFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or `parent/name` for an added file. */
+  relative: string;
+  /** True when the file was added by hand (a shortcut, browse or drop). */
+  custom: boolean;
+  /** True when Play will start this file. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameLaunchReply */
+export interface LocalGameLaunchReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalGameLaunchFile[];
+  games: LocalGame[];
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameDropReply */
+export interface LocalGameDropReply {
+  status: string;
+  error: string | null;
+  /** The resolved absolute path, or null when the page should open the picker. */
+  path: string | null;
+}
+
 // --------------------------------------------------------------------- events
 
 /** Artwork drain events (browse grids and the detail streams). */
@@ -600,6 +682,22 @@ export interface CommandMap {
   addLocalMusicFiles: { args: { paths: string[] }; reply: LocalMusicReply };
   saveLocalSongTags: { args: { tags: LocalSongTag[] }; reply: LocalTagsReply };
 
+  // local games
+  loadLocalGames: { args: Record<string, never>; reply: LocalGamesReply };
+  addLocalGame: { args: LocalGameDraft; reply: LocalGamesReply };
+  addLocalGameFolder: { args: { path: string }; reply: LocalGamesReply };
+  linkLocalGameFolder: { args: { key: string; path: string }; reply: LocalGamesReply };
+  removeLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  playLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  stopLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  loadLocalGameLaunchFiles: { args: { key: string }; reply: LocalGameLaunchReply };
+  addLocalGameLaunchFile: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  selectLocalGameExecutable: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  resolveLocalGameDrop: {
+    args: { key: string; name: string };
+    reply: LocalGameDropReply;
+  };
+
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
     args: { title?: string; defaultPath?: string };
@@ -612,6 +710,14 @@ export interface CommandMap {
       filters?: { name: string; extensions: string[] }[];
     };
     reply: string[] | null;
+  };
+  "dialog:openFile": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string | null;
   };
 
   // home

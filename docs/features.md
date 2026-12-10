@@ -77,6 +77,18 @@ contract.
 - **Favorites** — a destination of its own: the starred rows filed into named
   collections, with many-to-many membership and an Unfiled lane. Filing happens
   on a collection's page, never on a lane card. See `docs/collections.md`.
+- **My Games** — the local install library, separate from My Lists and from the
+  IGDB catalogue. Add an install folder through the native picker, or press
+  "Add to My Games" on a game detail to keep the catalogue title until the
+  install is linked. The folder and the game file inside it are referenced in
+  place and never copied; every row reports whether it is ready, has no folder,
+  lost its folder or has no game file. Link/Re-link attaches a folder, and a
+  launch-file picker lists every startable file detection found so Play starts
+  the chosen one; drop a shortcut (or browse) to add another, and the extras
+  survive reloads. Play starts the file recorded in the database, and Remove
+  drops the row without touching the folder. One game runs at a time: a title
+  reads "Now playing" while live, Stop ends it, and the total playtime
+  accumulates on the row. See `architecture.md` (My Games - local installs).
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.

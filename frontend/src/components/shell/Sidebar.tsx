@@ -19,6 +19,8 @@ interface SidebarProps {
   onFavorites: () => void;
   /** My Music: the demo library and its dock. */
   onMyMusic: () => void;
+  /** My Games: the local install library. */
+  onMyGames: () => void;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -148,12 +150,14 @@ export function Sidebar({
   onLibrary,
   onFavorites,
   onMyMusic,
+  onMyGames,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
   const onListsView = view === "lists";
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
+  const onMyGamesView = view === "mygames";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -219,6 +223,7 @@ export function Sidebar({
               !onListsView &&
               !onFavoritesView &&
               !onMyMusicView &&
+              !onMyGamesView &&
               key === activeDomain
             }
             dataDomain={key}
@@ -243,6 +248,14 @@ export function Sidebar({
           active={onMyMusicView}
           dataNav="mymusic"
           onClick={onMyMusic}
+        />
+        <NavItem
+          icon="game"
+          label="My Games"
+          collapsed={collapsed}
+          active={onMyGamesView}
+          dataNav="mygames"
+          onClick={onMyGames}
         />
         <NavItem
           icon="favorites"
