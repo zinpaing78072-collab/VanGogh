@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import vangogh.storage.Database;
 import vangogh.storage.UserRepository;
+import vangogh.storage.model.LocalSong;
+import vangogh.storage.model.LocalSongTags;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -56,7 +58,7 @@ class LocalMusicServiceTest {
         Either<?, LocalMusicService.ScanSummary> scan = service.scan(folder.toString());
         assertTrue(scan.isRight(), () -> "scan failed: " + scan);
         assertEquals(1, scan.get().scanned());
-        assertEquals(List.of(song.toString()), service.list().get());
+        assertEquals(List.of(song.toString()), service.list().get().map(LocalSong::uri));
 
         long userId = new UserRepository(database).local().get().id();
         Integer indexedUserId = database.read(context -> context.select(LOCAL_SONG.USER_ID)
@@ -82,6 +84,37 @@ class LocalMusicServiceTest {
     }
 
     @Test
+    void aScanReachesNestedSubfolders() throws Exception {
+        Path root = Files.createDirectories(temp.resolve("library"));
+        Path deep = Files.createDirectories(root.resolve("artist").resolve("album"));
+        Path nested = deep.resolve("deep.mp3");
+        Path top = root.resolve("top.mp3");
+        Files.write(nested, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+        Files.write(top, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+
+        LocalMusicService service = open();
+        assertTrue(service.scan(root.toString()).isRight());
+        assertEquals(List.of(nested.toString(), top.toString()).sorted(),
+                service.list().get().map(LocalSong::uri).sorted());
+    }
+
+    @Test
+    void pickedFilesAreIndexedInPlaceWithoutCopying() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("picked"));
+        Path song = folder.resolve("reference.mp3");
+        Path notes = folder.resolve("notes.txt");
+        Files.write(song, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+        Files.writeString(notes, "not audio");
+
+        LocalMusicService service = open();
+        Either<?, LocalMusicService.ScanSummary> added = service.addFiles(
+                java.util.List.of(song.toString(), notes.toString()));
+        assertTrue(added.isRight(), () -> "addFiles failed: " + added);
+        assertEquals(1, added.get().added());
+        assertEquals(List.of(song.toString()), service.list().get().map(LocalSong::uri));
+    }
+
+    @Test
     void removeAndClearDropTheRows() throws Exception {
         Path folder = Files.createDirectories(temp.resolve("album"));
         Path song = folder.resolve("track.mp3");
@@ -89,11 +122,49 @@ class LocalMusicServiceTest {
 
         LocalMusicService service = open();
         assertTrue(service.scan(folder.toString()).isRight());
-        assertEquals(List.of(song.toString()), service.list().get());
+        assertEquals(List.of(song.toString()), service.list().get().map(LocalSong::uri));
 
         assertTrue(service.remove(song.toString()).isRight());
         assertEquals(List.of(), service.list().get());
         assertTrue(service.clear().isRight());
         assertEquals(List.of(), service.list().get());
+    }
+
+    @Test
+    void savedTagsComeBackOnTheNextListAndAreScopedToTheUser() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("album"));
+        Path song = folder.resolve("track.mp3");
+        Path other = folder.resolve("other.mp3");
+        Files.write(song, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+        Files.write(other, "ID3demo-audio".getBytes(StandardCharsets.UTF_8));
+
+        LocalMusicService service = open();
+        assertTrue(service.scan(folder.toString()).isRight());
+        LocalSong before = service.list().get()
+                .find(row -> row.uri().equals(song.toString())).get();
+        assertEquals(0L, before.tagsReadAt(), "a fresh scan has no tags yet");
+
+        Either<?, Integer> saved = service.saveTags(java.util.List.of(new LocalSongTags(
+                song.toString(), "Track One", "The Artist", "The Album",
+                "The Album Artist", "Rock", 1999, 215_000, 3)));
+        assertTrue(saved.isRight(), () -> "save failed: " + saved);
+        assertEquals(1, saved.get().intValue());
+
+        LocalSong after = service.list().get()
+                .find(row -> row.uri().equals(song.toString())).get();
+        assertEquals("Track One", after.title());
+        assertEquals("The Artist", after.artist());
+        assertEquals("The Album", after.album());
+        assertEquals("The Album Artist", after.albumArtist());
+        assertEquals("Rock", after.genre());
+        assertEquals(1999, after.year());
+        assertEquals(215_000, after.durationMs());
+        assertEquals(3, after.trackNo());
+        assertEquals(folder.toString(), after.folder());
+        assertTrue(after.tagsReadAt() > 0, "the read timestamp is stamped");
+
+        LocalSong untouched = service.list().get()
+                .find(row -> row.uri().equals(other.toString())).get();
+        assertEquals(0L, untouched.tagsReadAt(), "one batch only touches its own rows");
     }
 }

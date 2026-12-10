@@ -7,12 +7,14 @@ import com.openai.errors.OpenAIIoException;
 import com.openai.errors.OpenAIException;
 import com.openai.errors.OpenAIServiceException;
 import com.openai.errors.RateLimitException;
+import com.openai.models.ReasoningEffort;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import io.vavr.control.Either;
 import vangogh.error.FetchError;
 
 import java.time.Duration;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -27,6 +29,11 @@ import java.util.Optional;
  * deliberately unused: many compatible servers lack them, and the contract is
  * plain text ({@code title | disambiguator} per line).
  *
+ * <p>Latency is the product here: one AI search should finish in a second or
+ * two, so the client asks for one retry, not a backoff ladder, and turns off
+ * reasoning on the models that think by default (see
+ * {@link #wantsLowReasoningEffort(String)}).
+ *
  * <p>Failures are values, never exceptions. A final 429 becomes the friendly
  * rate-limit message the page shows; other statuses carry the HTTP code and a
  * body excerpt; IO failures are {@link FetchError.Transport}; an unreadable
@@ -38,8 +45,13 @@ import java.util.Optional;
  */
 public class LlmClient {
 
-    /** The SDK retries 429/5xx itself; four retries cover the free tier's bursts. */
-    static final int MAX_RETRIES = 4;
+    /**
+     * One retry, not four. The SDK backs off exponentially and honours
+     * {@code Retry-After}, so on a free tier an exhausted burst turns into a
+     * long wait before the error card appears. A second 429 means "come back in
+     * a minute"; saying so immediately beats holding the skeleton grid.
+     */
+    static final int MAX_RETRIES = 1;
 
     private static final int BODY_EXCERPT = 300;
 
@@ -62,15 +74,17 @@ public class LlmClient {
      * every expected failure is a {@code Left} the caller can render.
      */
     public Either<FetchError, String> complete(LlmConfig config, String system, String user) {
-        ChatCompletionCreateParams params = ChatCompletionCreateParams.builder()
+        ChatCompletionCreateParams.Builder params = ChatCompletionCreateParams.builder()
                 .model(config.model())
                 .temperature(config.temperature())
                 .addSystemMessage(system)
-                .addUserMessage(user)
-                .build();
+                .addUserMessage(user);
+        if (wantsLowReasoningEffort(config.model())) {
+            params.reasoningEffort(ReasoningEffort.LOW);
+        }
 
         try {
-            ChatCompletion completion = clientFor(config).chat().completions().create(params);
+            ChatCompletion completion = clientFor(config).chat().completions().create(params.build());
             return contentOf(completion)
                     .<Either<FetchError, String>>map(Either::right)
                     .orElseGet(() -> Either.left(new FetchError.Payload(
@@ -93,6 +107,20 @@ public class LlmClient {
             restoreInterrupt(e);
             return Either.left(new FetchError.Transport("LLM request", e));
         }
+    }
+
+    /**
+     * Models that think before they answer, and can spend the whole completion
+     * budget doing it. Groq defaults {@code gpt-oss} to high effort, which on a
+     * ten-title prompt can return an empty answer ({@code LLM payload
+     * unreadable}) after several seconds of silence.
+     *
+     * <p>Every other model is left alone on purpose: on Groq's Qwen, sending
+     * {@code low} turns reasoning <em>on</em> where the provider default is
+     * off, and a strict compatible server may reject the field outright.
+     */
+    static boolean wantsLowReasoningEffort(String model) {
+        return model != null && model.toLowerCase(Locale.ROOT).contains("gpt-oss");
     }
 
     /**

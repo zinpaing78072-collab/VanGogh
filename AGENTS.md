@@ -104,6 +104,7 @@ rules.
 | Favorites shelves and their storage | `docs/collections.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |
 | IGDB auth, rate limits, multiquery | `docs/igdb-domain.md` |
+| IGDB transport: dead DNS edges, OkHttp timeouts | `docs/igdb-transport.md` |
 | Storage schema design | `docs/superpowers/specs/2026-11-26-storage-schema-design.md` |
 | Failure stories | `docs/debug-records/` |
 | Krema and Vavr source | `repos/` — read-only, never edit or import |

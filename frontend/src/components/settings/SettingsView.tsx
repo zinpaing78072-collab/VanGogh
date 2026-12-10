@@ -30,11 +30,10 @@ import { usePlayerValue } from "../mymusic/transport";
  */
 
 const PRESETS: Record<string, string> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  openai: "https://api.openai.com/v1",
+  groq: "https://api.groq.com/openai/v1",
 };
 
-const PLACEHOLDER_EMPTY = "sk-…";
+const PLACEHOLDER_EMPTY = "gsk_…";
 const PLACEHOLDER_STORED = "Key saved — type a new one to replace it";
 
 function providerOf(value: string): string {
@@ -212,7 +211,7 @@ function LlmForm() {
   const titlesRef = useRef<HTMLInputElement>(null);
   const temperatureRef = useRef<HTMLInputElement>(null);
 
-  const [provider, setProvider] = useState("openrouter");
+  const [provider, setProvider] = useState("groq");
   const [hasStoredKey, setHasStoredKey] = useState(false);
   const storedKeyRef = useRef(false);
   const [revealed, setRevealed] = useState(false);
@@ -365,7 +364,7 @@ function LlmForm() {
           role="group"
           aria-labelledby="settingsProviderLabel"
         >
-          {(["openrouter", "openai", "custom"] as const).map((key) => (
+          {(["groq", "custom"] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -374,12 +373,13 @@ function LlmForm() {
               aria-pressed={provider === key}
               onClick={() => chooseProvider(key)}
             >
-              {key === "openrouter" ? "OpenRouter" : key === "openai" ? "OpenAI" : "Custom"}
+              {key === "groq" ? "Groq" : "Custom"}
             </button>
           ))}
         </div>
         <p className="settings-hint">
-          Any OpenAI-compatible endpoint works — a preset only fills in the base URL.
+          Groq is the fastest free tier. Any OpenAI-compatible endpoint works —
+          a preset only fills in the base URL.
         </p>
       </div>
 
@@ -393,7 +393,7 @@ function LlmForm() {
           name="baseUrl"
           type="url"
           ref={baseUrlRef}
-          defaultValue="https://openrouter.ai/api/v1"
+          defaultValue="https://api.groq.com/openai/v1"
           spellCheck={false}
           autoComplete="off"
         />
@@ -409,7 +409,7 @@ function LlmForm() {
           name="model"
           type="text"
           ref={modelRef}
-          defaultValue="baidu/ernie-5.5-flash-preview:free"
+          defaultValue="llama-3.3-70b-versatile"
           spellCheck={false}
           autoComplete="off"
         />
@@ -468,9 +468,9 @@ function LlmForm() {
             max="300"
             step="5"
             ref={timeoutRef}
-            defaultValue="60"
+            defaultValue="30"
           />
-          <p className="settings-hint">10–300. Free tiers can take 20 s.</p>
+          <p className="settings-hint">10–300. Groq answers in a second or two.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTitles">

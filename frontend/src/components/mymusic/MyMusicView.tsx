@@ -19,10 +19,10 @@ import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
 import {
   clearLocalFiles,
-  filesFromDataTransfer,
+  dropHasFolder,
   folderName,
   folderOf,
-  importDroppedFiles,
+  importMusicFiles,
   importMusicFolder,
   removeLocalFile,
   useLocalLibrary,
@@ -325,17 +325,29 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     await importMusicFolder();
   };
 
+  const openFiles = async () => {
+    notify("Choose audio files…");
+    await importMusicFiles();
+  };
+
+  // A webview drop never exposes the dropped file's path, so the drop hands
+  // the choice back to the OS: a folder opens the folder picker, files open
+  // the multi-file picker. Either way the originals are indexed in place.
   const dropFiles = async (event: ReactDragEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setDropActive(false);
-    const files = await filesFromDataTransfer(event.dataTransfer);
-    if (files.length === 0) {
+    if (event.dataTransfer.types.length === 0) {
       notify("Drop audio files or a folder in this panel.");
       return;
     }
-    notify(`Importing ${plural(files.length, "file")}…`);
-    await importDroppedFiles(files);
+    if (dropHasFolder(event.dataTransfer)) {
+      notify("Pick the dropped folder to scan it in place…");
+      await importMusicFolder();
+      return;
+    }
+    notify("Pick the dropped files to link them in place…");
+    await importMusicFiles();
   };
 
   const removeTrack = async (track: Track) => {
@@ -489,16 +501,22 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     </span>
                     <strong>Drop audio files or folders here</strong>
                     <span>
-                      Files are copied into the app&apos;s music folder and indexed in local_song.
+                      Files are indexed where they live and streamed from there — nothing is
+                      copied.
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="btn primary popover-wide"
-                    onClick={() => void openFolder()}
-                  >
-                    Open folder…
-                  </button>
+                  <div className="shortcuts">
+                    <button
+                      type="button"
+                      className="btn primary"
+                      onClick={() => void openFolder()}
+                    >
+                      Open folder…
+                    </button>
+                    <button type="button" className="btn" onClick={() => void openFiles()}>
+                      Add files…
+                    </button>
+                  </div>
                   <p className="popover-note" role="status" aria-live="polite">
                     {local.error
                       ? local.error
@@ -564,8 +582,8 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       <div className="noti-main">
                         <strong>Add music with +</strong>
                         <span>
-                          Folders are scanned once; dropped files are copied into the app and saved
-                          to local_song.
+                          Folders are scanned recursively; files are linked where they live and
+                          saved to local_song.
                         </span>
                       </div>
                       <span className="noti-time">tip</span>
@@ -1217,12 +1235,15 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             {local.tracks.length > 0
               ? `${plural(local.tracks.length, "track")} indexed in local_song.`
               : "No files indexed yet: the bundled demo rows stand in."}{" "}
-            Scanned folders are indexed once; dropped files are copied into the app&apos;s music
-            folder. Clearing the library removes index rows, not files on disk.
+            Scanned folders are indexed once; picked files stay where they are, so the app never
+            keeps a second copy. Clearing the library removes index rows, not files on disk.
           </p>
           <div className="shortcuts">
             <button type="button" className="btn" onClick={() => void openFolder()}>
               Import folder…
+            </button>
+            <button type="button" className="btn" onClick={() => void openFiles()}>
+              Add files…
             </button>
             <button
               type="button"

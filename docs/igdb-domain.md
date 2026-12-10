@@ -111,3 +111,13 @@ hero, `t_720p` for stills. They stream as data URIs through the same
 `TrendingCache.VERSION` is bumped to 2 when the game source changes, so a
 TGDB-era `game.json` snapshot (different ids, different poster URLs) reads as a
 miss instead of painting the old grid.
+
+## When the route is bad
+
+This network gets four `api.igdb.com` addresses and two of them never connect. The
+JDK HTTP client dialed the first address only, so half of the requests paid a
+timeout and failed; no resolver change fixes a correctly resolved answer with
+dead edges.
+
+The client rides on OkHttp, which walks the list and abandons a dead edge after
+2 s. See `docs/igdb-transport.md` for the measurements and the timeouts.

@@ -187,9 +187,9 @@
     // contract as SettingsController — the key never comes back out, and a
     // blank key on save keeps the stored one.
     var llm = {
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "baidu/ernie-5.5-flash-preview:free",
-        timeoutSeconds: 60,
+        baseUrl: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile",
+        timeoutSeconds: 30,
         titles: 10,
         temperature: 0.7,
         apiKey: null,
@@ -1372,6 +1372,12 @@
         return { status: "ok", error: null, baseUrl: "", songs: [] };
     }
 
+    // The preview never has rows, so a tag write is a no-op acknowledgement
+    // rather than an unmocked-command error.
+    function saveLocalSongTagsMock() {
+        return { status: "ok", error: null, saved: 0 };
+    }
+
     function refreshLibraryArtMock() {
         library.artQueue = library.items
             .filter(function (item) { return !!item.artUrl; })
@@ -1711,6 +1717,18 @@
             }
             if (command === "loadLocalMusic") {
                 return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "saveLocalSongTags") {
+                return Promise.resolve(saveLocalSongTagsMock());
+            }
+            if (command === "addLocalMusicFiles") {
+                // The preview has no Java index to write to; acknowledge the
+                // picked paths so the UI returns to the demo library.
+                return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "dialog:openFiles" || command === "dialog:selectFolder") {
+                // Cancelling the picker is the honest preview behaviour.
+                return Promise.resolve(null);
             }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());

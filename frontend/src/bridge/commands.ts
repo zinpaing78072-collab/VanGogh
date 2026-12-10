@@ -12,10 +12,10 @@ import type {
   LibraryDraft,
   LibraryForm,
   LibraryReply,
-  LocalImportReply,
-  LocalImportStartReply,
   LocalMusicReply,
   LocalScanReply,
+  LocalSongTag,
+  LocalTagsReply,
   LlmSettingsReply,
   Movie,
   QueryKind,
@@ -185,9 +185,42 @@ export function setCollectionMember(args: {
 
 // ----------------------------------------------------------------- local music
 
+/** Audio extensions the media server can stream; also the picker's filter. */
+export const AUDIO_EXTENSIONS = [
+  "mp3",
+  "m4a",
+  "m4b",
+  "aac",
+  "flac",
+  "ogg",
+  "oga",
+  "opus",
+  "wav",
+  "webm",
+  "wma",
+  "aiff",
+  "aif",
+  "mid",
+  "midi",
+] as const;
+
 /** The native folder picker; null when the user cancels. */
 export function chooseMusicFolder(): Promise<string | null> {
   return invoke("dialog:selectFolder", { title: "Choose a music folder" });
+}
+
+/**
+ * The native multi-file picker. The webview never reveals the path of a
+ * dropped file, so this dialog is how the page learns which originals to index.
+ */
+export function chooseMusicFiles(): Promise<string[] | null> {
+  return invoke("dialog:openFiles", {
+    title: "Add music files",
+    filters: [
+      { name: "Audio", extensions: [...AUDIO_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
 }
 
 export function loadLocalMusic(): Promise<LocalMusicReply> {
@@ -211,24 +244,17 @@ export function clearLocalMusic(): Promise<LocalMusicReply> {
   return invoke("clearLocalMusic", {});
 }
 
-/** Dropped files are uploaded in chunks because the webview has no file path. */
-export function beginLocalMusicImport(name: string): Promise<LocalImportStartReply> {
-  return invoke("beginLocalMusicImport", { name });
+/** Indexes picked originals in place; nothing is copied into the app folder. */
+export function addLocalMusicFiles(paths: string[]): Promise<LocalMusicReply> {
+  return invoke("addLocalMusicFiles", { paths });
 }
 
-export function appendLocalMusicImport(
-  importId: string,
-  data: string
-): Promise<LocalImportReply> {
-  return invoke("appendLocalMusicImport", { importId, data });
-}
-
-export function finishLocalMusicImport(importId: string): Promise<LocalImportReply> {
-  return invoke("finishLocalMusicImport", { importId });
-}
-
-export function cancelLocalMusicImport(importId: string): Promise<void> {
-  return invoke("cancelLocalMusicImport", { importId });
+/**
+ * Saves the tags read in one hydrate pass. Sent as one batch: the Java command
+ * is synchronous on the UI thread and writes the whole batch in one transaction.
+ */
+export function saveLocalSongTags(tags: LocalSongTag[]): Promise<LocalTagsReply> {
+  return invoke("saveLocalSongTags", { tags });
 }
 
 // ---------------------------------------------------------------------- home

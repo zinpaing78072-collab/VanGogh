@@ -17,8 +17,10 @@ reply cache.
 ## Quick start
 
 Paste a key into **Settings → AI recommendations** and save; the next AI search
-picks it up with no restart. A key from any OpenAI-compatible provider works; the
-default model is OpenRouter's free `baidu/ernie-5.5-flash-preview:free`.
+picks it up with no restart. The shipped default is **Groq** — the fastest free
+tier — with `llama-3.3-70b-versatile`, a non-reasoning model chosen because the
+prompt asks for ten lines and thinking first only adds seconds. A key from any
+OpenAI-compatible provider works; the preset chip only fills in the base URL.
 
 Headless: `scripts/setup-llm.sh` (macOS/Linux) or `scripts\setup-llm.ps1`
 (Windows). Both hide input; for scripted setup pass the key as the first argument
@@ -40,10 +42,10 @@ permissions, so a crash mid-save cannot truncate the file.
 
 | File key | Default | Meaning |
 |---|---|---|
-| `baseUrl` | `https://openrouter.ai/api/v1` | OpenAI-compatible API root |
+| `baseUrl` | `https://api.groq.com/openai/v1` | OpenAI-compatible API root |
 | `apiKey` | — | Required; never logged (`toString` prints `***`) and never returned to the page |
-| `model` | `baidu/ernie-5.5-flash-preview:free` | Chat model id |
-| `timeoutSeconds` | `60` | Per-request timeout, clamped 10–300 |
+| `model` | `llama-3.3-70b-versatile` | Chat model id |
+| `timeoutSeconds` | `30` | Per-request timeout, clamped 10–300 |
 | `titles` | `10` | Titles asked of the model, clamped 1–50 |
 | `temperature` | `0.7` | Model temperature, clamped 0.0–2.0 |
 
@@ -90,15 +92,21 @@ Classes: `vangogh.llm` (config, client, prompts, parser), `vangogh.recommend`
 (`PickResolver`, `RecommendationService`), and one resolver per form
 (`MovieResolver`, `SongResolver`, `BookResolver`, `GameResolver`). `LlmClient`
 owns the wire: one cached `OpenAIClient` per (baseUrl, key, timeout),
-`maxRetries(4)`, and the SDK's typed errors mapped onto `FetchError`. The prompt
-is pinned by `PromptFactoryTest` — format rules in the system message, then
-`List <N> <noun> someone who likes <query> should <verb>:`, with the noun and
+`maxRetries(1)`, and the SDK's typed errors mapped onto `FetchError`. One retry,
+not four: the SDK honours `Retry-After`, so a four-retry ladder on a throttled
+free tier holds the skeleton grid for half a minute before the error card
+appears — a second 429 means "come back in a minute", and saying so is the
+honest answer.
+
+The prompt is pinned by `PromptFactoryTest` — format rules in the system message,
+then `List <N> <noun> someone who likes <query> should <verb>:`, with the noun and
 verb per form (`movies … should watch`, `songs … should listen to`, `books …
 should read`, `video games … should play`). The music noun is **songs**, not
-albums. For `gpt-oss` models the client pins `reasoning_effort=low`: Groq's
-default high effort can spend the whole completion budget thinking and return
-an empty answer (`LLM payload unreadable`). Other models keep the provider
-default — on Groq's Qwen, `low` would enable reasoning that is off by default.
+albums. For `gpt-oss` models the client pins `reasoning_effort=low`
+(`LlmClient.wantsLowReasoningEffort`): Groq's default high effort can spend the
+whole completion budget thinking and return an empty answer (`LLM payload
+unreadable`). Other models keep the provider default — on Groq's Qwen, `low`
+would enable reasoning that is off by default.
 
 ## Resolution rules (the non-obvious parts)
 
@@ -139,11 +147,13 @@ call fails, or when zero picks resolved *and* at least one lookup errored.
 
 - **One model request per AI search**; nothing calls the model in the background,
   and an empty box never spends quota.
-- Free providers throttle hard: the SDK retries 429/5xx four times with
-  exponential backoff, honoring `Retry-After`. Tests inject a no-wait `Sleeper`,
-  so the suite never sleeps.
-- Expected free-tier latency: 3–20 s for the model plus ~1 s for 10 parallel
-  catalog searches. Skeleton cards cover the wait.
+- Free providers throttle hard. The SDK retries 429/5xx once, honouring
+  `Retry-After`, then the friendly rate-limit line is shown. Tests inject a
+  no-wait `Sleeper`, so the suite never sleeps.
+- Expected Groq latency: 1–3 s for the model plus ~1 s for 10 parallel catalog
+  searches. Skeleton cards cover the wait. A reasoning model or a shared free
+  queue is what turns this into 10–20 s, which is why the default is a fast
+  instruct model on a direct provider.
 
 ## Tests and extending
 
