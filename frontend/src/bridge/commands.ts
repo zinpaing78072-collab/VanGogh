@@ -12,13 +12,19 @@ import type {
   LibraryDraft,
   LibraryForm,
   LibraryReply,
-  LocalImportReply,
-  LocalImportStartReply,
+  LocalGameDraft,
+  LocalGameDropReply,
+  LocalGameLaunchReply,
+  LocalGamesReply,
   LocalMusicReply,
   LocalScanReply,
+  LocalSongTag,
+  LocalTagsReply,
   LlmSettingsReply,
   Movie,
   QueryKind,
+  SavedSearchDraft,
+  SavedSearchReply,
   Song,
   SongLyricsReply,
 } from "./types";
@@ -75,6 +81,24 @@ export function pollArt(domain: keyof typeof DOMAINS): Promise<number> {
       return invoke("pollGeniusMusicPosters", {});
     case "book":
       return invoke("pollBookCovers", {});
+  }
+}
+
+/**
+ * Re-arm the result set already on screen: retry only the posters that failed,
+ * without re-running the search or the recommendation. −1 when every fetchable
+ * card already has artwork.
+ */
+export function refreshArt(domain: keyof typeof DOMAINS): Promise<number> {
+  switch (domain) {
+    case "movie":
+      return invoke("refreshMoviePosters", {});
+    case "game":
+      return invoke("refreshGamePosters", {});
+    case "music":
+      return invoke("refreshGeniusMusicPosters", {});
+    case "book":
+      return invoke("refreshBookCovers", {});
   }
 }
 
@@ -185,9 +209,42 @@ export function setCollectionMember(args: {
 
 // ----------------------------------------------------------------- local music
 
+/** Audio extensions the media server can stream; also the picker's filter. */
+export const AUDIO_EXTENSIONS = [
+  "mp3",
+  "m4a",
+  "m4b",
+  "aac",
+  "flac",
+  "ogg",
+  "oga",
+  "opus",
+  "wav",
+  "webm",
+  "wma",
+  "aiff",
+  "aif",
+  "mid",
+  "midi",
+] as const;
+
 /** The native folder picker; null when the user cancels. */
 export function chooseMusicFolder(): Promise<string | null> {
   return invoke("dialog:selectFolder", { title: "Choose a music folder" });
+}
+
+/**
+ * The native multi-file picker. The webview never reveals the path of a
+ * dropped file, so this dialog is how the page learns which originals to index.
+ */
+export function chooseMusicFiles(): Promise<string[] | null> {
+  return invoke("dialog:openFiles", {
+    title: "Add music files",
+    filters: [
+      { name: "Audio", extensions: [...AUDIO_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
 }
 
 export function loadLocalMusic(): Promise<LocalMusicReply> {
@@ -211,24 +268,124 @@ export function clearLocalMusic(): Promise<LocalMusicReply> {
   return invoke("clearLocalMusic", {});
 }
 
-/** Dropped files are uploaded in chunks because the webview has no file path. */
-export function beginLocalMusicImport(name: string): Promise<LocalImportStartReply> {
-  return invoke("beginLocalMusicImport", { name });
+/** Indexes picked originals in place; nothing is copied into the app folder. */
+export function addLocalMusicFiles(paths: string[]): Promise<LocalMusicReply> {
+  return invoke("addLocalMusicFiles", { paths });
 }
 
-export function appendLocalMusicImport(
-  importId: string,
-  data: string
-): Promise<LocalImportReply> {
-  return invoke("appendLocalMusicImport", { importId, data });
+/**
+ * Saves the tags read in one hydrate pass. Sent as one batch: the Java command
+ * is synchronous on the UI thread and writes the whole batch in one transaction.
+ */
+export function saveLocalSongTags(tags: LocalSongTag[]): Promise<LocalTagsReply> {
+  return invoke("saveLocalSongTags", { tags });
 }
 
-export function finishLocalMusicImport(importId: string): Promise<LocalImportReply> {
-  return invoke("finishLocalMusicImport", { importId });
+// --------------------------------------------------------------- local games
+
+/**
+ * What a launch picker can show. The list is generous because a Windows game
+ * often starts through a `.lnk` or a `.bat`; the Java side still rejects a
+ * file that is not inside the install folder unless it is a shortcut.
+ */
+const GAME_LAUNCH_EXTENSIONS = [
+  "exe",
+  "bat",
+  "cmd",
+  "lnk",
+  "app",
+  "appimage",
+  "sh",
+  "x86_64",
+] as const;
+
+/** The native folder picker for an install folder; null when cancelled. */
+export function chooseGameFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a game folder" });
 }
 
-export function cancelLocalMusicImport(importId: string): Promise<void> {
-  return invoke("cancelLocalMusicImport", { importId });
+/**
+ * The native single-file picker for a launch file. It is also the fallback for
+ * a drop the webview reports with no path: the user picks the same shortcut
+ * again and the file is recorded.
+ */
+export function chooseGameLaunchFile(defaultPath?: string): Promise<string | null> {
+  return invoke("dialog:openFile", {
+    title: "Choose a game launch file",
+    defaultPath,
+    filters: [
+      { name: "Game launch files", extensions: [...GAME_LAUNCH_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+}
+
+/** Every launchable file in a row's install folder, plus added shortcuts. */
+export function loadLocalGameLaunchFiles(key: string): Promise<LocalGameLaunchReply> {
+  return invoke("loadLocalGameLaunchFiles", { key });
+}
+
+/** Records one launch file and makes it the selected one. */
+export function addLocalGameLaunchFile(key: string, path: string): Promise<LocalGameLaunchReply> {
+  return invoke("addLocalGameLaunchFile", { key, path });
+}
+
+/** Switches the recorded game file to another entry in the picker. */
+export function selectLocalGameExecutable(
+  key: string,
+  path: string
+): Promise<LocalGameLaunchReply> {
+  return invoke("selectLocalGameExecutable", { key, path });
+}
+
+/**
+ * Turns a dropped file's bare name into a path when the webview hides it. A
+ * null path means nothing matched and the page should open the native picker.
+ */
+export function resolveLocalGameDrop(key: string, name: string): Promise<LocalGameDropReply> {
+  return invoke("resolveLocalGameDrop", { key, name });
+}
+
+/** Every My Games row, newest first, with its install state. */
+export function loadLocalGames(): Promise<LocalGamesReply> {
+  return invoke("loadLocalGames", {});
+}
+
+/** The detail page's pill: a catalogue game starts unlinked. */
+export function addLocalGame(draft: LocalGameDraft): Promise<LocalGamesReply> {
+  return invoke("addLocalGame", draft);
+}
+
+/** Picks a folder and adds it as one already-linked row. */
+export function addLocalGameFolder(path: string): Promise<LocalGamesReply> {
+  return invoke("addLocalGameFolder", { path });
+}
+
+/** Links (or re-links) an existing row to a picked install folder. */
+export function linkLocalGameFolder(key: string, path: string): Promise<LocalGamesReply> {
+  return invoke("linkLocalGameFolder", { key, path });
+}
+
+export function removeLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("removeLocalGame", { key });
+}
+
+/**
+ * Starts the game file recorded on the row and answers with the reloaded
+ * library. The page sends a key, never a path: the executable comes from the
+ * database.
+ */
+export function playLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("playLocalGame", { key });
+}
+
+/**
+ * Stops the launch this app started for the row and answers with the reloaded
+ * library. A second game cannot be launched while one is live, so Stop is the
+ * only way back to a ready row once Play has fired.
+ */
+export function stopLocalGame(key: string): Promise<LocalGamesReply> {
+  return invoke("stopLocalGame", { key });
 }
 
 // ---------------------------------------------------------------------- home
@@ -238,9 +395,13 @@ export function loadHomeSet(): Promise<HomeSnapshot | null> {
   return invoke("loadHomeSet", {});
 }
 
-/** Arm the artwork queue for the loaded set; −1 when every card is cached. */
-export function refreshHomeArt(): Promise<number> {
-  return invoke("refreshHomeArt", {});
+/**
+ * Arm the artwork queue for the set the page is showing; −1 when every card
+ * is cached. The name matters: a Surprise print can save a newer set in the
+ * background while the old one is still on screen.
+ */
+export function refreshHomeArt(builtAt: string): Promise<number> {
+  return invoke("refreshHomeArt", { builtAt });
 }
 
 export function pollHomeArt(): Promise<number> {
@@ -259,4 +420,16 @@ export function saveHomeSet(set: {
 /** The Home print's key check; `hasApiKey` is all it reads. */
 export function loadLlmSettings(): Promise<LlmSettingsReply> {
   return invoke("loadLlmSettings", {});
+}
+
+// -------------------------------------------------------------- my searches
+
+/** The whole saved list, cards and artwork included; opening one is offline. */
+export function loadSavedSearches(): Promise<SavedSearchReply> {
+  return invoke("loadSavedSearches", {});
+}
+
+/** Create, replace or update one entry; the reply is the whole list again. */
+export function saveSavedSearch(draft: SavedSearchDraft): Promise<SavedSearchReply> {
+  return invoke("saveSavedSearch", draft);
 }

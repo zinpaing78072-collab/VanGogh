@@ -342,7 +342,45 @@
         }
     };
 
+    /* My Searches: frozen result sets, shaped exactly like the Java entry —
+     * one array of the page's own cards per form the query produced, plus the
+     * artwork keyed `form:id`. The fixture ships cards only; the mock fills in
+     * the artwork the backend would have stored, so a saved set paints without
+     * a request.
+     *
+     * The Home entry keeps all four shelves even when one is a real empty
+     * answer (`SavedSearch.usable` demands it); the tab entry keeps only the
+     * shelf that tab produced. */
+    var savedSearches = [
+        {
+            id: "preview-home-dreams",
+            name: "Dreams and deserts",
+            query: "dream",
+            scope: "home",
+            kind: "search",
+            savedAt: "2026-12-05T09:24:00Z",
+            shelves: {
+                movie: movies.slice(0, 2),
+                music: music.slice(0, 2),
+                book: books.slice(0, 2),
+                game: []
+            }
+        },
+        {
+            id: "preview-movie-trending",
+            name: "Trending now",
+            query: "",
+            scope: "movie",
+            kind: "trending",
+            savedAt: "2026-12-08T18:02:00Z",
+            shelves: {
+                movie: movies.slice(0, 5)
+            }
+        }
+    ];
+
     window.__previewFixtures = {
+        savedSearches: savedSearches,
         movie: movies,
         library: library,
         collections: collections,

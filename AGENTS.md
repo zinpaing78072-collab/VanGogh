@@ -102,8 +102,10 @@ rules.
 | Preview harness and its checks | `docs/preview-harness.md` |
 | My Lists queue and storage mapping | `docs/my-lists.md` |
 | Favorites shelves and their storage | `docs/collections.md` |
+| My Searches: frozen sets and their storage | `docs/my-searches.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |
 | IGDB auth, rate limits, multiquery | `docs/igdb-domain.md` |
+| IGDB transport: dead DNS edges, OkHttp timeouts | `docs/igdb-transport.md` |
 | Storage schema design | `docs/superpowers/specs/2026-11-26-storage-schema-design.md` |
 | Failure stories | `docs/debug-records/` |
 | Krema and Vavr source | `repos/` — read-only, never edit or import |

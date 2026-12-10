@@ -388,6 +388,48 @@ export interface HomeSaveReply {
   art: Record<string, string>;
 }
 
+// ------------------------------------------------------------ saved searches
+
+/** Where a saved search ran: Home's four shelves, or one form tab's shelf. */
+export type SearchScope = "home" | LibraryForm;
+
+/**
+ * vangogh/searches/SavedSearch.java — one frozen result set.
+ *
+ * `shelves` mirrors `HomeSet.rows`: the page's own card JSON, one array per
+ * form the query produced. `art` is keyed `form:sourceId`, like Home's cache.
+ */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  savedAt: string;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+}
+
+/** vangogh/controller/SavedSearchController.java Draft */
+export interface SavedSearchDraft {
+  id: string | null;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+  /** The duplicate dialog's Replace answer; false for a first save. */
+  replace: boolean;
+}
+
+/** vangogh/controller/SavedSearchController.java Reply */
+export interface SavedSearchReply {
+  status: string;
+  error: string | null;
+  entries: SavedSearch[];
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -444,14 +486,54 @@ export interface ThemeReply {
   backdrops: ThemeBackdrop[];
 }
 
+/** vangogh/storage/model/LocalSong.java — one `local_song` row. */
+export interface LocalSong {
+  /** Absolute path; also the row's identity together with the user. */
+  uri: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  albumArtist: string | null;
+  genre: string | null;
+  year: number;
+  /** Length in milliseconds; 0 when unknown. */
+  durationMs: number;
+  trackNo: number;
+  /** Parent path of `uri`, derived on the Java side; null on an unread row. */
+  folder: string | null;
+  /** Epoch second of the last tag read; 0 means "read the file and save". */
+  tagsReadAt: number;
+}
+
+/** The tag values the page sends to `saveLocalSongTags`. */
+export interface LocalSongTag {
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  genre: string;
+  year: number;
+  durationMs: number;
+  trackNo: number;
+}
+
 /** vangogh/controller/LocalMusicController.java LocalMusicReply */
 export interface LocalMusicReply {
   status: string;
   error: string | null;
   /** Prefix for `&path=<absolute path>`; empty when the media server failed. */
   baseUrl: string;
-  /** Absolute paths indexed in `local_song`. */
-  songs: string[];
+  /** Rows indexed in `local_song`, tags included. */
+  songs: LocalSong[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalTagsReply */
+export interface LocalTagsReply {
+  status: string;
+  error: string | null;
+  /** Rows updated; a URI removed mid-read is simply not counted. */
+  saved: number;
 }
 
 /** vangogh/controller/LocalMusicController.java LocalScanReply */
@@ -464,18 +546,86 @@ export interface LocalScanReply {
   added: number;
 }
 
-/** vangogh/controller/LocalMusicController.java LocalImportStartReply */
-export interface LocalImportStartReply {
-  status: string;
-  error: string | null;
-  importId: string | null;
+// ----------------------------------------------------------------- local games
+
+/**
+ * How a My Games row's install reads on disk:
+ * `ready` — folder and game file exist; `unlinked` — no folder chosen yet;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but the
+ * recorded game file is not.
+ */
+export type LocalGameState = "ready" | "unlinked" | "missing" | "nofile";
+
+/** vangogh/storage/model/LocalGame.java View — one row plus its install state. */
+export interface LocalGame {
+  /** `thegamesdb:<id>` for a catalogue game, `folder:<path>` for an import. */
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  /** The catalogue cover's source URL; artwork is not cached for local rows. */
+  coverUrl: string;
+  /** Absolute install folder; null until the row is linked. */
+  folder: string | null;
+  /** Absolute game file inside `folder`; null when detection found none. */
+  executable: string | null;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastPlayedAt: number;
+  /** Total tracked playtime in seconds; 0 means the row has never run. */
+  playtimeSeconds: number;
+  state: LocalGameState;
+  /** True while a launch from this app is still alive. */
+  running: boolean;
 }
 
-/** vangogh/controller/LocalMusicController.java LocalImportReply */
-export interface LocalImportReply {
+/** The page's "Add to My Games" payload; mirrors LocalGameDraft.java. */
+export interface LocalGameDraft {
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  coverUrl: string;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGamesReply */
+export interface LocalGamesReply {
   status: string;
   error: string | null;
-  uri: string | null;
+  games: LocalGame[];
+}
+
+/** vangogh/localgames/LaunchFile.java — one entry in the launch picker. */
+export interface LocalGameLaunchFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or `parent/name` for an added file. */
+  relative: string;
+  /** True when the file was added by hand (a shortcut, browse or drop). */
+  custom: boolean;
+  /** True when Play will start this file. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameLaunchReply */
+export interface LocalGameLaunchReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalGameLaunchFile[];
+  games: LocalGame[];
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameDropReply */
+export interface LocalGameDropReply {
+  status: string;
+  error: string | null;
+  /** The resolved absolute path, or null when the page should open the picker. */
+  path: string | null;
 }
 
 // --------------------------------------------------------------------- events
@@ -500,6 +650,7 @@ export interface CommandMap {
   requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
+  refreshMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
   pollMovieDetail: { args: { generation: number }; reply: DetailReply<MovieDetail> };
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
@@ -508,6 +659,7 @@ export interface CommandMap {
   requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
+  refreshGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
   pollGameDetail: { args: { generation: number }; reply: DetailReply<GameDetail> };
   pollGameDetailArt: { args: Record<string, never>; reply: number };
@@ -516,6 +668,7 @@ export interface CommandMap {
   requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
+  refreshGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
   pollSongDetailArt: { args: Record<string, never>; reply: number };
@@ -525,6 +678,7 @@ export interface CommandMap {
   requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
+  refreshBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };
   pollBookDetail: { args: { generation: number }; reply: DetailReply<BookDetail> };
   pollBookDetailArt: { args: Record<string, never>; reply: number };
@@ -571,28 +725,59 @@ export interface CommandMap {
   pollLocalMusicScan: { args: { generation: number }; reply: LocalScanReply };
   removeLocalSong: { args: { uri: string }; reply: LocalMusicReply };
   clearLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
-  beginLocalMusicImport: { args: { name: string }; reply: LocalImportStartReply };
-  appendLocalMusicImport: {
-    args: { importId: string; data: string };
-    reply: LocalImportReply;
+  addLocalMusicFiles: { args: { paths: string[] }; reply: LocalMusicReply };
+  saveLocalSongTags: { args: { tags: LocalSongTag[] }; reply: LocalTagsReply };
+
+  // local games
+  loadLocalGames: { args: Record<string, never>; reply: LocalGamesReply };
+  addLocalGame: { args: LocalGameDraft; reply: LocalGamesReply };
+  addLocalGameFolder: { args: { path: string }; reply: LocalGamesReply };
+  linkLocalGameFolder: { args: { key: string; path: string }; reply: LocalGamesReply };
+  removeLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  playLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  stopLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  loadLocalGameLaunchFiles: { args: { key: string }; reply: LocalGameLaunchReply };
+  addLocalGameLaunchFile: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  selectLocalGameExecutable: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  resolveLocalGameDrop: {
+    args: { key: string; name: string };
+    reply: LocalGameDropReply;
   };
-  finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
-  cancelLocalMusicImport: { args: { importId: string }; reply: void };
 
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
     args: { title?: string; defaultPath?: string };
     reply: string | null;
   };
+  "dialog:openFiles": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string[] | null;
+  };
+  "dialog:openFile": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string | null;
+  };
 
   // home
   loadHomeSet: { args: Record<string, never>; reply: HomeSnapshot | null };
-  refreshHomeArt: { args: Record<string, never>; reply: number };
+  refreshHomeArt: { args: { builtAt: string }; reply: number };
   pollHomeArt: { args: Record<string, never>; reply: number };
   saveHomeSet: {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
     reply: HomeSaveReply;
   };
+
+  // my searches
+  loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
+  saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
 }
 
 export type CommandName = keyof CommandMap;

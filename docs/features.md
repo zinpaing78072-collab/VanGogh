@@ -28,7 +28,9 @@ contract.
   back to the shipped `home/sample-set.json`. A silent print runs after first
   paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
-  print. The header's search box fills all four rows at once. A Home card opens
+  print. A reveal replays the rails' staggered card entrance, so a new set pops
+  in even when some picks repeat. The header's search box fills all four rows at
+  once. A Home card opens
   its own detail, so the form tabs keep their sessions. Fetched posters are kept
   in `~/.van-gogh/home-art.json` beside the set, so a launch paints complete
   rails with no network; only a card with no cached image streams in. See
@@ -43,11 +45,15 @@ contract.
   fresh trending and replaces the snapshot; a failed refresh keeps the old grid
   and reports above it. Search and AI results never touch the snapshot.
 - **A blank poster retries itself.** The backends skip an image they could not
-  fetch, so a finished drain is not a finished page. Home's cached set and
-  My Lists re-arm their own artwork stream twice, with a doubling backoff, which
-  re-fetches only the misses (Home) or serves the stored posters from the
-  database (My Lists); a card that fails three times keeps its placeholder. The
-  browse grid's posters ride the content request, so it has no re-arm.
+  fetch, so a finished drain is not a finished page. Home's cached set, Home's
+  search and Surprise rows, and My Lists re-arm their own artwork stream twice,
+  with a doubling backoff, which re-fetches only the misses (Home, Home rows),
+  serves the stored posters from the database (My Lists), or retries just the
+  failed URLs (Home's content rows); a card that fails three times keeps its
+  placeholder. A row's re-arm never re-runs the search or the recommendation.
+  Surprise's reveal names the set it is showing, so a print that lands in the
+  background cannot pull the retry onto the newer, still-unseen set. The browse
+  grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
@@ -55,9 +61,11 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
-- **My Music** — a local library indexed in `local_song`. Import a folder or
-  drop files: dropped audio is copied under `~/.van-gogh/music`, tags and covers
-  are read with music-metadata, and the row is streamed back through a
+- **My Music** — a local library indexed in `local_song`. Import a folder
+  (recursively, junctions followed) or add files through the native picker;
+  every path is referenced where it lives, never copied into the app.
+  Tags are read with music-metadata once, saved back into the row, and covers
+  are read from the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
   genre/folder views, a play queue with drag-to-reorder and per-row remove
   (Clear all drops every indexed path), and the dock with seek, volume, speed,
@@ -75,7 +83,25 @@ contract.
 - **Favorites** — a destination of its own: the saved rows filed into named
   collections, with many-to-many membership and an Unfiled lane for starred rows.
   A collection's page has the full checklist; a browse card's right-click menu
-  files it in place (and can create a shelf inline). See `docs/collections.md`.
+  files it in place (and can create a shelf inline). Filing never happens on a
+  lane card. See `docs/collections.md`.
+- **My Games** — the local install library, separate from My Lists and from the
+  IGDB catalogue. Add an install folder through the native picker, or press
+  "Add to My Games" on a game detail to keep the catalogue title until the
+  install is linked. The folder and the game file inside it are referenced in
+  place and never copied; every row reports whether it is ready, has no folder,
+  lost its folder or has no game file. Link/Re-link attaches a folder, and a
+  launch-file picker lists every startable file detection found so Play starts
+  the chosen one; drop a shortcut (or browse) to add another, and the extras
+  survive reloads. Play starts the file recorded in the database, and Remove
+  drops the row without touching the folder. One game runs at a time: a title
+  reads "Now playing" while live, Stop ends it, and the total playtime
+  accumulates on the row. See `architecture.md` (My Games - local installs).
+- **My Searches** — save a query's result set as it stands (all four shelves from
+  Home, the active shelf from a form) and reopen it offline: cards and artwork
+  are frozen together, a card still opens its live detail page, and **Update
+  results** re-runs the query in place behind a confirmation. Names are unique;
+  a duplicate offers Replace or Rename. See `docs/my-searches.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.

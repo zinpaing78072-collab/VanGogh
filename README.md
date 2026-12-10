@@ -53,8 +53,9 @@ mvn test        # JUnit 5, network stubbed
 
 Off until you add a key. Open **Settings → AI recommendations**, paste a key
 from any OpenAI-compatible provider, and save; the next AI search picks it up
-without a restart. Headless setup: `scripts/setup-llm.sh` on macOS/Linux,
-`scripts\setup-llm.ps1` on Windows.
+without a restart. The default is Groq's free tier (`llama-3.3-70b-versatile`),
+the fastest option that costs nothing. Headless setup: `scripts/setup-llm.sh` on
+macOS/Linux, `scripts\setup-llm.ps1` on Windows.
 
 The config lives in `~/.van-gogh/llm.conf` and is never committed. Defaults,
 clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engine.md).

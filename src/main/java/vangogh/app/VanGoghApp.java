@@ -6,12 +6,15 @@ import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
 import vangogh.controller.HomeController;
 import vangogh.controller.LibraryController;
+import vangogh.controller.LocalGameController;
 import vangogh.controller.LocalMusicController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
+import vangogh.controller.SavedSearchController;
 import vangogh.controller.SettingsController;
 import vangogh.controller.ThemeController;
 import vangogh.library.LibraryService;
+import vangogh.localgames.LocalGameService;
 import vangogh.localmusic.LocalMusicService;
 import build.krema.core.Krema;
 
@@ -57,8 +60,11 @@ public class VanGoghApp {
         LibraryService libraryService = new LibraryService();
         LibraryController libraryController = new LibraryController(libraryService);
         HomeController homeController = new HomeController();
+        SavedSearchController savedSearchController = new SavedSearchController();
         LocalMusicService localMusicService = new LocalMusicService(libraryService.database());
         LocalMusicController localMusicController = new LocalMusicController(localMusicService);
+        LocalGameService localGameService = new LocalGameService(libraryService.database());
+        LocalGameController localGameController = new LocalGameController(localGameService);
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -76,7 +82,7 @@ public class VanGoghApp {
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
                         settingsController, themeController, libraryController, homeController,
-                        localMusicController)
+                        savedSearchController, localMusicController, localGameController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal

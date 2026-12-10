@@ -28,7 +28,8 @@ class MigrationTest {
 
     private static final List<String> DOMAIN_TABLES = List.of(
             "user", "item", "saved", "search", "search_item",
-            "collection", "collection_item", "local_song", "password_reset", "session");
+            "collection", "collection_item", "local_song", "local_game",
+            "local_game_launch", "password_reset", "session");
 
     @TempDir
     Path temp;
