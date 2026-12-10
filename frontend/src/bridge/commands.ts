@@ -19,6 +19,8 @@ import type {
   LlmSettingsReply,
   Movie,
   QueryKind,
+  SavedSearchDraft,
+  SavedSearchReply,
   Song,
   SongLyricsReply,
 } from "./types";
@@ -303,4 +305,16 @@ export function saveHomeSet(set: {
 /** The Home print's key check; `hasApiKey` is all it reads. */
 export function loadLlmSettings(): Promise<LlmSettingsReply> {
   return invoke("loadLlmSettings", {});
+}
+
+// -------------------------------------------------------------- my searches
+
+/** The whole saved list, cards and artwork included; opening one is offline. */
+export function loadSavedSearches(): Promise<SavedSearchReply> {
+  return invoke("loadSavedSearches", {});
+}
+
+/** Create, replace or update one entry; the reply is the whole list again. */
+export function saveSavedSearch(draft: SavedSearchDraft): Promise<SavedSearchReply> {
+  return invoke("saveSavedSearch", draft);
 }

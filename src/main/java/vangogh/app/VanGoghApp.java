@@ -9,6 +9,7 @@ import vangogh.controller.LibraryController;
 import vangogh.controller.LocalMusicController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
+import vangogh.controller.SavedSearchController;
 import vangogh.controller.SettingsController;
 import vangogh.controller.ThemeController;
 import vangogh.library.LibraryService;
@@ -57,6 +58,7 @@ public class VanGoghApp {
         LibraryService libraryService = new LibraryService();
         LibraryController libraryController = new LibraryController(libraryService);
         HomeController homeController = new HomeController();
+        SavedSearchController savedSearchController = new SavedSearchController();
         LocalMusicService localMusicService = new LocalMusicService(libraryService.database());
         LocalMusicController localMusicController = new LocalMusicController(localMusicService);
         Krema.app()
@@ -76,7 +78,7 @@ public class VanGoghApp {
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
                         settingsController, themeController, libraryController, homeController,
-                        localMusicController)
+                        savedSearchController, localMusicController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal

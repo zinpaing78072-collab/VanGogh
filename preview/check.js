@@ -2970,6 +2970,255 @@ const TESTS = [
         }
     },
     {
+        name: "my searches: frozen sets, save, duplicate, replace, update",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            const click = (selector) =>
+                page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const type = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+            const escape = () => page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+
+            const nav = JSON.parse(await page.evaluate(`JSON.stringify({
+                labels: [...document.querySelectorAll("#sidebarNav [data-nav]")]
+                    .map(node => node.dataset.nav),
+                count: (document.querySelector('#sidebarNav [data-nav="searches"] .nav-count') || {})
+                    .textContent || ""
+            })`));
+            const homeSave = await page.evaluate(
+                '!!document.getElementById("saveHomeSearch")');
+            const genBefore = (await page.stats()).generation;
+
+            // --- the list
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const list = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("searchesView").classList.contains("hidden"),
+                header: !!document.getElementById("searchInput"),
+                newSearch: !!document.getElementById("newSearch"),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || "",
+                navActive: document.querySelector('#sidebarNav [data-nav="searches"]')
+                    .classList.contains("active"),
+                rows: [...document.querySelectorAll("#savedSearches .search-row")].map(row => ({
+                    name: (row.querySelector(".search-row-name") || {}).textContent || "",
+                    chips: [...row.querySelectorAll(".search-chip")]
+                        .map(chip => chip.textContent.trim()),
+                    thumbs: row.querySelectorAll(".search-row-thumb img").length,
+                    more: (row.querySelector(".search-row-more") || {}).textContent || "",
+                    date: (row.querySelector(".search-row-date") || {}).textContent || ""
+                }))
+            })`));
+
+            // --- one saved set, painted from the frozen shelves
+            await page.evaluate(
+                'document.querySelectorAll("#savedSearches .search-row")[0].click(); true');
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const setPage = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("searchSetView").classList.contains("hidden"),
+                listHidden: document.getElementById("searchesView").classList.contains("hidden"),
+                title: (document.querySelector("#searchSetView .searches-title") || {})
+                    .textContent || "",
+                head: !!document.querySelector("#searchSetView #backToSearches"),
+                update: !!document.getElementById("updateResultsBtn"),
+                banner: !!document.querySelector("#searchSetView .snapshot-banner"),
+                header: !!document.getElementById("searchInput"),
+                rows: [...document.querySelectorAll("#searchSetView [data-saved-row]")]
+                    .map(row => ({
+                        form: row.dataset.savedRow,
+                        cards: row.querySelectorAll(".home-rail-card").length,
+                        art: [...row.querySelectorAll(".rail-card-art img.poster-img")]
+                            .filter(img => !img.classList.contains("hidden")
+                                && !!img.getAttribute("src")).length
+                    }))
+            })`));
+            const railShape = await shapeInvariants(page, "#searchSetView");
+            const genAfterRead = (await page.stats()).generation;
+            const readStats = await page.stats();
+
+            // --- a frozen card opens the live detail, and Back returns here
+            await page.evaluate(
+                'document.querySelector(\'#searchSetView [data-saved-row="movie"] .home-rail-card\').click(); true');
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            const cardDetail = JSON.parse(await page.evaluate(`JSON.stringify({
+                movieOpen: !document.getElementById("movieView").classList.contains("hidden"),
+                setHidden: document.getElementById("searchSetView").classList.contains("hidden"),
+                title: (document.querySelector("#movieView .movie-title") || {}).textContent || ""
+            })`));
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const backToSet = JSON.parse(await page.evaluate(`JSON.stringify({
+                setOpen: !document.getElementById("searchSetView").classList.contains("hidden"),
+                detailHidden: document.getElementById("movieView").classList.contains("hidden")
+            })`));
+
+            // Escape leaves the set for the list, and the list for the grid.
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const backToList = await page.evaluate(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("browseView").classList.contains("hidden")');
+
+            // --- save from a form tab: duplicate, then replace
+            await page.selectForm("movie");
+            const saveEnabled = await page.evaluate(
+                '!document.getElementById("saveBrowseSearch").disabled');
+            await click("#saveBrowseSearch");
+            await page.waitFor('!!document.getElementById("saveSearchDialog")');
+            const dialog = JSON.parse(await page.evaluate(`JSON.stringify({
+                prefill: (document.getElementById("saveSearchName") || {}).value || "",
+                scope: (document.getElementById("saveSearchScope") || {}).textContent || ""
+            })`));
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesDuplicates >= 1");
+            const duplicate = JSON.parse(await page.evaluate(`JSON.stringify({
+                warning: !!document.getElementById("saveSearchWarning"),
+                stillOpen: !!document.getElementById("saveSearchDialog"),
+                entries: window.__preview.stats().savedSearches
+            })`));
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 1");
+            await page.waitFor('!document.getElementById("saveSearchDialog")');
+            const replaced = JSON.parse(await page.evaluate(`JSON.stringify({
+                toast: (document.querySelector(".search-toast") || {}).textContent || "",
+                open: window.__preview.stats().savedSearches,
+                replaces: window.__preview.stats().searchesReplaces
+            })`));
+
+            // --- a new name stores a third entry
+            await click("#saveBrowseSearch");
+            await page.waitFor('!!document.getElementById("saveSearchDialog")');
+            await type("#saveSearchName", "Rainy neon");
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesSaves >= 2");
+            await page.waitFor('!document.getElementById("saveSearchDialog")');
+            const added = await page.stats();
+
+            // --- update re-runs the query and refreezes in place
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent === "Rainy neon");
+                row.click();
+                return true;
+            })()`);
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const genBeforeUpdate = (await page.stats()).generation;
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            // Escape stages: the dialog first, then the page.
+            await escape();
+            await page.waitFor('!document.getElementById("updateSearchDialog")');
+            const afterDialogClose = await page.evaluate(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            await click("#updateSearchDialog .pm-btn-primary");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 2");
+            await page.waitFor(
+                '!!document.querySelector("#searchSetView .searches-notice")');
+            const updated = JSON.parse(await page.evaluate(`JSON.stringify({
+                notice: (document.querySelector("#searchSetView .searches-notice") || {})
+                    .textContent || "",
+                rails: document.querySelectorAll("#searchSetView [data-saved-row]").length,
+                cards: document.querySelectorAll("#searchSetView .home-rail-card").length,
+                generation: window.__preview.stats().generation,
+                updating: window.__preview.stats().searchesReplaces
+            })`));
+
+            const [first, second] = list.rows;
+            return [
+                check("the sidebar keeps My Searches right under Favorites",
+                    nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
+                    nav.labels.join(" | ")),
+                check("the sidebar shows the saved-search count",
+                    nav.count === "2", nav.count),
+                check("Home carries the Save this search control", homeSave === true, homeSave),
+                check("My Searches opens as a library page with no search box",
+                    list.open && !list.header && !list.newSearch && list.navActive,
+                    list.open + " / header " + list.header + " / new " + list.newSearch),
+                check("the list paints one row per saved set with its count",
+                    list.rows.length === 2 && list.count === "2",
+                    list.rows.length + " rows, count " + list.count),
+                check("a Home entry claims four shelves and freezes them",
+                    !!first && first.name === "Dreams and deserts"
+                        && first.chips.indexOf("4 shelves") >= 0
+                        && first.chips.indexOf("frozen") >= 0,
+                    first ? first.name + " / " + first.chips.join(",") : "missing"),
+                check("a tab entry claims one shelf",
+                    !!second && second.chips.indexOf("1 shelf") >= 0,
+                    second ? second.chips.join(",") : "missing"),
+                check("row thumbnails are the saved artwork itself",
+                    !!first && first.thumbs === 3 && first.more === "+3",
+                    first ? first.thumbs + " thumbs, " + first.more : "missing"),
+                check("a saved row is dated",
+                    !!first && /^Saved /.test(first.date), first ? first.date : "missing"),
+                check("opening a saved set paints it from the entry",
+                    setPage.open && setPage.listHidden && setPage.title === "Dreams and deserts"
+                        && setPage.head && setPage.update && setPage.banner && !setPage.header,
+                    setPage.title + " / header " + setPage.header),
+                check("only the shelves with cards are painted",
+                    setPage.rows.length === 3
+                        && setPage.rows.every(row => row.cards === 2),
+                    setPage.rows.map(row => row.form + ":" + row.cards).join(" ")),
+                check("every frozen card paints its saved artwork",
+                    setPage.rows.every(row => row.art === 2),
+                    setPage.rows.map(row => row.form + ":" + row.art).join(" ")),
+                check("opening a set runs no request",
+                    genAfterRead === genBefore && readStats.searchesLoads === 1,
+                    genBefore + " -> " + genAfterRead + ", loads " + readStats.searchesLoads),
+                ...railShape,
+                check("a frozen card opens the live per-form detail",
+                    cardDetail.movieOpen && cardDetail.setHidden
+                        && cardDetail.title.trim() === "Inception",
+                    cardDetail.movieOpen + " / " + cardDetail.setHidden + " / " + cardDetail.title),
+                check("Back from a card returns to the saved set",
+                    backToSet.setOpen && backToSet.detailHidden,
+                    backToSet.setOpen + " / " + backToSet.detailHidden),
+                check("Escape leaves the set for the list", backToList === true, backToList),
+                check("Save is offered once a form's shelf is ready",
+                    saveEnabled === true, saveEnabled),
+                check("the Save dialog prefills the query and names the scope",
+                    dialog.prefill === "Trending now" && /Movies tab/.test(dialog.scope),
+                    dialog.prefill + " / " + dialog.scope),
+                check("a duplicate name asks before writing anything",
+                    duplicate.warning && duplicate.stillOpen && duplicate.entries === 2,
+                    duplicate.warning + " / " + duplicate.stillOpen + " / " + duplicate.entries),
+                check("Replace rewrites the existing entry and reports it",
+                    replaced.open === 2 && replaced.replaces === 1
+                        && /Saved to My Searches/.test(replaced.toast),
+                    replaced.open + " / " + replaced.replaces + " / " + replaced.toast),
+                check("a fresh name stores another entry",
+                    added.savedSearches === 3, added.savedSearches),
+                check("Update asks before touching the frozen set",
+                    afterDialogClose === true, afterDialogClose),
+                check("Update re-runs the query and refreezes the set",
+                    updated.generation > genBeforeUpdate && updated.rails >= 1
+                        && updated.cards >= 1 && /updated/i.test(updated.notice),
+                    updated.generation + " > " + genBeforeUpdate + " / rails " + updated.rails
+                        + " / cards " + updated.cards + " / " + updated.notice)
+            ];
+        }
+    },
+    {
         name: "search hit and miss",
         path: "/movie-page/index.html",
         run: async (page) => {

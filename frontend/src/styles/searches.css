@@ -1,0 +1,537 @@
+/* My Searches — the saved list, one frozen set, and the Save control.
+ *
+ * Structure only: every colour is a role token from base.css, so a theme
+ * decorates these surfaces without a search-specific sheet. No card-sized
+ * artwork is tweened here; rails keep the shared `.home-rail` contract.
+ */
+
+/* --------------------------------------------------------------- page head */
+
+.searches-container {
+    padding: 26px 30px 120px;
+}
+
+.searches-head {
+    margin-bottom: 20px;
+}
+
+.searches-eyebrow {
+    margin: 0 0 6px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.searches-title {
+    margin: 0;
+    color: var(--text);
+    font-size: 32px;
+    font-weight: 650;
+    line-height: 1.15;
+    letter-spacing: -0.06em;
+    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+}
+
+.searches-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 22px;
+    margin-left: 8px;
+    padding: 0 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+    vertical-align: middle;
+}
+
+.searches-lede {
+    max-width: 62ch;
+    margin: 8px 0 0;
+    color: var(--text-soft);
+    font-size: 13.5px;
+    line-height: 1.6;
+}
+
+.searches-hint {
+    color: var(--text-muted);
+    font-size: 13px;
+    padding: 18px 0;
+}
+
+.searches-notice {
+    margin: 0 0 20px;
+    padding: 10px 12px;
+    border-left: 2px solid var(--accent);
+    background-color: var(--panel-inset);
+    color: var(--text-soft);
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.searches-notice.is-error {
+    border-left-color: var(--danger);
+    color: var(--danger);
+}
+
+/* ------------------------------------------------------------ head actions */
+
+.home-head-row,
+.searches-set-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+}
+
+.browse-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 16px;
+}
+
+.browse-head .section-title {
+    margin-bottom: 0;
+}
+
+.search-btn-primary,
+.search-btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex: 0 0 auto;
+    padding: 9px 14px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background-color: var(--accent-a12);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.search-btn-primary svg,
+.search-btn-ghost svg {
+    width: 14px;
+    height: 14px;
+}
+
+.search-btn-primary:hover:not(:disabled),
+.search-btn-ghost:hover {
+    border-color: var(--accent-hover);
+    color: var(--accent-hover);
+}
+
+.search-btn-primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+}
+
+.search-btn-ghost {
+    border-color: var(--border-strong);
+    background-color: transparent;
+    color: var(--text-soft);
+}
+
+.search-btn-ghost:hover {
+    border-color: var(--accent);
+}
+
+/* --------------------------------------------------------------- list rows */
+
+.search-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.search-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 18px;
+    width: 100%;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.search-row:hover,
+.search-row:focus-visible {
+    border-color: var(--accent);
+    background-color: var(--panel-hover);
+}
+
+.search-row:focus-visible {
+    outline: 1px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.search-row-main {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+
+.search-row-name {
+    overflow: hidden;
+    color: var(--text);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.search-row-query {
+    color: var(--text-soft);
+    font-size: 12.5px;
+}
+
+.search-row-query em {
+    color: var(--text);
+    font-style: normal;
+}
+
+.search-row-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.search-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.search-chip[data-form],
+.scope-chip {
+    color: var(--text-soft);
+}
+
+.frozen-chip {
+    border-color: var(--accent-hover-a42);
+    color: var(--accent-hover);
+}
+
+.search-row-thumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.search-row-thumb {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 40px;
+    height: 56px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background-color: var(--panel-inset);
+    color: var(--text-muted);
+}
+
+.search-row-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.search-row-thumb svg {
+    width: 18px;
+    height: 18px;
+}
+
+.search-row-more {
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+}
+
+.search-row-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+}
+
+.search-row-date {
+    color: var(--text-muted);
+    font-size: 11.5px;
+    white-space: nowrap;
+}
+
+.search-row-open {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--accent-hover);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.search-row-open svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* ------------------------------------------------------------- empty state */
+
+.searches-empty {
+    max-width: 560px;
+    margin: 54px auto;
+    padding: 34px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+    color: var(--text-soft);
+    text-align: center;
+}
+
+.searches-empty-mark {
+    display: block;
+    color: var(--accent);
+    font-size: 30px;
+    line-height: 1;
+}
+
+.searches-empty-kicker {
+    margin: 12px 0 4px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+}
+
+.searches-empty h2 {
+    margin: 0 0 8px;
+    color: var(--text);
+    font-size: 20px;
+    font-weight: 600;
+}
+
+.searches-empty p {
+    margin: 0 0 16px;
+    font-size: 13.5px;
+    line-height: 1.6;
+}
+
+.searches-empty strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- set page */
+
+.searches-set-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+}
+
+.searches-set-meta {
+    margin: 8px 0 0;
+    color: var(--text-soft);
+    font-size: 13px;
+    line-height: 1.55;
+}
+
+.searches-set-meta strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.snapshot-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 22px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-left: 2px solid var(--accent);
+    border-radius: 2px;
+    background-color: var(--panel-inset);
+}
+
+.snapshot-banner svg {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin-top: 2px;
+    color: var(--accent);
+}
+
+.snapshot-banner strong {
+    display: block;
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.snapshot-banner span {
+    color: var(--text-soft);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.searches-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+/* ------------------------------------------------------------------- toast */
+
+.search-toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    max-width: min(420px, calc(100vw - 48px));
+    padding: 12px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--modal-surface-strong);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+    animation: search-toast-in 0.2s ease both;
+}
+
+.search-toast button {
+    flex: 0 0 auto;
+    padding: 4px 9px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background-color: var(--accent-a12);
+    color: var(--accent-hover);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+@keyframes search-toast-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+/* ------------------------------------------------------------ save dialogs */
+
+.pm-dialog-search {
+    width: min(480px, 100%);
+}
+
+.pm-dialog-search .pm-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.pm-dialog-search .pm-actions {
+    margin-left: auto;
+}
+
+/* ------------------------------------------------------------ sidebar count */
+
+.nav-count {
+    margin-left: auto;
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background-color: var(--accent-a12);
+    color: var(--accent-hover);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9.5px;
+    line-height: 1.4;
+    text-align: center;
+}
+
+.sidebar.collapsed .nav-count {
+    display: none;
+}
+
+/* ---------------------------------------------------------------- reflow */
+
+@media (max-width: 900px) {
+    .searches-container {
+        padding: 22px 20px 80px;
+    }
+
+    .search-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .search-row-thumbs {
+        display: none;
+    }
+}
+
+@media (max-width: 620px) {
+    .home-head-row,
+    .browse-head,
+    .searches-set-head {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .search-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .search-row-side {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .search-toast {
+        animation: none;
+    }
+}
