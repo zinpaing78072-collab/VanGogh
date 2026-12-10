@@ -49,7 +49,9 @@ contract.
   serves the stored posters from the database (My Lists), or retries just the
   failed URLs (Home's content rows); a card that fails three times keeps its
   placeholder. A row's re-arm never re-runs the search or the recommendation.
-  The browse grid's posters ride the content request, so it has no re-arm.
+  Surprise's reveal names the set it is showing, so a print that lands in the
+  background cannot pull the retry onto the newer, still-unseen set. The browse
+  grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.

@@ -284,9 +284,13 @@ export function loadHomeSet(): Promise<HomeSnapshot | null> {
   return invoke("loadHomeSet", {});
 }
 
-/** Arm the artwork queue for the loaded set; −1 when every card is cached. */
-export function refreshHomeArt(): Promise<number> {
-  return invoke("refreshHomeArt", {});
+/**
+ * Arm the artwork queue for the set the page is showing; −1 when every card
+ * is cached. The name matters: a Surprise print can save a newer set in the
+ * background while the old one is still on screen.
+ */
+export function refreshHomeArt(builtAt: string): Promise<number> {
+  return invoke("refreshHomeArt", { builtAt });
 }
 
 export function pollHomeArt(): Promise<number> {
