@@ -930,9 +930,39 @@ const TESTS = [
         name: "home: Surprise without a key explains itself",
         path: "/movie-page/index.html",
         run: async (page) => {
+            // The replay is motion: pin the setting the entrance is about before
+            // the page reads it, as the rails test does.
+            await page.send("Emulation.setEmulatedMedia", {
+                features: [{ name: "prefers-reduced-motion", value: "no-preference" }]
+            });
             await page.settleHome();
 
+            await page.evaluate(`(() => {
+                window.__preSurpriseCard = document.querySelector(
+                    "#homeView .home-rail-set .home-rail-card");
+                return true;
+            })()`);
             await page.evaluate(`document.getElementById("surpriseBtn").click(); true`);
+            // A reveal re-keys every rail card, so the old node is replaced even
+            // when the prepared set repeats the same picks. A miss is a finding,
+            // not a harness crash: the check below reports it.
+            let fresh = true;
+            try {
+                await page.waitFor(
+                    `document.querySelector("#homeView .home-rail-set .home-rail-card") !== window.__preSurpriseCard`,
+                    3000);
+            } catch (e) {
+                fresh = false;
+            }
+            const replay = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector("#homeView .home-rail-set .home-rail-card");
+                return {
+                    entrance: card.getAnimations()
+                        .filter((a) => a instanceof CSSAnimation)
+                        .map((a) => a.animationName)
+                };
+            })())`));
+            replay.fresh = fresh;
             await page.waitFor(
                 `(document.querySelector("#homeView .home-notice") || {}).textContent?.indexOf("AI key") !== -1`,
                 5000);
@@ -952,7 +982,10 @@ const TESTS = [
                 check("the press stays on Home", d.visible, d.visible),
                 check("the notice points at Settings", d.notice.indexOf("open Settings") !== -1, d.notice),
                 check("the prepared set stays on screen", d.cards === 24 && d.busy === 0,
-                    d.cards + " cards, " + d.busy + " skeletons")
+                    d.cards + " cards, " + d.busy + " skeletons"),
+                check("the press replays the staggered card entrance",
+                    replay.fresh && replay.entrance.indexOf("cardIn") !== -1,
+                    (replay.fresh ? "fresh node, " : "same node, ") + replay.entrance.join(","))
             ];
         }
     },
