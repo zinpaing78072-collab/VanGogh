@@ -57,8 +57,7 @@ contract.
   `docs/my-lists.md`.
 - **My Music** — a local library indexed in `local_song`. Import a folder
   (recursively, junctions followed) or add files through the native picker;
-  every path is referenced where it lives, never copied into the app. A webview
-  drop cannot expose the dropped path, so a drop opens the matching picker.
+  every path is referenced where it lives, never copied into the app.
   Tags are read with music-metadata once, saved back into the row, and covers
   are read from the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
