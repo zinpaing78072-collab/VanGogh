@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import {
@@ -19,7 +13,6 @@ import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
 import {
   clearLocalFiles,
-  dropHasFolder,
   folderName,
   folderOf,
   importMusicFiles,
@@ -171,7 +164,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const [notiOpen, setNotiOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [dropActive, setDropActive] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   // WebKit can fire the first `dragover` before React commits the drag-start
@@ -264,7 +256,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     setToast(playerError);
   }
 
-  // A drop outside the + panel must not make the webview navigate to the file.
+  // A file dropped on the page must not make the webview navigate to it.
   useEffect(() => {
     if (hidden) return;
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -330,26 +322,9 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     await importMusicFiles();
   };
 
-  // A webview drop never exposes the dropped file's path, so the drop hands
-  // the choice back to the OS: a folder opens the folder picker, files open
-  // the multi-file picker. Either way the originals are indexed in place.
-  const dropFiles = async (event: ReactDragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setDropActive(false);
-    if (event.dataTransfer.types.length === 0) {
-      notify("Drop audio files or a folder in this panel.");
-      return;
-    }
-    if (dropHasFolder(event.dataTransfer)) {
-      notify("Pick the dropped folder to scan it in place…");
-      await importMusicFolder();
-      return;
-    }
-    notify("Pick the dropped files to link them in place…");
-    await importMusicFiles();
-  };
-
+  // A webview drop never exposes the dropped file's path, so import is done
+  // through the OS pickers: a folder opens the folder picker, files open the
+  // multi-file picker. Either way the originals are indexed in place.
   const removeTrack = async (track: Track) => {
     if (track.demo || !track.path) return;
     await removeLocalFile(track.path);
@@ -462,7 +437,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                   <header className="popover-head">
                     <div>
                       <div className="eyebrow">ADD MUSIC</div>
-                      <h2>Open a folder or drop files</h2>
+                      <h2>Open a folder or add files</h2>
                     </div>
                     <button
                       type="button"
@@ -473,38 +448,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       ×
                     </button>
                   </header>
-                  <div
-                    className={cn("add-dropzone", dropActive && "is-over")}
-                    tabIndex={0}
-                    role="button"
-                    aria-label="Import music"
-                    onClick={() => void openFolder()}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void openFolder();
-                      }
-                    }}
-                    onDragEnter={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragLeave={() => setDropActive(false)}
-                    onDrop={(event) => void dropFiles(event)}
-                  >
-                    <span className="dropzone-icon" aria-hidden="true">
-                      ⇣
-                    </span>
-                    <strong>Drop audio files or folders here</strong>
-                    <span>
-                      Files are indexed where they live and streamed from there — nothing is
-                      copied.
-                    </span>
-                  </div>
                   <div className="shortcuts">
                     <button
                       type="button"

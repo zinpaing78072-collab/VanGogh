@@ -201,14 +201,6 @@ export async function importMusicFiles(): Promise<void> {
   }
 }
 
-/** True when the drop carries at least one directory entry. */
-export function dropHasFolder(dataTransfer: DataTransfer): boolean {
-  for (const item of Array.from(dataTransfer.items ?? [])) {
-    if (item.webkitGetAsEntry?.()?.isDirectory) return true;
-  }
-  return false;
-}
-
 /** Removes every indexed row; the audio files themselves are untouched. */
 export async function clearLocalFiles(): Promise<void> {
   try {
