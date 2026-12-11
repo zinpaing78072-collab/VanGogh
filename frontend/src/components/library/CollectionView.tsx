@@ -17,12 +17,15 @@ import { FORM_LABELS, itemKey, sortBySaved } from "../../lib/library";
 import { libraryCard } from "../../lib/libraryCard";
 
 /**
- * One collection's page: the only place Favorites get filed.
+ * One collection's page: the only place saved items get filed.
  *
  * Name, colour and blurb save with one button (a draft has to exist before
  * anything can point at it). The membership checklist below writes each tick
  * immediately, the way the star does, so Back never loses a change. Delete
  * lives here with a sentence that promises the items themselves are safe.
+ *
+ * Membership belongs to a My Lists row, not to the star, so an unstarred save
+ * can be filed too.
  */
 
 const ACCENTS: Array<{ value: CollectionAccent; label: string }> = [
@@ -87,20 +90,17 @@ export function CollectionView({ hidden }: CollectionViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collectionId]);;
 
-  const favorites = useMemo(
-    () => sortBySaved(items.filter((item) => item.favorite)),
-    [items]
-  );
+  const queue = useMemo(() => sortBySaved(items), [items]);
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return favorites;
-    return favorites.filter((item) =>
+    if (!needle) return queue;
+    return queue.filter((item) =>
       [item.title, item.creator, FORM_LABELS[item.form]]
         .join(" ")
         .toLowerCase()
         .includes(needle)
     );
-  }, [favorites, query]);
+  }, [queue, query]);
 
   const member = (item: LibraryItem) =>
     collectionId !== null && item.collectionIds.includes(collectionId);
@@ -168,8 +168,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               </h1>
               <p className="fav-lede">
                 {stored
-                  ? "Rename it, repaint it, or choose which favorites belong to it."
-                  : "Name it, then tick the favorites that belong to it."}
+                  ? "Rename it, repaint it, or choose which saved items belong to it."
+                  : "Name it, then tick the saved items that belong to it."}
               </p>
             </div>
           </div>
@@ -244,12 +244,12 @@ export function CollectionView({ hidden }: CollectionViewProps) {
             ) : null}
           </div>
 
-          <section className="coll-members" aria-label="Favorites in this collection">
+          <section className="coll-members" aria-label="Saved items in this collection">
             <div className="coll-members-head">
               <h2>
-                Favorites
+                Saved items
                 <span className="fav-n">
-                  {collectionId === null ? "0" : favorites.filter(member).length}
+                  {collectionId === null ? "0" : queue.filter(member).length}
                 </span>
               </h2>
               <input
@@ -257,8 +257,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
                 className="coll-search"
                 id="collectionMemberSearch"
                 value={query}
-                placeholder="Search favorites…"
-                aria-label="Search favorites"
+                placeholder="Search My Lists…"
+                aria-label="Search My Lists"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
@@ -305,8 +305,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ))}
             </ul>
 
-            {favorites.length === 0 ? (
-              <p className="coll-hint">No favorites yet — star something in My Lists.</p>
+            {queue.length === 0 ? (
+              <p className="coll-hint">No saved items yet — add something to My Lists.</p>
             ) : null}
           </section>
 
@@ -325,7 +325,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ) : (
                 <div className="coll-confirm" id="collectionConfirm">
                   <p>
-                    Delete <strong>{stored.name}</strong>? Your favorites stay in My Lists and
+                    Delete <strong>{stored.name}</strong>? Your saved items stay in My Lists and
                     go back to Unfiled.
                   </p>
                   <div className="coll-confirm-actions">

@@ -40,8 +40,8 @@ Notes:
 
 - **`watchlist` is always true for a stored row.** A `saved` row *is* the My Lists
   membership, and Favorites is a flag on it. Turning the bookmark off removes the
-  row (even when favorited); clearing the star keeps it and drops it from every
-  collection. Favorites itself is now a separate screen — see
+  row (even when favorited); clearing the star keeps the row and its collection
+  memberships. Favorites itself is now a separate screen — see
   `docs/collections.md`.
 - `saved_at` and `fetched_at` are **epoch seconds**, not millis: jOOQ maps SQLite
   `INTEGER` to Java `int`, and epoch millis do not fit.
@@ -78,10 +78,13 @@ without a network call. A row without a bundled file stays on the artwork stream
   button under My Lists still leaves the queue on the first click, and leaving
   does not overwrite the covered form's saved scroll.
 - Detail pages share `useSavedItem` (`hooks/useLibrary.ts`), so their
-  bookmark/star buttons read and write the same rows the queue paints. The browse
-  grid's `CardSaveActions.tsx` carries the same two controls; a grid save uses only
-  what the card knows (`movieCardDraft` etc.), and starring an unsaved card also
-  queues it, because a `saved` row is the membership.
+  Save/Favorite/Collections controls read and write the same rows the queue
+  paints. Every form labels the bookmark **+ Save** / **✓ Saved**; the song
+  detail's Save is a real My Lists bookmark (its old local-only "Add to
+  playlist" is gone). The browse grid's `CardSaveActions.tsx` carries the same
+  two save controls; a grid save uses only what the card knows
+  (`movieCardDraft` etc.), and starring an unsaved card also queues it, because
+  a `saved` row is the membership.
 - A write paints its row before the IPC round-trip (`upsertLibraryItem` /
   `dropLibraryItem`, then the reply replaces the list). Waiting for the bridge made
   a click look dead and let an older reply land after a newer one; `writeSeq` in

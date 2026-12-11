@@ -113,7 +113,8 @@ public final class LibraryService implements AutoCloseable {
     /**
      * Insert or update one saved item. A row that already exists keeps its
      * original {@code saved_at}, so a status or favorite toggle never reorders
-     * the queue.
+     * the queue. Collection membership is independent of the star: filing and
+     * un-starring are different actions.
      */
     public Either<FetchError, Boolean> save(LibraryItem item) {
         if (item == null || item.id().isBlank()) {
@@ -128,12 +129,7 @@ public final class LibraryService implements AutoCloseable {
                 .flatMap(savedId -> saved.setStatus(savedId, item.status())
                         .flatMap(ok -> saved.setProgress(savedId, item.progress()))
                         .flatMap(ok -> saved.setNote(savedId, item.note()))
-                        .flatMap(ok -> saved.setFavorite(savedId, item.favorite(), now))
-                        // Membership exists only for favorites: clearing the
-                        // star drops the item out of every shelf.
-                        .flatMap(ok -> item.favorite()
-                                ? Either.<FetchError, Boolean>right(ok)
-                                : collections.clearMemberships(savedId)));
+                        .flatMap(ok -> saved.setFavorite(savedId, item.favorite(), now)));
     }
 
     // ------------------------------------------------------------ collections
@@ -157,7 +153,11 @@ public final class LibraryService implements AutoCloseable {
         return collections.delete(id);
     }
 
-    /** Files one saved item into a collection, or takes it out again. */
+    /**
+     * Files one saved item into a collection, or takes it out again. The star is
+     * a separate flag, so a saved row joins a shelf whether or not it is a
+     * favorite.
+     */
     public Either<FetchError, Boolean> setCollectionMember(long collectionId, String key,
                                                            boolean member, long now) {
         if (key == null || key.isBlank()) {
@@ -166,12 +166,9 @@ public final class LibraryService implements AutoCloseable {
         return saved.queue(userId, QueueFilter.all())
                 .flatMap(entries -> entries
                         .find(entry -> key.equals(keyOf(entry)))
-                        .map(entry -> entry.favorite()
-                                ? (member
-                                        ? collections.addMember(collectionId, entry.savedId(), now)
-                                        : collections.removeMember(collectionId, entry.savedId()))
-                                : Either.<FetchError, Boolean>left(new FetchError.BadInput("key",
-                                        "Only favorites can join a collection.")))
+                        .map(entry -> member
+                                ? collections.addMember(collectionId, entry.savedId(), now)
+                                : collections.removeMember(collectionId, entry.savedId()))
                         .getOrElse(Either.left(new FetchError.BadInput("key",
                                 "That item is not in My Lists."))));
     }

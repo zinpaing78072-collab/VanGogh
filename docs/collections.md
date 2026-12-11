@@ -1,16 +1,18 @@
 ---
-title: "Favorites — collections over the starred queue"
+title: "Favorites — collections over My Lists"
 date: 2026-11-30
 project: "[[VanGogh]]"
 tags: [favorites, collections, storage, sqlite, navigation]
 status: current
 ---
 
-# Favorites — collections over the starred queue
+# Favorites — collections over My Lists
 
-Favorites is its own destination, not a filter on My Lists. The starred rows are
-filed into named **collections**; one favorite may hang in several collections,
-and **Unfiled** means "in none of them". The screen comes from
+Favorites is its own destination, not a filter on My Lists. Saved rows are filed
+into named **collections**; one row may hang in several collections, and
+**Unfiled** means "starred but in none of them". The star is an independent
+flag: a shelf holds a save, not a favorite, so an unstarred My Lists row can be
+filed too. The screen comes from
 `docs/prototypes/favorites/v2-constellation.html`, rebuilt as real page state and
 real SQLite rows.
 
@@ -32,7 +34,7 @@ real SQLite rows.
 
 ## Storage
 
-Two tables join a favorite to the shelves that hold it
+Two tables join a saved row to the shelves that hold it
 (`src/main/resources/db/migration/V1__baseline.sql`):
 
 | Table | Purpose |
@@ -40,9 +42,10 @@ Two tables join a favorite to the shelves that hold it
 | `collection` | one named shelf: `name` (unique per user), `accent`, `blurb`, `position`, `created_at` |
 | `collection_item` | membership: `collection_id` + `saved_id`, unique together, cascades from both parents |
 
-- **Nothing changes on `saved` or `item`.** A collection files favorites; the star
-  is still the door. Un-starring a favorite clears all of its memberships in the
-  same save path, and deleting a collection leaves the `saved` rows alone.
+- **Nothing changes on `saved` or `item`.** Membership is over a saved row, not
+  over the star: un-starring keeps the row in its collections, while removing
+  the bookmark (which drops the `saved` row) cascades the memberships away.
+  Deleting a collection leaves the `saved` rows alone.
 - `accent` stores a **theme role name** (`pink`, `violet`, `cyan`, `lime`), never
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
@@ -60,16 +63,18 @@ library, only on an empty queue, and only once.
 ## Page
 
 - `components/library/FavoritesView.tsx` — the lanes screen. `Favorites` in the
-  sidebar opens it. The title counts distinct favorites; lanes render in creation
-  order with Unfiled last; each collection lane has an Edit button and the index
-  carries the `+ New collection` entry. Lanes stay read-only: no per-card filing
-  controls, no drag-and-drop, no filters or search there.
+  sidebar opens it. A lane shows every filed member (starred or not); Unfiled
+  stays the starred rows that belong to no shelf, so a plain save lives in My
+  Lists. Lanes render in creation order with Unfiled last; each collection lane
+  has an Edit button and the index carries the `+ New collection` entry. Lanes
+  stay read-only: no per-card filing controls, no drag-and-drop, no filters or
+  search there.
 - `components/library/CollectionView.tsx` — one shelf's page. Name, colour and
   description save behind one explicit button; a brand-new draft has to be named
-  and saved before the membership checklist unlocks. Each tick writes
-  immediately (optimistic, like the star), the checklist searches the favorites,
-  and Delete asks inline, promising that items stay in My Lists and return to
-  Unfiled.
+  and saved before the membership checklist unlocks. The checklist lists the
+  whole queue, not just the starred rows. Each tick writes immediately
+  (optimistic, like the star), the checklist searches My Lists, and Delete asks
+  inline, promising that items stay in My Lists and return to Unfiled.
 - Navigation retraces: Favorites → collection page → item detail. Back/Escape
   restores the scroll of the page it returns to. The Favorites sidebar entry stays
   lit on a collection page; switching form still leaves the last page on the first
@@ -82,6 +87,32 @@ library, only on an empty queue, and only once.
   tokens only. Cards keep their natural shape: 2:3 posters, square covers, and a
   `display: flex; flex-direction: column; align-items: stretch` card so WebKit
   does not collapse the artwork.
+
+## Card and detail menus
+
+Right-clicking any browse card — or any card on a Home rail (or `⋯` in its
+top-right corner) opens a menu at the pointer listing every collection with a
+tick, plus **New collection**. The menu is `components/cards/CardMenu.tsx`,
+portalled to `<body>` and fixed, so a grid card never clips it. A Home rail
+paints its first set plus decorative copies for the loop; the copies keep their
+controls out of the tab order (`tabIndex={-1}`) but still take a click or
+right-click, so any card the reader can see opens the menu.
+
+- A tick writes immediately through `toggleCardCollection` in
+  `hooks/useLibrary.ts`; an existing row only changes shelves.
+- An **unsaved** card is saved to My Lists first (`favorite: false`), then
+  filed, so a card can join a shelf without being starred.
+- **New collection** saves the shelf through `createCollectionWith`, which
+  folds the accent by shelf count and files the card into the id the reply
+  added. A refused duplicate name stays inline in the menu.
+- `⋯` is the keyboard/discoverable path (Shift+F10 opens the same menu at the
+  card); Escape or an outside pointerdown closes it. The card never opens its
+  detail from a right-click.
+- Every detail page carries the same menu behind a **Collections** action after
+  Favorite (`components/detail/CollectionMenuButton.tsx`). It is lit while the
+  item sits in a shelf and never hidden; an unsaved item is saved on the first
+  tick, so the action also files a plain save. Detail pages have no right-click
+  entry.
 
 ## IPC
 
@@ -97,8 +128,10 @@ is how the page knows an item's shelves without walking the join itself.
 ## Tests
 
 `CollectionRepositoryTest` (many-to-many, duplicate names, cascades, user scope),
-`LibraryServiceTest` (filing, un-star clears memberships, seed-once, delete keeps
-items), `DatabaseTest` (bootstrap and seed, pragmas, pre-Flyway file baselined at
-V1), and
+`LibraryServiceTest` (filing a starred or unstarred save, un-star keeps
+memberships, seed-once, delete keeps items), `DatabaseTest` (bootstrap and seed,
+pragmas, pre-Flyway file baselined at V1), and
 `node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
-draft lock, delete confirmation, both detail round-trips).
+draft lock, delete confirmation, filing an unstarred save, the right-click card
+menu on the grid and on a Home rail, the detail Collections action in all four
+forms, both detail round-trips).

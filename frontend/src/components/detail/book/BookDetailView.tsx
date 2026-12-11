@@ -8,6 +8,7 @@ import { useSavedItem } from "../../../hooks/useLibrary";
 import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
 import { bookDraft } from "../../../lib/library";
+import { CollectionMenuButton } from "../CollectionMenuButton";
 
 /**
  * Book detail: the bento layout — a 12-column dashboard of cover, record
@@ -335,7 +336,7 @@ function Identity({
           aria-pressed={saved.watchlist}
           onClick={saved.toggleWatchlist}
         >
-          {saved.watchlist ? "✓ Want to read" : "+ Want to read"}
+          {saved.watchlist ? "✓ Saved" : "+ Save"}
         </button>
         <button
           type="button"
@@ -346,6 +347,12 @@ function Identity({
         >
           <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
         </button>
+        <CollectionMenuButton
+          className="book-action"
+          title={detail.title}
+          collectionIds={saved.collectionIds}
+          build={() => bookDraft(detail)}
+        />
         {openLibrary ? (
           <a
             className="book-action"

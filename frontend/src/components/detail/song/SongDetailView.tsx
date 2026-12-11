@@ -15,6 +15,7 @@ import { songDraft } from "../../../lib/library";
 import { findLocalMatches, formatDuration, type Track } from "../../../lib/music";
 import { useLocalLibrary } from "../../mymusic/localLibrary";
 import { myMusicPlayer } from "../../mymusic/transport";
+import { CollectionMenuButton } from "../CollectionMenuButton";
 import { hidePlayer, resetPlayer, seekPlayer } from "./player";
 
 /**
@@ -615,7 +616,6 @@ function ReadyMarkup({
 }) {
   const saved = useSavedItem("music", String(detail.id), () => songDraft(detail));
   const local = useLocalLibrary();
-  const [playlist, setPlaylist] = useState(false);
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [localMatches, setLocalMatches] = useState<Track[] | null>(null);
   const geniusHref = secureLink(detail.geniusUrl);
@@ -708,7 +708,17 @@ function ReadyMarkup({
               data-action="play-local"
               onClick={findInLocal}
             >
-              <span aria-hidden="true">▶</span> Find in local and play
+              <span aria-hidden="true">▶</span> Play
+            </button>
+            <button
+              type="button"
+              className={cn("song-action", saved.watchlist && "active")}
+              data-action="watchlist"
+              aria-pressed={saved.watchlist}
+              onClick={saved.toggleWatchlist}
+            >
+              <span aria-hidden="true">{saved.watchlist ? "✓" : "+"}</span>{" "}
+              {saved.watchlist ? "Saved" : "Save"}
             </button>
             <button
               type="button"
@@ -719,14 +729,12 @@ function ReadyMarkup({
             >
               <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
             </button>
-            <button
-              type="button"
-              className={cn("song-action", playlist && "active")}
-              data-action="playlist"
-              onClick={() => setPlaylist((current) => !current)}
-            >
-              <span aria-hidden="true">+</span> Add to playlist
-            </button>
+            <CollectionMenuButton
+              className="song-action"
+              title={detail.title}
+              collectionIds={saved.collectionIds}
+              build={() => songDraft(detail)}
+            />
             {geniusHref ? (
               <a
                 className="song-action"
