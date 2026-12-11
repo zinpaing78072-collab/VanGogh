@@ -122,6 +122,19 @@ export function playtimeLabel(seconds: number): string {
   return `${Math.round(hours)} hours`;
 }
 
+/**
+ * A running session's stopwatch: `m:ss`, or `h:mm:ss` past the hour. Unlike
+ * `formatTime` it never rounds up, so a live clock does not tick early.
+ */
+export function sessionLabel(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = String(total % 60).padStart(2, "0");
+  if (hours > 0) return `${hours}:${String(minutes).padStart(2, "0")}:${rest}`;
+  return `${minutes}:${rest}`;
+}
+
 /** Rows whose install is ready first, then the ones needing setup, newest first. */
 export function sortGames(rows: LocalGame[]): LocalGame[] {
   const order: Record<LocalGameState, number> = { ready: 0, nofile: 1, unlinked: 2, missing: 3 };
