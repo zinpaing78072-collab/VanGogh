@@ -91,10 +91,12 @@ contract.
   lost its folder or has no game file. Link/Re-link attaches a folder, and a
   launch-file picker lists every startable file detection found so Play starts
   the chosen one; drop a shortcut (or browse) to add another, and the extras
-  survive reloads. Play starts the file recorded in the database, and Remove
-  drops the row without touching the folder. One game runs at a time: a title
-  reads "Now playing" while live, Stop ends it, and the total playtime
-  accumulates on the row. See `architecture.md` (My Games - local installs).
+  survive reloads. Play starts the file recorded in the database — including a
+  batch or shortcut stub, which hands off to the game's own process so the row
+  stays "Now playing" until that game closes. Remove drops the row without
+  touching the folder. One game runs at a time: a title reads "Now playing"
+  while live, Stop ends it, and the total playtime accumulates on the row. See
+  `architecture.md` (My Games - local installs).
 - **My Searches** — save a query's result set as it stands (all four shelves from
   Home, the active shelf from a form) and reopen it offline: cards and artwork
   are frozen together, a card still opens its live detail page, and **Update

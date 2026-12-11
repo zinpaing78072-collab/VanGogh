@@ -191,6 +191,35 @@ class LocalGameServiceTest {
     }
 
     /**
+     * The reported bug: a game started through a batch stub that calls
+     * {@code start} quits the stub at once, and the game it launched lives on.
+     * The row must stay "Now playing" until that game exits.
+     */
+    @Test
+    void aBatchStubThatHandsOffKeepsTheRowRunning() throws Exception {
+        Assumptions.assumeTrue(GameInstall.isWindows(), "uses a Windows batch stub");
+        Path folder = Files.createDirectories(temp.resolve("Stub_Game"));
+        Path game = folder.resolve("Game.exe");
+        Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "ping.exe"), game);
+        Path stub = folder.resolve("Launch Game.bat");
+        Files.writeString(stub,
+                "@echo off\r\nstart \"\" /b \"%~dp0Game.exe\" -n 10 127.0.0.1\r\n");
+
+        LocalGameService service = open();
+        service.addFolder(folder.toString()).get();
+        String key = service.list().get().get(0).key();
+        service.selectExecutable(key, stub.toString()).get();
+
+        assertTrue(service.play(key).get().get(0).running(), "the press paints Now playing");
+        Thread.sleep(2_500);
+        assertTrue(service.list().get().get(0).running(),
+                "the stub exited, but the game it started is still live");
+
+        service.stop(key).get();
+        assertFalse(service.list().get().get(0).running(), "Stop ends the handoff session");
+    }
+
+    /**
      * A folder that looks like an install on every platform: a Windows exe and
      * a POSIX executable with the same stem. Detection picks the one this OS
      * can actually launch.
