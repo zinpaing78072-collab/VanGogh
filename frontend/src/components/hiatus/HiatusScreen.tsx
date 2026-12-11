@@ -17,7 +17,7 @@ import { monogram, playtimeLabel, sessionLabel } from "../../lib/myGames";
  * game only (the app is still there, sessions and scroll intact). The panel
  * takes focus on mount so a keyboard user lands on it, not in the hidden shell.
  *
- * With no game running the sidebar's moon button parked the app by hand, so
+ * With no game running the sidebar's Zzz button parked the app by hand, so
  * the same panel offers one control: Stop hiatus.
  *
  * It reads the live row itself: the My Games poll refreshes the playtime total
@@ -71,7 +71,9 @@ export function HiatusScreen() {
               strokeLinecap="round"
               strokeLinejoin="round"
             >
-              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+              <path d="M2.5 14h8l-8 8h8" />
+              <path d="M11.5 7.5h5.5l-5.5 5.5h5.5" />
+              <path d="M17.5 2h4l-4 5h4" />
             </svg>
           </div>
 

@@ -17,7 +17,7 @@ import type { LocalGame } from "./types";
  * Gogh" lifts hiatus for the current game only, and the slot is cleared when
  * that game stops or another one starts.
  *
- * `manual` is the sidebar moon button: it parks the app with no game running,
+ * `manual` is the sidebar Zzz button: it parks the app with no game running,
  * so the panel shows a single Stop hiatus control. Like `suspendedFor` it is a
  * gesture: it is never stored, and any explicit "show the app" gesture clears
  * it.
@@ -32,7 +32,7 @@ export interface HiatusPrefs {
 export interface HiatusState extends HiatusPrefs {
   /** The game key "Show Van Gogh" lifted hiatus for; null keeps it armed. */
   suspendedFor: string | null;
-  /** The sidebar's moon button parked the app with no game running. */
+  /** The sidebar's Zzz button parked the app with no game running. */
   manual: boolean;
 }
 
@@ -114,7 +114,7 @@ export function setHiatusKeepMusic(keepMusic: boolean): void {
 }
 
 /**
- * The pure rule, so a test can pin it without a DOM: the sidebar moon parks the
+ * The pure rule, so a test can pin it without a DOM: the sidebar Zzz parks the
  * app with no game at all; otherwise hiatus is armed by the switch, needs a
  * live game, and yields to a "Show Van Gogh" for that same game.
  */
@@ -123,7 +123,7 @@ export function hiatusActiveFor(snapshot: HiatusState, runningKey: string | null
   return snapshot.enabled && runningKey !== null && snapshot.suspendedFor !== runningKey;
 }
 
-/** Sidebar moon button: park the app now, with or without a game running. */
+/** Sidebar Zzz button: park the app now, with or without a game running. */
 export function enterHiatus(): void {
   set({ manual: true });
 }

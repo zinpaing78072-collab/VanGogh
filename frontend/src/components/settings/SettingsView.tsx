@@ -231,7 +231,7 @@ function HiatusCard() {
           <p className="settings-hint">
             The app is replaced by one flat Now playing panel, so the game keeps the
             CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
-            The moon beside Settings parks the app by hand.
+            The Zzz button beside Settings parks the app by hand.
           </p>
         </div>
         <label className="settings-switch">

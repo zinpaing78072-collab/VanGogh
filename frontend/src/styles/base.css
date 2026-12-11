@@ -199,7 +199,7 @@ body {
     min-width: 0;
 }
 
-/* The moon parks the whole app (hiatus mode). It sits to the right of
+/* The Zzz button parks the whole app (hiatus mode). It sits to the right of
  * Settings, mirroring the collapse toggle beside the brand. */
 .sidebar-sleep {
     flex: 0 0 auto;
@@ -1426,7 +1426,7 @@ html[data-hiatus="true"] .app-shell * {
     object-fit: cover;
 }
 
-/* Manual hiatus (the sidebar moon) has no artwork: one moon glyph. */
+/* Manual hiatus (the sidebar Zzz) has no artwork: one Zzz glyph. */
 .hiatus-art-idle svg {
     width: 64px;
     height: 64px;

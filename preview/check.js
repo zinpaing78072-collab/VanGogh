@@ -4874,7 +4874,7 @@ const TESTS = [
                 browse: !document.getElementById("browseView").classList.contains("hidden")
             })`));
 
-            // The moon beside Settings parks the app by hand, with no game
+            // The Zzz button beside Settings parks the app by hand, with no game
             // running: one Stop hiatus button, and the shell comes back as it
             // was. The gesture is session state, not a stored switch.
             await click("#hiatusNav");
@@ -4981,7 +4981,7 @@ const TESTS = [
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
-                check("the sidebar moon parks the app with no game running",
+                check("the sidebar Zzz parks the app with no game running",
                     parked.on && parked.kicker === "Hiatus" && parked.title === "Van Gogh is resting"
                         && parked.stop && !parked.gameStop && parked.hidden
                         && parked.stored === undefined,
