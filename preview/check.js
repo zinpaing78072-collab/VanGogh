@@ -3432,6 +3432,19 @@ const TESTS = [
             await page.evaluate(`document.getElementById("settingsReveal").click(); true`);
             const remasked = await view();
 
+            // The hiatus switches are their own card: armed and music-pausing
+            // by default, and each press is written to the page's storage.
+            const hiatusDefaults = JSON.parse(await page.evaluate(`JSON.stringify({
+                enabled: document.getElementById("hiatusEnabled").checked,
+                keepMusic: document.getElementById("hiatusKeepMusic").checked
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+            const hiatusStored = JSON.parse(await page.evaluate(`JSON.stringify({
+                keepMusic: document.getElementById("hiatusKeepMusic").checked,
+                stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}")
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+
             await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
             const d = await page.dom();
 
@@ -3493,6 +3506,12 @@ const TESTS = [
                     revealed.keyType === "text" && remasked.keyType === "password"
                         && revealed.keyValue === "" && remasked.keyValue === "",
                     revealed.keyType + " → " + remasked.keyType),
+                check("the hiatus switches default to hiding the app and pausing music",
+                    hiatusDefaults.enabled === true && hiatusDefaults.keepMusic === false,
+                    hiatusDefaults.enabled + " / " + hiatusDefaults.keepMusic),
+                check("the music-during-hiatus switch persists with the page",
+                    hiatusStored.keepMusic === true && hiatusStored.stored.keepMusic === true,
+                    hiatusStored.keepMusic + " / stored " + hiatusStored.stored.keepMusic),
                 check("opening and saving fire no browse request",
                     afterSave.generation === before.generation,
                     before.generation + " → " + afterSave.generation),
@@ -4374,6 +4393,37 @@ const TESTS = [
                 live: !!document.querySelector("#myGameDetail .mg-now")
             })`));
 
+            // Hiatus mode replaces the whole shell with one flat panel; the
+            // views stay mounted behind it, so the session survives.
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const resting = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                const shell = getComputedStyle(document.querySelector(".app-shell"));
+                const backdrop = document.querySelector(".backdrop");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!(panel && panel.querySelector('[data-action="stop-game"]')),
+                    show: !!(panel && panel.querySelector('[data-action="show-vangogh"]')),
+                    hidden: shell.visibility === "hidden",
+                    backdrop: backdrop ? getComputedStyle(backdrop).display === "none" : false,
+                    mounted: document.getElementById("myGamesView") !== null
+                        && document.getElementById("myGameDetail") !== null
+                };
+            })())`));
+
+            // Show Van Gogh lifts hiatus for this game only; the hidden shell
+            // comes back exactly where the session left it.
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="show-vangogh"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const revealed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
+                demo: document.getElementById("myGameDetail") !== null
+            })`));
+
             await clickAt(page, '#myGameDetail [data-action="play"]');
             await sleep(250);
             const playsAfterSecondPress = Number(await page.evaluate(
@@ -4406,7 +4456,8 @@ const TESTS = [
                 return {
                     pill: (card.querySelector(".mg-state") || {}).textContent || "",
                     hasStop: !!card.querySelector('[data-action="stop"]'),
-                    playDisabled: play ? play.disabled : true
+                    playDisabled: play ? play.disabled : true,
+                    hiatus: document.documentElement.hasAttribute("data-hiatus")
                 };
             })())`));
 
@@ -4434,6 +4485,33 @@ const TESTS = [
                 `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
             const closed = JSON.parse(await page.evaluate(`JSON.stringify({
                 hidden: document.getElementById("myGamesView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            // The moon beside Settings parks the app by hand, with no game
+            // running: one Stop hiatus button, and the shell comes back as it
+            // was. The gesture is session state, not a stored switch.
+            await click("#hiatusNav");
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const parked = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    kicker: ((panel.querySelector(".hiatus-kicker") || {}).textContent || "").trim(),
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!panel.querySelector('[data-action="stop-hiatus"]'),
+                    gameStop: !!panel.querySelector('[data-action="stop-game"]'),
+                    hidden: getComputedStyle(document.querySelector(".app-shell")).visibility === "hidden",
+                    stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}").manual
+                };
+            })())`));
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="stop-hiatus"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const resumed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
                 browse: !document.getElementById("browseView").classList.contains("hidden")
             })`));
 
@@ -4488,6 +4566,14 @@ const TESTS = [
                 check("Play turns into Now Playing and disables itself",
                     playing.label.indexOf("Now Playing") !== -1 && playing.disabled && playing.live,
                     playing.label + " / " + playing.disabled + " / " + playing.live),
+                check("hiatus replaces the shell with one flat panel while a game runs",
+                    resting.on && resting.title === "Night Circuit" && resting.stop
+                        && resting.show && resting.hidden && resting.backdrop && resting.mounted,
+                    resting.on + " / " + resting.title + " / hidden " + resting.hidden
+                        + " / backdrop " + resting.backdrop + " / mounted " + resting.mounted),
+                check("Show Van Gogh lifts hiatus without losing the session",
+                    revealed.visibility !== "hidden" && revealed.demo,
+                    revealed.visibility + " / detail " + revealed.demo),
                 check("a second press cannot start another copy",
                     playsAfterSecondPress === 1, playsAfterSecondPress + " launches"),
                 check("the running card reads Now playing and offers Stop",
@@ -4497,9 +4583,10 @@ const TESTS = [
                         + " / others blocked " + runningCard.othersBlocked),
                 check("Stop returns the card to Ready to play",
                     stopped.pill.indexOf("Ready to play") !== -1 && !stopped.hasStop
-                        && stopped.playDisabled === false,
+                        && stopped.playDisabled === false && stopped.hiatus === false,
                     stopped.pill + " / stop " + stopped.hasStop
-                        + " / play disabled " + stopped.playDisabled),
+                        + " / play disabled " + stopped.playDisabled
+                        + " / hiatus " + stopped.hiatus),
                 check("an unlinked row disables Play and says why",
                     unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
                         && unlinked.hint.indexOf("Link the folder") !== -1,
@@ -4508,6 +4595,15 @@ const TESTS = [
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("the sidebar moon parks the app with no game running",
+                    parked.on && parked.kicker === "Hiatus" && parked.title === "Van Gogh is resting"
+                        && parked.stop && !parked.gameStop && parked.hidden
+                        && parked.stored === undefined,
+                    parked.on + " / " + parked.title + " / stop " + parked.stop
+                        + " / hidden " + parked.hidden),
+                check("Stop hiatus brings the parked shell back",
+                    resumed.visibility !== "hidden" && resumed.browse,
+                    resumed.visibility + " / browse " + resumed.browse),
                 check("My Games adds no horizontal overflow", opened.overflow === 0, opened.overflow)
             ].concat(heroShape);
         }

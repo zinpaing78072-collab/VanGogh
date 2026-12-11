@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { openHomeDetail, openSettings } from "../../app/actions";
+import { useHiatusActive } from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import type { DomainKey } from "../../app/types";
 import { DOMAINS, itemId } from "../../bridge/domains";
@@ -279,6 +280,9 @@ export function HomeView({ hidden }: HomeViewProps) {
   const builtAt = useStore((state) => state.home.builtAt);
   const notice = useStore((state) => state.home.notice);
   const busy = useStore((state) => state.home.busy);
+  // Hiatus hides this page without unmounting it, so the flowing rails would
+  // keep scrolling scrollLeft behind the panel. Park them with the page.
+  const hiatus = useHiatusActive();
 
   return (
     <main className={cn("home-page", hidden && "hidden")} id="homeView">
@@ -319,7 +323,7 @@ export function HomeView({ hidden }: HomeViewProps) {
 
         <div className={cn("home-rows", busy && "is-busy")}>
           {ORDER.map((form, index) => (
-            <Row key={form} form={form} index={index} paused={hidden} />
+            <Row key={form} form={form} index={index} paused={hidden || hiatus} />
           ))}
         </div>
       </div>

@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../bridge/bridge";
 import type { LlmSettingsReply } from "../../bridge/types";
 import { closeSettings } from "../../app/actions";
+import {
+  setHiatusEnabled,
+  setHiatusKeepMusic,
+  useHiatusState,
+} from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
@@ -197,6 +202,70 @@ function PlaybackCard() {
         >
           Reset position
         </button>
+      </div>
+    </section>
+  );
+}
+
+function HiatusCard() {
+  const hiatus = useHiatusState();
+
+  return (
+    <section className="settings-card" id="hiatusCard" aria-labelledby="hiatusCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="hiatusCardTitle">
+            Game hiatus
+          </h2>
+          <p className="settings-section-sub">
+            What Van Gogh does while a game from My Games is running.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusEnabledLabel">
+            Hide Van Gogh while a game is running
+          </span>
+          <p className="settings-hint">
+            The app is replaced by one flat Now playing panel, so the game keeps the
+            CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
+            The moon beside Settings parks the app by hand.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusEnabled"
+            aria-labelledby="hiatusEnabledLabel"
+            checked={hiatus.enabled}
+            onChange={(event) => setHiatusEnabled(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusMusicLabel">
+            Keep music playing during hiatus
+          </span>
+          <p className="settings-hint">
+            Off by default: hiatus pauses playback and stops the visualizer. Turn this on
+            to keep the song going for the whole session.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusKeepMusic"
+            aria-labelledby="hiatusMusicLabel"
+            checked={hiatus.keepMusic}
+            onChange={(event) => setHiatusKeepMusic(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
       </div>
     </section>
   );
@@ -572,6 +641,7 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
 
         <AppearanceCard />
         <PlaybackCard />
+        <HiatusCard />
         <LlmForm />
       </div>
     </section>

@@ -187,8 +187,22 @@ body {
 
 .sidebar-foot {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 10px;
+}
+
+.sidebar-foot .nav-item {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The moon parks the whole app (hiatus mode). It sits to the right of
+ * Settings, mirroring the collapse toggle beside the brand. */
+.sidebar-sleep {
+    flex: 0 0 auto;
 }
 
 .nav-label {
@@ -272,6 +286,15 @@ body {
     justify-content: center;
     gap: 0;
     padding: 11px 0;
+}
+
+.sidebar.collapsed .sidebar-foot {
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sidebar.collapsed .sidebar-sleep {
+    width: 100%;
 }
 
 /* Icon buttons — sidebar toggle + the notification/profile corner */
@@ -1158,6 +1181,204 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     .mini-player.is-corner {
         right: 8px;
         bottom: 8px;
+    }
+}
+
+/* ------------------------------------------------------------- hiatus mode */
+
+/* While a game launched from My Games is alive the page is one flat panel.
+ * `visibility: hidden` (not display: none) keeps every view mounted and laid
+ * out, so scroll positions and the My Games session survive the pause; nothing
+ * under the shell paints, animates or tweens. The backdrop is display: none,
+ * because its blur is the single most expensive thing the window does.
+ *
+ * The attribute rules carry an extra class-level selector so a theme sheet -
+ * which loads after this bundle - cannot win them back. */
+html[data-hiatus="true"] .backdrop,
+html[data-hiatus="true"] .veil,
+html[data-hiatus="true"] .mini-player {
+    display: none;
+}
+
+html[data-hiatus="true"] .app-shell {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+html[data-hiatus="true"] .app-shell * {
+    animation: none !important;
+    transition: none !important;
+}
+
+/* The panel itself: one flat surface, no blur, no shadow, no motion. */
+.hiatus {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    overflow: auto;
+    padding: clamp(20px, 5vw, 44px);
+    background-color: var(--bg);
+    color: var(--text);
+}
+
+.hiatus:focus {
+    outline: none;
+}
+
+.hiatus-card {
+    margin: auto;
+    width: min(440px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+}
+
+.hiatus-art {
+    position: relative;
+    width: 168px;
+    height: 252px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+}
+
+.hiatus-art-fallback {
+    font-size: 46px;
+    font-weight: 700;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-art-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Manual hiatus (the sidebar moon) has no artwork: one moon glyph. */
+.hiatus-art-idle svg {
+    width: 64px;
+    height: 64px;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.hiatus-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--accent);
+}
+
+.hiatus-title {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.3px;
+    text-wrap: balance;
+}
+
+.hiatus-meta {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.hiatus-clock {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-soft);
+}
+
+.hiatus-sep {
+    margin: 0 7px;
+}
+
+.hiatus-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.hiatus-btn {
+    min-height: 42px;
+    padding: 0 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.hiatus-btn:hover:not(:disabled) {
+    border-color: var(--text-muted);
+}
+
+.hiatus-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.hiatus-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.hiatus-btn-primary {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+
+.hiatus-btn-primary:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+}
+
+.hiatus-error {
+    font-size: 13px;
+    color: var(--danger);
+}
+
+.hiatus-note {
+    max-width: 34ch;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+@media (max-height: 640px) {
+    .hiatus-art {
+        width: 112px;
+        height: 168px;
+    }
+
+    .hiatus-title {
+        font-size: 24px;
     }
 }
 

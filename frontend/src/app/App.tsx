@@ -18,6 +18,7 @@ import {
 } from "./actions";
 import { navDomain, navHome } from "./navigation";
 import { useStore } from "./store";
+import { enterHiatus, noteRunningGame, useHiatusActive, useHiatusState, useRunningGameKey } from "./hiatus";
 import { useArtwork } from "../hooks/useArtwork";
 import { useContent } from "../hooks/useContent";
 import { useDetail } from "../hooks/useDetail";
@@ -38,6 +39,8 @@ import { CollectionView } from "../components/library/CollectionView";
 import { MySearchesView } from "../components/searches/MySearchesView";
 import { SavedSearchView } from "../components/searches/SavedSearchView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
+import { myMusicPlayer } from "../components/mymusic/transport";
+import { HiatusScreen } from "../components/hiatus/HiatusScreen";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MyGamesView } from "../components/mygames/MyGamesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
@@ -52,6 +55,32 @@ export function App() {
   const detailReturn = useStore((state) => state.detailReturn);
   const searchesCount = useStore((state) => state.searches.entries.length);
   const { collapsed, toggle } = useNarrowSidebar();
+  const hiatusActive = useHiatusActive();
+  const hiatusPrefs = useHiatusState();
+  // The key, not the row: the running poll replaces the row object every two
+  // seconds and the shell must not re-render for that.
+  const runningKey = useRunningGameKey();
+
+  // Hiatus mode: `data-hiatus` on <html> hides the shell, the backdrop and the
+  // floating player in CSS, while the views stay mounted so scroll and session
+  // state survive. The attribute is what a theme sheet can see too.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (hiatusActive) root.setAttribute("data-hiatus", "true");
+    else root.removeAttribute("data-hiatus");
+    return () => root.removeAttribute("data-hiatus");
+  }, [hiatusActive]);
+
+  // A stop or a different game re-arms hiatus; "Show Van Gogh" lasts one game.
+  useEffect(() => {
+    noteRunningGame(runningKey);
+  }, [runningKey]);
+
+  // Pausing the transport is the default because a game usually takes the
+  // audio device anyway; the Settings switch keeps the song alive instead.
+  useEffect(() => {
+    if (hiatusActive && !hiatusPrefs.keepMusic) myMusicPlayer.pause();
+  }, [hiatusActive, hiatusPrefs.keepMusic]);
 
   useArtwork();
   useContent(domain);
@@ -95,7 +124,11 @@ export function App() {
       </div>
       <div className="veil" aria-hidden="true" />
 
-      <div className="app-shell">
+      <div
+        className="app-shell"
+        aria-hidden={hiatusActive || undefined}
+        inert={hiatusActive || undefined}
+      >
         <Sidebar
           collapsed={collapsed}
           onToggle={toggle}
@@ -110,6 +143,7 @@ export function App() {
           onMyMusic={openMyMusic}
           onMyGames={openMyGames}
           onSearches={openSearches}
+          onHiatus={enterHiatus}
           searchesCount={searchesCount}
         />
 
@@ -182,6 +216,8 @@ export function App() {
       </div>
 
       <FloatingPlayer />
+
+      {hiatusActive ? <HiatusScreen /> : null}
     </>
   );
 }
