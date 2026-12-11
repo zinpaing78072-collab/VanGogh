@@ -102,7 +102,7 @@ contract.
   a launch is live the app drops into **hiatus mode**: the shell, backdrop and
   floating player stop painting and a flat Now playing panel takes over, with
   Stop and Show Van Gogh (one game at a time; the switch and the music choice
-  live in Settings). The moon beside Settings enters hiatus by hand with no game
+  live in Settings). The Zzz button beside Settings enters hiatus by hand with no game
   running, and that panel offers just Stop hiatus. See `architecture.md` (My
   Games - local installs).
 - **My Searches** — save a query's result set as it stands (all four shelves from
