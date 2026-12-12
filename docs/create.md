@@ -151,5 +151,10 @@ stays open for swaps and nothing is dropped silently.
   projects, listing, mtime conflict, delete, path escapes.
 - `vangogh.controller.CreateControllerTest` — generation drain writes before
   `done`, failures keep inputs, adjust keeps provenance.
+- `frontend/src/lib/create.test.ts` — template order, seed meta, dates, the raw
+  fallback and the save unit's empty-field filtering.
+- `frontend/src/app/actions.test.ts` — the unsaved-changes guard: a clean
+  artifact leaves, a dirty one asks, cancel keeps the edits, confirm runs the
+  held navigation once.
 - `ControllerDrainContractTest` — the controller uses `LatestResult`, not its own
   `AtomicReference` slot.

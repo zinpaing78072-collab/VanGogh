@@ -15,10 +15,18 @@ import {
   failDetail,
   finishBrowse,
   finishDetail,
+  beginCreateInProjectKind,
+  cancelCreateDiscard,
+  confirmCreateDiscard,
+  finishArtifactLoad,
+  guardCreateExit,
+  markArtifactDirty,
+  openArtifact,
   openDetail,
   openMyMusic,
   openProfile,
   openProfilePassword,
+  openProjects,
   openSettings,
   rememberView,
   resetSearches,
@@ -486,5 +494,86 @@ describe("small transitions", () => {
   it("exposes the active session", () => {
     activateDomain("music");
     expect(activeSession()).toBe(getState().sessions.music);
+  });
+});
+
+describe("the artifact's unsaved-changes guard", () => {
+  function openDirty(): void {
+    openArtifact("Field Notes/characters/mira-voss.md");
+    finishArtifactLoad({
+      path: "Field Notes/characters/mira-voss.md",
+      project: "Field Notes",
+      kind: "character",
+      title: "Mira Voss",
+      fields: [{ label: "Role", value: "Auditor" }],
+      prose: ["One paragraph."],
+      raw: "",
+      seeds: [],
+      angle: "",
+      created: "2026-12-09T14:32:00Z",
+      modified: 1_766_000_000_000,
+    });
+    markArtifactDirty();
+  }
+
+  it("lets a clean artifact go without a prompt", () => {
+    openArtifact("Field Notes/characters/mira-voss.md");
+    finishArtifactLoad({
+      path: "Field Notes/characters/mira-voss.md",
+      project: "Field Notes",
+      kind: "character",
+      title: "Mira Voss",
+      fields: [{ label: "Role", value: "Auditor" }],
+      prose: ["One paragraph."],
+      raw: "",
+      seeds: [],
+      angle: "",
+      created: "2026-12-09T14:32:00Z",
+      modified: 1_766_000_000_000,
+    });
+    guardCreateExit(openProjects);
+    expect(getState().create.discardOpen).toBe(false);
+    expect(getState().view).toBe("projects");
+  });
+
+  it("holds a dirty artifact and asks instead of navigating", () => {
+    openDirty();
+    let ran = false;
+    guardCreateExit(() => {
+      ran = true;
+    });
+    expect(ran).toBe(false);
+    expect(getState().view).toBe("artifact");
+    expect(getState().create.discardOpen).toBe(true);
+    expect(getState().create.artifact.dirty).toBe(true);
+  });
+
+  it("stays put and keeps the edits when the prompt is cancelled", () => {
+    openDirty();
+    guardCreateExit(openProjects);
+    cancelCreateDiscard();
+    expect(getState().view).toBe("artifact");
+    expect(getState().create.discardOpen).toBe(false);
+    expect(getState().create.artifact.dirty).toBe(true);
+  });
+
+  it("runs the held navigation once when the discard is confirmed", () => {
+    openDirty();
+    guardCreateExit(openProjects);
+    confirmCreateDiscard();
+    expect(getState().view).toBe("projects");
+    expect(getState().create.discardOpen).toBe(false);
+
+    confirmCreateDiscard();
+    expect(getState().view).toBe("projects");
+  });
+
+  it("points a shelf's empty slot at that project and template", () => {
+    beginCreateInProjectKind("Field Notes", "conflict");
+    const create = getState().create;
+    expect(getState().view).toBe("create");
+    expect(create.destination).toBe("Field Notes");
+    expect(create.existingProject).toBe(true);
+    expect(create.template).toBe("conflict");
   });
 });

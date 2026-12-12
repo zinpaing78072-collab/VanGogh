@@ -1330,51 +1330,53 @@ export function openCreateFromCollection(
   });
 }
 
-/** A blank new-project name, for the Projects screen's New project button. */
-export function beginNewCreateProject(): void {
-  openCreate();
-  setState((state) =>
-    patchCreate(state, (create) => ({
-      ...create,
-      destination: "",
-      existingProject: false,
-      newProjectName: "",
+/**
+ * One guarded entry into the run sheet, so a dirty artifact asks before the
+ * destination also changes behind the prompt.
+ */
+function openCreateAt(patch: (create: AppState["create"]) => AppState["create"]): void {
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, patch),
+      view: "create",
     }))
   );
+}
+
+/** A blank new-project name, for the Projects screen's New project button. */
+export function beginNewCreateProject(): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    failure: null,
+  }));
 }
 
 /** Start a creation already pointed at an existing project. */
 export function beginCreateInProject(name: string): void {
-  openCreate();
-  setDestinationFor(name);
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    failure: null,
+  }));
 }
 
 /** A project shelf's empty slot: same project, template preselected. */
 export function beginCreateInProjectKind(name: string, kind: CreateKind): void {
-  openCreate();
-  setState((state) =>
-    patchCreate(state, (create) => ({
-      ...create,
-      destination: name,
-      existingProject: true,
-      newProjectName: "",
-      lastUsed: name,
-      template: kind,
-      failure: null,
-    }))
-  );
-}
-
-function setDestinationFor(name: string): void {
-  setState((state) =>
-    patchCreate(state, (create) => ({
-      ...create,
-      destination: name,
-      existingProject: true,
-      newProjectName: "",
-      lastUsed: name,
-    }))
-  );
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    template: kind,
+    failure: null,
+  }));
 }
 
 /** Add a finished concept as a seed and preselect its project. */
