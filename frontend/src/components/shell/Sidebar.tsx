@@ -21,6 +21,8 @@ interface SidebarProps {
   onMyMusic: () => void;
   /** My Games: the local install library. */
   onMyGames: () => void;
+  /** My Books: the local PDF library. */
+  onMyBooks: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
   searchesCount: number;
@@ -57,6 +59,12 @@ const ICONS: Record<string, ReactNode> = {
       <rect x="2" y="6" width="20" height="12" rx="4" />
       <path d="M6.5 12h4M8.5 10v4" />
       <path d="M16 10.5h.01M18.5 13.5h.01" />
+    </>
+  ),
+  mybooks: (
+    <>
+      <path d="M12 6.5C10.5 5.2 8.3 4.5 5.5 4.5H3v13h2.5c2.8 0 5 .7 6.5 2 1.5-1.3 3.7-2 6.5-2H21v-13h-2.5c-2.8 0-5 .7-6.5 2z" />
+      <path d="M12 6.5v13" />
     </>
   ),
   lists: (
@@ -169,6 +177,7 @@ export function Sidebar({
   onFavorites,
   onMyMusic,
   onMyGames,
+  onMyBooks,
   onSearches,
   searchesCount,
 }: SidebarProps) {
@@ -178,6 +187,7 @@ export function Sidebar({
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
   const onMyGamesView = view === "mygames";
+  const onMyBooksView = view === "mybooks";
   const onSearchesView = view === "searches" || view === "searchset";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
@@ -245,6 +255,7 @@ export function Sidebar({
               !onFavoritesView &&
               !onMyMusicView &&
               !onMyGamesView &&
+              !onMyBooksView &&
               !onSearchesView &&
               key === activeDomain
             }
@@ -278,6 +289,14 @@ export function Sidebar({
           active={onMyGamesView}
           dataNav="mygames"
           onClick={onMyGames}
+        />
+        <NavItem
+          icon="mybooks"
+          label="My Books"
+          collapsed={collapsed}
+          active={onMyBooksView}
+          dataNav="mybooks"
+          onClick={onMyBooks}
         />
         <NavItem
           icon="favorites"

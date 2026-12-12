@@ -1591,6 +1591,335 @@
         return { status: "ok", error: null, saved: 0 };
     }
 
+    // My Books: a tiny in-memory index so the shelf paints real cards and the
+    // add/link/remove round-trips work. The preview has no loopback reader
+    // server, so the reader button shows its honest unavailable hint instead of
+    // loading a PDF that cannot exist here.
+    var localBooksBaseUrl = "";
+    var localBooks = [
+        {
+            key: "openlibrary:OL1W",
+            title: "The Left Hand of Darkness",
+            author: "Ursula K. Le Guin",
+            year: 1969,
+            coverUrl: "",
+            folder: null,
+            file: null,
+            addedAt: 1735689600,
+            lastReadAt: 0,
+            lastPage: 0,
+            pageCount: 0,
+            progress: 0,
+            state: "unlinked"
+        },
+        {
+            key: "folder:C:/Books/Le Guin",
+            title: "Le Guin shelf",
+            author: "Ursula K. Le Guin",
+            year: 0,
+            coverUrl: "",
+            folder: "C:/Books/Le Guin",
+            file: "C:/Books/Le Guin/darkness.pdf",
+            addedAt: 1735776000,
+            lastReadAt: 1736294400,
+            lastPage: 42,
+            pageCount: 320,
+            progress: 0.13125,
+            state: "ready"
+        },
+        {
+            key: "file:C:/Books/poems.pdf",
+            title: "poems.pdf",
+            author: "",
+            year: 0,
+            coverUrl: "",
+            folder: null,
+            file: "C:/Books/poems.pdf",
+            addedAt: 1735862400,
+            lastReadAt: 0,
+            lastPage: 0,
+            pageCount: 0,
+            progress: 0,
+            state: "ready"
+        }
+    ];
+    var localBookFiles = {
+        "folder:C:/Books/Le Guin": [
+            {
+                path: "C:/Books/Le Guin/darkness.pdf",
+                name: "darkness.pdf",
+                relative: "darkness.pdf",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Books/Le Guin/dispossessed.pdf",
+                name: "dispossessed.pdf",
+                relative: "dispossessed.pdf",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ],
+        "file:C:/Books/poems.pdf": [
+            {
+                path: "C:/Books/poems.pdf",
+                name: "poems.pdf",
+                relative: "poems.pdf",
+                custom: true,
+                selected: true,
+                recommended: false
+            }
+        ]
+    };
+    var localBookProgressSaves = 0;
+
+    function cloneLocalBook(book) {
+        return Object.assign({}, book);
+    }
+
+    function localBooksReply() {
+        return {
+            status: "ok",
+            error: null,
+            baseUrl: localBooksBaseUrl,
+            books: localBooks.map(cloneLocalBook)
+        };
+    }
+
+    function localBookFilesReply(key) {
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === key) found = book;
+        });
+        if (!found) {
+            return {
+                status: "error",
+                error: "That book is not in My Books.",
+                key: key,
+                files: [],
+                books: []
+            };
+        }
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localBookFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            books: localBooks.map(cloneLocalBook)
+        };
+    }
+
+    function baseNameMock(path) {
+        return String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled book";
+    }
+
+    function loadLocalBooksMock() {
+        return localBooksReply();
+    }
+
+    function addLocalBookMock(args) {
+        args = args || {};
+        if (!args.key) {
+            return { status: "error", error: "The book has no catalogue id.", baseUrl: "", books: [] };
+        }
+        if (!localBooks.some(function (book) { return book.key === args.key; })) {
+            localBooks.push({
+                key: String(args.key),
+                title: args.title || "Untitled book",
+                author: args.author || "",
+                year: Number(args.year) || 0,
+                coverUrl: args.coverUrl || "",
+                folder: null,
+                file: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "unlinked"
+            });
+        }
+        return localBooksReply();
+    }
+
+    function addLocalBookFileMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a PDF first.", baseUrl: "", books: [] };
+        }
+        var key = "file:" + args.path;
+        if (!localBooks.some(function (book) { return book.key === key; })) {
+            localBooks.push({
+                key: key,
+                title: baseNameMock(args.path),
+                author: "",
+                year: 0,
+                coverUrl: "",
+                folder: null,
+                file: String(args.path),
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localBookFiles[key] = [
+                {
+                    path: String(args.path),
+                    name: baseNameMock(args.path),
+                    relative: baseNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function addLocalBookFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a book folder first.", baseUrl: "", books: [] };
+        }
+        var key = "folder:" + args.path;
+        if (!localBooks.some(function (book) { return book.key === key; })) {
+            var first = String(args.path).replace(/[\\/]+$/, "") + "/book.pdf";
+            localBooks.push({
+                key: key,
+                title: baseNameMock(args.path),
+                author: "",
+                year: 0,
+                coverUrl: "",
+                folder: String(args.path),
+                file: first,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localBookFiles[key] = [
+                {
+                    path: first,
+                    name: "book.pdf",
+                    relative: "book.pdf",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function linkLocalBookMock(args) {
+        args = args || {};
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!found) {
+            return { status: "error", error: "That book is not in My Books.", baseUrl: "", books: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "Choose a PDF or folder first.", baseUrl: "", books: [] };
+        }
+        var isPdf = /\.pdf$/i.test(args.path);
+        if (isPdf) {
+            found.file = String(args.path);
+            found.state = "ready";
+            localBookFiles[found.key] = [
+                {
+                    path: String(args.path),
+                    name: baseNameMock(args.path),
+                    relative: baseNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        } else {
+            found.folder = String(args.path);
+            found.file = String(args.path).replace(/[\\/]+$/, "") + "/book.pdf";
+            found.state = "ready";
+            localBookFiles[found.key] = [
+                {
+                    path: found.file,
+                    name: "book.pdf",
+                    relative: "book.pdf",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function removeLocalBookMock(args) {
+        args = args || {};
+        localBooks = localBooks.filter(function (book) { return book.key !== args.key; });
+        delete localBookFiles[args.key];
+        return localBooksReply();
+    }
+
+    function loadLocalBookFilesMock(args) {
+        args = args || {};
+        return localBookFilesReply(args.key);
+    }
+
+    function selectLocalBookFileMock(args) {
+        args = args || {};
+        var files = localBookFiles[args.key] || [];
+        var chosen = null;
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+            if (file.selected) chosen = file;
+        });
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!chosen || !found) {
+            return {
+                status: "error",
+                error: "That PDF is not in this book's folder.",
+                key: args.key,
+                files: [],
+                books: []
+            };
+        }
+        found.file = chosen.path;
+        found.state = "ready";
+        return localBookFilesReply(args.key);
+    }
+
+    function saveLocalBookProgressMock(args) {
+        args = args || {};
+        localBookProgressSaves += 1;
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!found) {
+            return { status: "error", error: "That book is not in My Books.", baseUrl: "", books: [] };
+        }
+        var page = Math.max(0, Number(args.page) || 0);
+        var count = Math.max(0, Number(args.pageCount) || 0);
+        found.lastPage = page;
+        found.pageCount = count;
+        found.progress = count > 0 ? Math.min(1, page / count) : 0;
+        found.lastReadAt = Math.floor(Date.now() / 1000);
+        return localBooksReply();
+    }
+
     // My Games: a tiny in-memory index so the destination paints real cards and
     // the pill/removal round-trips work. Nothing is launched or written to disk.
     var localGames = [
@@ -2274,6 +2603,33 @@
             }
             if (command === "resolveLocalGameDrop") {
                 return Promise.resolve(resolveLocalGameDropMock(args));
+            }
+            if (command === "loadLocalBooks") {
+                return Promise.resolve(loadLocalBooksMock());
+            }
+            if (command === "addLocalBook") {
+                return Promise.resolve(addLocalBookMock(args));
+            }
+            if (command === "addLocalBookFile") {
+                return Promise.resolve(addLocalBookFileMock(args));
+            }
+            if (command === "addLocalBookFolder") {
+                return Promise.resolve(addLocalBookFolderMock(args));
+            }
+            if (command === "linkLocalBook") {
+                return Promise.resolve(linkLocalBookMock(args));
+            }
+            if (command === "removeLocalBook") {
+                return Promise.resolve(removeLocalBookMock(args));
+            }
+            if (command === "loadLocalBookFiles") {
+                return Promise.resolve(loadLocalBookFilesMock(args));
+            }
+            if (command === "selectLocalBookFile") {
+                return Promise.resolve(selectLocalBookFileMock(args));
+            }
+            if (command === "saveLocalBookProgress") {
+                return Promise.resolve(saveLocalBookProgressMock(args));
             }
             if (command === "dialog:openFile"
                 || command === "dialog:openFiles"

@@ -7,10 +7,12 @@ import {
   closeMyMusic,
   closeSearches,
   closeSettings,
+  escapeMyBooks,
   escapeMyGames,
   escapeProfile,
   openFavorites,
   openLibrary,
+  openMyBooks,
   openMyGames,
   openMyMusic,
   openSearches,
@@ -40,6 +42,7 @@ import { SavedSearchView } from "../components/searches/SavedSearchView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MyGamesView } from "../components/mygames/MyGamesView";
+import { MyBooksView } from "../components/mybooks/MyBooksView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -71,6 +74,7 @@ export function App() {
   useEscape(closeCollection, view === "collection");
   useEscape(closeMyMusic, view === "mymusic");
   useEscape(escapeMyGames, view === "mygames");
+  useEscape(escapeMyBooks, view === "mybooks");
   // My Searches' list is one level; the set page stages its own Escape so the
   // confirm dialog gets the key first.
   useEscape(closeSearches, view === "searches");
@@ -109,6 +113,7 @@ export function App() {
           onFavorites={openFavorites}
           onMyMusic={openMyMusic}
           onMyGames={openMyGames}
+          onMyBooks={openMyBooks}
           onSearches={openSearches}
           searchesCount={searchesCount}
         />
@@ -119,6 +124,7 @@ export function App() {
               Every other view keeps the app header. */}
           {view !== "mymusic" &&
             view !== "mygames" &&
+            view !== "mybooks" &&
             view !== "searches" &&
             view !== "searchset" && <Header domain={domain} />}
 
@@ -135,6 +141,8 @@ export function App() {
           <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
 
           <MyGamesView hidden={view !== "mygames"} />
+
+          <MyBooksView hidden={view !== "mybooks"} />
 
           <MySearchesView hidden={view !== "searches"} />
 

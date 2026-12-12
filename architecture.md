@@ -15,7 +15,7 @@ shapes rather than copying code from a doc.
 My Music is the one section that is not a remote form: it indexes and plays
 local files instead of calling an API, so it keeps its own layers. That slice is
 documented in "My Music - local songs" below. My Games follows the same pattern
-for installs and is documented next to it.
+for installs, and My Books for PDFs; both are documented next to it.
 
 ## The pattern
 
@@ -274,6 +274,85 @@ index and the selected row survive navigation. Like My Music, the view owns the
 main column and paints its own top bar in place of the search header; Escape
 returns to the browse grid.
 
+## My Books - local PDFs
+
+My Books is the third local destination and the sixth Library entry. Open
+Library remains the remote catalogue; My Books indexes the PDFs already on the
+machine and reads them in place. A row is metadata plus an absolute folder
+and/or file reference, so nothing is copied and removing a row never moves the
+PDF.
+
+| Layer | File | Job |
+|---|---|---|
+| Index | `src/main/java/vangogh/storage/LocalBookRepository` | `local_book` rows: list, find, byFile, idempotent add, link, setFile, saveProgress, remove, clear |
+| Files | `src/main/java/vangogh/localbooks/LocalBookFiles` | bounded PDF walk, state calculation, path validation, title/relative labels |
+| Server | `src/main/java/vangogh/localbooks/LocalBookServer` | loopback `/book` route with a per-launch token, allowlist, CORS and byte ranges |
+| Service | `src/main/java/vangogh/localbooks/LocalBookService` | catalogue add, file/folder import, link/re-link, picker, selected PDF, progress |
+| Controller | `src/main/java/vangogh/controller/LocalBookController` | synchronous `@KremaCommand` surface; a write returns the reloaded library and base URL |
+| Page store | `frontend/src/app/store.ts` (`myBooks` slice), `hooks/useMyBooks.ts`, `lib/myBooks.ts` | rows, selected row, base URL, writes, labels, reader URL, pill state |
+| Reader | `frontend/src/components/mybooks/PdfReader.tsx` | PDF.js canvas, page/zoom controls, progress writes, theme-keyed page filter |
+| View | `frontend/src/components/mybooks/MyBooksView.tsx` and `MyBookDetail.tsx` | shelf grid plus the book's reading detail |
+
+### Keys and states
+
+- A row's key is its identity: `openlibrary:<workKey>` for a catalogue book (the
+  detail page's "Add to My Books" pill), `file:<absolute path>` for one picked
+  PDF, or `folder:<absolute path>` for a folder import.
+  `UNIQUE(user_id, book_key)` makes every add route idempotent; a partial unique
+  index on `(user_id, file)` stops two single-file rows claiming one PDF.
+- A folder row stores both `folder` and the selected `file`; a single-file row
+  stores `folder = null` and only `file`, so its picker cannot grow into every
+  PDF sitting beside it.
+- The PDF state is read from disk on every list: `ready` when the recorded PDF
+  exists, `unlinked` when no file is chosen, `missing` when the linked folder is
+  gone, and `nofile` when the folder is there but the recorded PDF is missing or
+  is not a `.pdf`.
+- Reading progress is part of the row: `last_page`, `page_count`, `progress`
+  (0..1) and `last_read_at`. The reader writes them on page turns and once more
+  when it closes, and the reload refreshes the shelf's progress bar.
+- The detail page's picker lists every PDF in a folder row (or the one file a
+  single-file row carries). Picking one writes it to `local_book.file`, so Read
+  always opens the dropdown's entry; the page sends a key, never a path to
+  read.
+
+### Rules
+
+- Folder detection is a bounded walk: four levels, a capped entry count and a
+  candidate cap, skipping hidden and heavy directories. The shallow, shortest
+  path sorts first, so a book at the folder root is recommended over a copy
+  buried in an "old" subfolder. Detection finds PDFs only.
+- A folder import records the best PDF it found; a catalogue add stays
+  unlinked until the user links a file or folder. A re-link replaces the row's
+  paths without changing its key.
+- A linked file must still exist, end in `.pdf`, and, when the row has a
+  folder, sit inside that folder. The validated path is what the loopback
+  server later serves.
+- The reader server is the My Music media-server pattern with one MIME type:
+  `127.0.0.1` on a random port, a random per-launch token, and an allowlist of
+  paths already in `local_book` or returned by its picker. It answers `GET` and
+  `HEAD` with `Accept-Ranges` and `206` responses, which PDF.js needs to fetch
+  large books page by page. Nothing outside the allowlist is served.
+- PDF.js runs in the page with its bundled worker (`pdfjs-dist`), renders one
+  page into a canvas, and saves the page number rather than the document. The
+  canvas carries `--book-page-filter`; `mybooks.css` sets that variable per
+  `data-theme`, so warm skins keep paper and the dark skins invert it without a
+  theme sheet learning about the reader.
+- Writes are synchronous SQLite calls on the UI thread and answer with the whole
+  reloaded library, so there is no generation or drain. A failed link or read
+  keeps the rows and reports one line.
+- `local_book` schema changes go through a new migration; V7 creates the table
+  with the reading-progress columns.
+- My Books and My Lists are separate memberships: the pill adds only to My
+  Books, and neither library mirrors the other.
+
+### Where the page lives
+
+`App.tsx` keeps `MyBooksView` mounted with `hidden={view !== "mybooks"}`, so the
+index, the selected row and the reader server's base URL survive navigation.
+The view owns the main column and paints its own top bar instead of the search
+header. Escape closes the reader first (the reader marks itself as a lightbox),
+then the book detail, then the destination back to the browse grid.
+
 ## Related files
 
 - `AGENTS.md` — commands, IPC constraints, frontend invariants, git workflow
@@ -282,11 +361,14 @@ returns to the browse grid.
 - `src/main/java/vangogh/controller/` — one controller per form
 - `src/main/java/vangogh/localmusic/` — local scan, index service, media server
 - `src/main/java/vangogh/localgames/` — install detection, launch files, guarded launch
+- `src/main/java/vangogh/localbooks/` — PDF detection, local book service, reader server
 - `frontend/src/bridge/domains.ts` — the one-row-per-form IPC contract
 - `frontend/src/components/mymusic/` — local library, transport, dock, visuals
 - `frontend/src/components/mygames/` — the local install library and its pane
+- `frontend/src/components/mybooks/` — the PDF shelf, reading detail and reader
 - `src/main/resources/db/migration/V3__local_song_metadata.sql` — tag columns
 - `src/main/resources/db/migration/V4__local_game.sql` — local install rows
 - `src/main/resources/db/migration/V5__local_game_playtime.sql` — playtime column
 - `src/main/resources/db/migration/V6__local_game_launch.sql` — saved launch files
+- `src/main/resources/db/migration/V7__local_book.sql` — local PDF rows and reading progress
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

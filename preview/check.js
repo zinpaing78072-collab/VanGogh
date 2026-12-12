@@ -2149,6 +2149,8 @@ const TESTS = [
                 tiles: document.querySelectorAll("#bookView .book-bento > .book-tile").length,
                 actions: document.querySelectorAll("#bookView .book-action").length,
                 sampleButton: !!document.querySelector('#bookView [data-action="sample"]'),
+                myBooksButton: !!document.querySelector('#bookView [data-action="my-books"]'),
+                myBooksPressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
                 saveText: document.querySelector('#bookView [data-action="watchlist"]').textContent.trim(),
                 collectionsActive: !!document.querySelector('#bookView [data-action="collections"].active'),
                 coverArt: document.querySelectorAll("#bookView .book-cover-img:not(.hidden)").length,
@@ -2165,6 +2167,16 @@ const TESTS = [
                     .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length,
                 overflow: Math.max(0, document.getElementById("bookView").scrollWidth
                     - document.getElementById("bookView").clientWidth)
+            })`));
+
+            // My Books is a second, independent library: the pill writes the
+            // row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#bookView [data-action="my-books"]').click(); true`);
+            await page.waitFor(`document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed") === "true"`);
+            const myBooks = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#bookView [data-action="my-books"]').textContent.trim(),
+                disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
             })`));
 
             // The Lord of the Rings is not seeded in My Lists, so the Collections
@@ -2233,9 +2245,13 @@ const TESTS = [
                     d.editions + " / " + d.expenses),
                 check("similar rail renders", d.similar === 5, d.similar),
                 check("detail lays out as seven bento tiles", d.tiles === 7, d.tiles),
-                check("identity carries sample, save, favorite, collections and Open Library actions",
-                    d.sampleButton && d.actions === 5 && d.saveText === "+ Save",
+                check("identity carries sample, my-books, save, favorite, collections and Open Library actions",
+                    d.sampleButton && d.myBooksButton && d.actions === 6 && d.saveText === "+ Save",
                     d.sampleButton + " / " + d.actions + " / " + d.saveText),
+                check("the my-books pill adds the row and locks itself",
+                    myBooks.pressed === "true" && myBooks.text.indexOf("In My Books") !== -1
+                        && myBooks.disabled,
+                    myBooks.pressed + " / " + myBooks.text + " / disabled " + myBooks.disabled),
                 check("the Collections action opens the shelf menu in place",
                     !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
                         && menu.anchored && menu.viewVisible && menu.closed,
@@ -4898,8 +4914,129 @@ const TESTS = [
             ].concat(heroShape);
         }
     },
-    myMusicSkinTest("starry"),
-    myMusicSkinTest("liquidneon"),
+    {
+        name: "my books: a card opens its local detail, the PDF picker switches files",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            await click('#sidebarNav [data-nav="mybooks"]');
+            await page.waitFor(
+                '!document.getElementById("myBooksView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length === 3');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myBooksView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myBooksView .mb-topbar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mybooks"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                addFile: !!document.getElementById("addBookFile"),
+                addFolder: !!document.getElementById("addBookFolder"),
+                cards: document.querySelectorAll("#myBooksView .mb-card[data-book]").length,
+                states: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.state).join(","),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // The folder row is the one with more than one PDF to pick from.
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            const heroShape = await shapeInvariants(page, "#myBookDetail .mb-hero");
+            const detail = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: (document.querySelector("#mbDetailTitle") || {}).textContent.trim(),
+                state: document.querySelector("#myBookDetail").dataset.state,
+                readDisabled: document.querySelector('#myBookDetail [data-action="read"]').disabled,
+                options: [...document.querySelectorAll("#mbFileSelect option")].map((o) => o.value),
+                selected: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim(),
+                progress: (document.querySelector("#myBookDetail .mb-stat-value") || {})
+                    .textContent.trim()
+            })`));
+
+            // Switching the picker writes the chosen PDF onto the row.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mbFileSelect");
+                select.value = "C:/Books/Le Guin/dispossessed.pdf";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(`(() => {
+                const paths = document.querySelectorAll("#myBookDetail .mb-paths");
+                return paths.length > 0
+                    && paths[0].querySelectorAll("dd")[1].textContent.trim()
+                        === "dispossessed.pdf";
+            })()`);
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // Back to the shelf, then remove the single-file row.
+            await click('#myBookDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            await click('#myBooksView .mb-card[data-book="file:C:/Books/poems.pdf"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            await click('#myBookDetail [data-action="remove"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const removed = await page.evaluate(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length');
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myBooksView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Books opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden
+                        && !opened.appHeader && opened.topbar,
+                    opened.visible + " / browse hidden " + opened.browseHidden
+                        + " / header " + opened.appHeader + " / topbar " + opened.topbar),
+                check("the destination has its own heading and no form reads active",
+                    opened.navActive && opened.formActive === 0,
+                    opened.navActive + " / forms " + opened.formActive),
+                check("the shelf offers both import routes",
+                    opened.addFile && opened.addFolder,
+                    opened.addFile + " / " + opened.addFolder),
+                check("every indexed row paints a card with its PDF state",
+                    opened.cards === 3 && opened.states === "ready,ready,unlinked",
+                    opened.cards + " / " + opened.states),
+                check("a card opens My Books' own detail, not the Open Library page",
+                    detail.title === "Le Guin shelf" && detail.state === "ready",
+                    detail.title + " / " + detail.state),
+                check("the detail lists every PDF in the folder and starts on the recorded one",
+                    detail.options.length === 2
+                        && detail.selected === "C:/Books/Le Guin/darkness.pdf"
+                        && detail.current === "darkness.pdf"
+                        && detail.progress === "Page 42 of 320",
+                    detail.options.join(", ") + " / " + detail.current
+                        + " / " + detail.progress),
+                check("the reader waits for the local server in the preview",
+                    detail.readDisabled === true, detail.readDisabled),
+                check("picking another PDF points the reader at it",
+                    picked.value === "C:/Books/Le Guin/dispossessed.pdf"
+                        && picked.current === "dispossessed.pdf",
+                    picked.value + " / " + picked.current),
+                check("removing a row drops it from the index", removed === 2, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Books adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
+    myMusicSkinTest("starry"),    myMusicSkinTest("liquidneon"),
     myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),

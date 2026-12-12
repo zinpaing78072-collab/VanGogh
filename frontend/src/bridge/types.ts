@@ -628,6 +628,82 @@ export interface LocalGameDropReply {
   path: string | null;
 }
 
+// ------------------------------------------------------------------ local books
+
+/**
+ * How a My Books row's PDF reads on disk:
+ * `ready` — the recorded PDF exists; `unlinked` — no folder or file chosen;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but no
+ * readable PDF is recorded.
+ */
+export type LocalBookState = "ready" | "unlinked" | "missing" | "nofile";
+
+/** vangogh/storage/model/LocalBook.java View — one row plus its PDF state. */
+export interface LocalBook {
+  /** `openlibrary:<workKey>`, `file:<path>` or `folder:<path>`. */
+  key: string;
+  title: string;
+  author: string;
+  year: number;
+  /** The catalogue cover's source URL; local rows have none. */
+  coverUrl: string;
+  /** Absolute folder for a folder import; null for a single-file row. */
+  folder: string | null;
+  /** Absolute PDF the reader opens; null until a file is linked. */
+  file: string | null;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastReadAt: number;
+  lastPage: number;
+  pageCount: number;
+  /** Page / page count in 0..1; 0 means never read. */
+  progress: number;
+  state: LocalBookState;
+}
+
+/** The page's "Add to My Books" payload; mirrors LocalBookDraft.java. */
+export interface LocalBookDraft {
+  key: string;
+  title: string;
+  author: string;
+  year: number;
+  coverUrl: string;
+}
+
+/** vangogh/controller/LocalBookController.java LocalBooksReply */
+export interface LocalBooksReply {
+  status: string;
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the reader server failed. */
+  baseUrl: string;
+  books: LocalBook[];
+}
+
+/** vangogh/localbooks/LocalBookFile.java — one entry in the PDF picker. */
+export interface LocalBookFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or the bare name for a single file. */
+  relative: string;
+  /** True when the row is a single picked file, not a folder. */
+  custom: boolean;
+  /** True when the reader opens this PDF. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalBookController.java LocalBookFilesReply */
+export interface LocalBookFilesReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalBookFile[];
+  books: LocalBook[];
+}
+
 // --------------------------------------------------------------------- events
 
 /** Artwork drain events (browse grids and the detail streams). */
@@ -742,6 +818,20 @@ export interface CommandMap {
   resolveLocalGameDrop: {
     args: { key: string; name: string };
     reply: LocalGameDropReply;
+  };
+
+  // local books
+  loadLocalBooks: { args: Record<string, never>; reply: LocalBooksReply };
+  addLocalBook: { args: LocalBookDraft; reply: LocalBooksReply };
+  addLocalBookFile: { args: { path: string }; reply: LocalBooksReply };
+  addLocalBookFolder: { args: { path: string }; reply: LocalBooksReply };
+  linkLocalBook: { args: { key: string; path: string }; reply: LocalBooksReply };
+  removeLocalBook: { args: { key: string }; reply: LocalBooksReply };
+  loadLocalBookFiles: { args: { key: string }; reply: LocalBookFilesReply };
+  selectLocalBookFile: { args: { key: string; path: string }; reply: LocalBookFilesReply };
+  saveLocalBookProgress: {
+    args: { key: string; page: number; pageCount: number };
+    reply: LocalBooksReply;
   };
 
   // Krema's built-in native dialogs (registered by krema-core, not by us).

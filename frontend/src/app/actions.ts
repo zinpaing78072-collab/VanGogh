@@ -13,6 +13,7 @@ import type {
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  LocalBook,
   LocalGame,
   ProfileFields,
   QueryKind,
@@ -504,6 +505,101 @@ export function selectMyGame(key: string | null): void {
     state.myGames.selectedKey === key
       ? state
       : { ...state, myGames: { ...state.myGames, selectedKey: key } }
+  );
+}
+
+// ------------------------------------------------------------------ my books
+
+/**
+ * My Books is its own destination, like My Games: the local PDF index and its
+ * reader live in their own slice, so opening it never touches a content form's
+ * session.
+ */
+export function openMyBooks(): void {
+  setState((state) => (state.view === "mybooks" ? state : { ...state, view: "mybooks" }));
+}
+
+/**
+ * Escape steps out of one level: an open book detail closes back to the grid,
+ * and the grid itself leaves for the browse view.
+ */
+export function escapeMyBooks(): void {
+  const state = getState();
+  if (state.view !== "mybooks") return;
+  // The PDF reader marks itself as a lightbox: Escape closes it first, then a
+  // second press leaves the detail (the shell's handler sees the marker).
+  if (document.querySelector('[data-lightbox-open="true"]')) return;
+  if (state.myBooks.selectedKey) {
+    selectMyBook(null);
+    return;
+  }
+  closeMyBooks();
+}
+
+/** Escape leaves My Books for the browse grid. */
+export function closeMyBooks(): void {
+  setState((state) => (state.view !== "mybooks" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyBooksLoad(): void {
+  setState((state) => ({
+    ...state,
+    myBooks: { ...state.myBooks, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale and carries the
+ * reader server's base URL. The open detail is kept only while its row still
+ * exists; a first load stays on the library grid.
+ */
+export function finishMyBooks(rows: LocalBook[], baseUrl?: string): void {
+  setState((state) => {
+    const selected =
+      state.myBooks.selectedKey &&
+      rows.some((row) => row.key === state.myBooks.selectedKey)
+        ? state.myBooks.selectedKey
+        : null;
+    return {
+      ...state,
+      myBooks: {
+        ...state.myBooks,
+        status: "ready",
+        rows,
+        baseUrl: baseUrl ?? state.myBooks.baseUrl,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyBooks(error: string): void {
+  setState((state) => ({
+    ...state,
+    myBooks: { ...state.myBooks, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or read: the rows stay, one line reports the reason. */
+export function noticeMyBooks(error: string): void {
+  setState((state) => ({ ...state, myBooks: { ...state.myBooks, notice: error } }));
+}
+
+export function clearMyBooksNotice(): void {
+  setState((state) =>
+    state.myBooks.notice === ""
+      ? state
+      : { ...state, myBooks: { ...state.myBooks, notice: "" } }
+  );
+}
+
+export function selectMyBook(key: string | null): void {
+  setState((state) =>
+    state.myBooks.selectedKey === key
+      ? state
+      : { ...state, myBooks: { ...state.myBooks, selectedKey: key } }
   );
 }
 
