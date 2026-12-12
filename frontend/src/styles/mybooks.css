@@ -749,6 +749,59 @@
     color: var(--text-muted);
 }
 
+/* ------------------------------------------------------ reading stage */
+
+/* Closed, collapsed or widened, the stage is a single column. Split is the
+ * three-column reading layout: the nav rail, the PDF, then the book's tiles. */
+.mb-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.mb-reader-wrap {
+    min-width: 0;
+}
+
+.mb-stage[data-reader="wide"] .mb-bento {
+    display: none;
+}
+
+@media (min-width: 1181px) {
+    .mb-stage[data-reader="split"] {
+        grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    }
+
+    /* The detail rail scrolls on its own, so reading progress and the linked
+     * file stay reachable without moving the PDF. */
+    .mb-stage[data-reader="split"] .mb-bento {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        position: sticky;
+        top: 84px;
+        max-height: calc(100vh - 104px);
+        overflow-y: auto;
+        padding-right: 2px;
+    }
+
+    .mb-stage[data-reader="split"] .mb-tile {
+        flex: 0 0 auto;
+        padding: 14px 16px;
+        gap: 10px;
+    }
+
+    /* The rail is for the facts; a full-height cover would bury them. */
+    .mb-stage[data-reader="split"] .mb-tile-cover {
+        display: none;
+    }
+
+    .mb-stage[data-reader="split"] .mb-detail-title {
+        font-size: clamp(20px, 1.9vw, 27px);
+    }
+}
+
 /* -------------------------------------------------------------- reader */
 
 .mb-reader {
@@ -887,13 +940,7 @@
 
 /* ------------------------------------------------------ reader settings */
 
-.mb-reader-settings-wrap {
-    position: relative;
-    display: flex;
-    align-items: center;
-}
-
-.mb-reader-settings-btn {
+.mb-reader-tool {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -906,51 +953,34 @@
     cursor: pointer;
 }
 
-.mb-reader-settings-btn svg {
+.mb-reader-tool svg {
     width: 17px;
     height: 17px;
 }
 
-.mb-reader-settings-btn:hover,
-.mb-reader-settings-btn.is-active {
+.mb-reader-tool:hover,
+.mb-reader-tool.is-active {
     color: var(--accent);
     border-color: var(--accent);
 }
 
+/* In flow, full width, under the toolbar: the PDF pane cannot paint over it
+ * the way an absolutely positioned popover was. */
 .mb-reader-settings {
-    position: absolute;
-    top: calc(100% + 10px);
-    right: 0;
-    z-index: 40;
-    width: min(300px, calc(100vw - 24px));
-    padding: 14px;
-    background: var(--panel-firm-a88);
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius);
-    backdrop-filter: var(--blur-glass);
-    box-shadow: 0 26px 60px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.mb-reader-settings-head {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 12px;
-}
-
-.mb-reader-settings-head h2 {
-    margin-top: 2px;
-    font-size: 15px;
-    color: var(--text);
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px 20px;
+    flex: 0 0 auto;
+    padding: 10px 16px 12px;
+    background: var(--panel-inset);
+    border-bottom: 1px solid var(--border);
 }
 
 .mb-reader-setting {
     display: flex;
     flex-direction: column;
-    gap: 7px;
-    padding: 9px 0;
-    border-top: 1px solid var(--border);
+    gap: 6px;
 }
 
 .mb-reader-setting-label {
@@ -1007,7 +1037,9 @@
 }
 
 .mb-reader-setting-note {
-    margin: 8px 0 0;
+    flex: 1 1 220px;
+    margin: 0;
+    padding-bottom: 2px;
     font-size: 10.5px;
     line-height: 1.45;
     color: var(--text-muted);
@@ -1024,6 +1056,110 @@
     background: var(--panel-inset);
 }
 
+/* The widened pane owns the column, so it also owns more of the viewport. */
+.mb-reader.is-wide .mb-reader-scroll {
+    height: clamp(480px, 82vh, 1200px);
+}
+
+/* The hidden reader keeps its document and scroll position, so restoring it
+ * lands on the same page. */
+.mb-reader.is-hidden .mb-reader-bar,
+.mb-reader.is-hidden .mb-reader-scroll {
+    display: none;
+}
+
+.mb-reader-mini {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px 8px 16px;
+    background: var(--panel);
+}
+
+.mb-reader-mini-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mb-reader-mini-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+}
+
+.mb-reader-mini-page {
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-muted);
+}
+
+.mb-reader-restore {
+    flex: 0 0 auto;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent-ink);
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mb-reader-restore:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+/* Long strip: every page stacked in one scroll, centred like the single page. */
+.mb-reader-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+}
+
+.mb-reader-sheet {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    width: 100%;
+}
+
+.mb-reader-sheet-canvas {
+    box-shadow: 0 18px 44px -26px rgba(2, 5, 12, 0.75);
+}
+
+/* A sheet that has not painted yet stays empty instead of showing the canvas's
+ * default 300×150 blank. */
+.mb-reader-sheet-canvas:not([data-painted]) {
+    opacity: 0;
+}
+
+.mb-reader-sheet-no {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-soft);
+    background: var(--scrim);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    opacity: 0.75;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
 .mb-reader-canvas {
     display: block;
     margin: 0 auto;
@@ -1034,7 +1170,7 @@
     filter: var(--book-page-filter, sepia(0.12) saturate(0.96) contrast(1.01));
 }
 
-/* The settings popover's paper choice overrides the skin's grade. */
+/* The settings strip's paper choice overrides the skin's grade. */
 .mb-reader[data-paper="light"] .mb-reader-canvas {
     filter: brightness(1.04) contrast(1.02);
 }

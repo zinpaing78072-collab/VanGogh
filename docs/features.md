@@ -107,11 +107,14 @@ contract.
   file is linked. Paths are referenced in place and never copied; a folder row
   lists every PDF inside it and a dropdown chooses the one the reader opens,
   while a single-file row keeps just that file. Every row reports whether it is
-  ready, has no file, lost its folder or has no PDF. Read opens the PDF inline
-  on the book's detail page, above the reading tiles, with page and zoom
-  controls and a settings popover: the pane can take the whole column, the page
-  fits its width or the whole frame, and the paper keeps the skin's grade, goes
-  light or shows the PDF's original colours. Those choices persist across books.
+  ready, has no file, lost its folder or has no PDF. Read opens the stage: the
+  PDF sits in the middle column with the book's tiles in a rail beside it, page
+  and zoom controls in the toolbar and settings as an inline strip (never a
+  popover under the pane). The pane can take the whole column, hiding the rail,
+  or fold into a slim strip that keeps the page. Page fit is one page by width,
+  one whole page, or the long strip that stacks every page in one scroll; arrow
+  keys turn pages. The paper keeps the skin's grade, goes light or shows the
+  PDF's original colours. Those choices persist across books.
   Page turns and closing save the page, count and percent back onto the row, and
   the shelf paints the progress. The reader fetches through a token-gated
   loopback server with byte ranges. The nav bar follows My Music's: the wordmark

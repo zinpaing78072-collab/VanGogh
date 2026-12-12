@@ -290,7 +290,7 @@ PDF.
 | Service | `src/main/java/vangogh/localbooks/LocalBookService` | catalogue add, file/folder import, link/re-link, picker, selected PDF, progress |
 | Controller | `src/main/java/vangogh/controller/LocalBookController` | synchronous `@KremaCommand` surface; a write returns the reloaded library and base URL |
 | Page store | `frontend/src/app/store.ts` (`myBooks` slice), `hooks/useMyBooks.ts`, `lib/myBooks.ts` | rows, selected row, base URL, writes, labels, reader URL, pill state |
-| Reader | `frontend/src/components/mybooks/PdfReader.tsx` | PDF.js canvas, page/zoom controls, progress writes, theme-keyed page filter |
+| Reader | `frontend/src/components/mybooks/PdfReader.tsx` | PDF.js canvases, page/zoom controls, single page or long strip, progress writes, theme-keyed page filter |
 | View | `frontend/src/components/mybooks/MyBooksView.tsx` and `MyBookDetail.tsx` | shelf grid plus the book's reading detail |
 
 ### Keys and states
@@ -314,6 +314,10 @@ PDF.
   single-file row carries). Picking one writes it to `local_book.file`, so Read
   always opens the dropdown's entry; the page sends a key, never a path to
   read.
+- Read opens the stage: the PDF takes the middle column and the book's tiles
+  move into a scrollable rail beside it. Widening hands the rail's room to the
+  PDF, and hiding folds the reader into a slim strip that keeps the document and
+  the page, so restoring it needs no reload.
 
 ### Rules
 
@@ -332,11 +336,13 @@ PDF.
   paths already in `local_book` or returned by its picker. It answers `GET` and
   `HEAD` with `Accept-Ranges` and `206` responses, which PDF.js needs to fetch
   large books page by page. Nothing outside the allowlist is served.
-- PDF.js runs in the page with its bundled worker (`pdfjs-dist`), renders one
-  page into a canvas, and saves the page number rather than the document. The
-  canvas carries `--book-page-filter`; `mybooks.css` sets that variable per
-  `data-theme`, so warm skins keep paper and the dark skins invert it without a
-  theme sheet learning about the reader.
+- PDF.js runs in the page with its bundled worker (`pdfjs-dist`), renders pages
+  into canvases, and saves the page number rather than the document. Page fit is
+  one page (width or whole page) or the long strip, which stacks every page in
+  one scroll and paints only the sheets near the viewport. Arrow keys turn
+  pages. The canvas carries `--book-page-filter`; `mybooks.css` sets that
+  variable per `data-theme`, so warm skins keep paper and the dark skins invert
+  it without a theme sheet learning about the reader.
 - Writes are synchronous SQLite calls on the UI thread and answer with the whole
   reloaded library, so there is no generation or drain. A failed link or read
   keeps the rows and reports one line.

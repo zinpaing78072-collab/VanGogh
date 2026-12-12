@@ -13,6 +13,7 @@ describe("reader preferences", () => {
 
   it("starts from the defaults when nothing is stored", () => {
     expect(readReaderPrefs()).toEqual(READER_DEFAULTS);
+    expect(readReaderPrefs().layout).toBe("strip");
   });
 
   it("returns a fresh copy so callers cannot mutate the defaults", () => {
@@ -24,6 +25,11 @@ describe("reader preferences", () => {
   it("round-trips the chosen display settings", () => {
     writeReaderPrefs({ fullWidth: true, paper: "light", layout: "page" });
     expect(readReaderPrefs()).toEqual({ fullWidth: true, paper: "light", layout: "page" });
+  });
+
+  it("keeps the long strip as a layout", () => {
+    writeReaderPrefs({ fullWidth: false, paper: "theme", layout: "strip" });
+    expect(readReaderPrefs().layout).toBe("strip");
   });
 
   it("keeps the defaults when the stored entry is not JSON", () => {
