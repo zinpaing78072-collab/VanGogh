@@ -17,6 +17,7 @@ import {
   toggleCreateSeed,
 } from "../../app/actions";
 import { useStore } from "../../app/store";
+import { useProjectsLoad } from "../../hooks/useCreate";
 import type { CreateKind, CreateSeedRef, LibraryForm } from "../../app/types";
 import { requestCreate } from "../../bridge/commands";
 import { cn } from "../../lib/cn";
@@ -38,6 +39,9 @@ export function CreateView({ hidden }: { hidden: boolean }) {
   const [destOpen, setDestOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [newProjectDraft, setNewProjectDraft] = useState("");
+
+  // The project list is read when this screen opens, not at app launch.
+  useProjectsLoad(!hidden);
 
   const savedSeeds = items.map(seedFromLibraryItem);
   const conceptSeeds = create.seeds.filter((seed) => seed.form === "concept");
@@ -168,8 +172,10 @@ export function CreateView({ hidden }: { hidden: boolean }) {
     return seed.form;
   }
 
+  if (hidden) return null;
+
   return (
-    <div className={cn("cg-page", hidden && "hidden")} id="createView">
+    <div className="cg-page" id="createView">
       {create.notice ? (
         <div className="cg-notice" role="status">
           <CreateIcon name="spark" />

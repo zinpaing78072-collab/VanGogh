@@ -42,12 +42,29 @@ export async function refreshProjects(): Promise<void> {
   }
 }
 
-export function useCreate(): void {
+/**
+ * Read the project list when a Create screen opens, not at launch. The read is
+ * a synchronous fold over the user's Documents folder, so a page load that
+ * never shows Create must not pay for it.
+ *
+ * The view stays clear of a reload loop by latching per activation: opening the
+ * screen reads once, leaving resets the latch so the next opening is fresh.
+ */
+export function useProjectsLoad(active: boolean): void {
+  const loaded = useRef(false);
   useEffect(() => {
+    if (!active) {
+      loaded.current = false;
+      return;
+    }
+    if (loaded.current) return;
+    loaded.current = true;
     startCreateLoad();
     void refreshProjects();
-  }, []);
+  }, [active]);
+}
 
+export function useCreate(): void {
   const generating = useStore((state) => state.create.generating);
   const generation = useStore((state) => state.create.generation);
   const adjusting = useStore((state) => state.create.artifact.adjustBusy);

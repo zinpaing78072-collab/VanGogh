@@ -1,6 +1,6 @@
 import { beginNewCreateProject, openCreate, openProject } from "../../app/actions";
 import { useStore } from "../../app/store";
-import { cn } from "../../lib/cn";
+import { useProjectsLoad } from "../../hooks/useCreate";
 import { relativeTime } from "../../lib/create";
 import { CreateIcon } from "./CreateIcon";
 
@@ -10,11 +10,14 @@ import { CreateIcon } from "./CreateIcon";
  */
 export function ProjectsView({ hidden }: { hidden: boolean }) {
   const create = useStore((state) => state.create);
+  useProjectsLoad(!hidden);
   const projects = create.projects;
   const total = projects.reduce((sum, project) => sum + project.concepts.length, 0);
 
+  if (hidden) return null;
+
   return (
-    <div className={cn("cg-page", "cg-projects-page", hidden && "hidden")} id="projectsView">
+    <div className="cg-page cg-projects-page" id="projectsView">
       <div className="cg-projects-head">
         <h1>Projects</h1>
         {projects.length > 0 ? (

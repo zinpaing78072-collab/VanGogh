@@ -134,6 +134,11 @@ drain.
 
 ## Projects
 
+The project list is read when a Create screen opens, not at app launch: the
+read folds over the user's Documents folder, so a session that never opens
+Create pays nothing for it. The view is mounted only while it is on screen, and
+the store keeps the seeds, template, angle and destination across navigation.
+
 The Projects screen lists folders newest first with their concept count and
 last-modified time, plus New project. Opening one shows a kind filter and the
 shelf in fixed order — worlds, factions, characters, storylines, conflicts —
