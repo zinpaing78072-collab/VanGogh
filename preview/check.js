@@ -149,6 +149,13 @@ async function launchBrowser(browser) {
         "--disable-background-networking",
         "--disable-background-timer-throttling",
         "--disable-renderer-backgrounding",
+        // macOS marks a window occluded when another app covers it, and an
+        // occluded page is a different page: rAF stops (so the rail flow never
+        // advances) and timers throttle (so a detail load outruns its wait).
+        // The suite ran green behind an editor and failed in front of one until
+        // these two flags pinned the page visible.
+        "--disable-backgrounding-occluded-windows",
+        "--disable-features=CalculateNativeWinOcclusion",
         "--disable-sync",
         "--metrics-recording-only",
         "--hide-scrollbars",
@@ -280,6 +287,11 @@ class Page {
         await page.connect();
         await page.send("Runtime.enable");
         await page.send("Page.enable");
+        // A hidden page is a different page: rAF stops and timers throttle, so
+        // the rail flow never advances and a detail load can outrun its wait.
+        // Chromium marks a window hidden when another app covers it, which made
+        // this suite fail on a machine where the browser sat behind the editor.
+        await page.send("Page.bringToFront").catch(() => {});
         await page.goto(url);
         return page;
     }
