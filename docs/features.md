@@ -97,19 +97,27 @@ contract.
   survive reloads. Play starts the file recorded in the database, and Remove
   drops the row without touching the folder. One game runs at a time: a title
   reads "Now playing" while live, Stop ends it, and the total playtime
-  accumulates on the row. See `architecture.md` (My Games - local installs).
+  accumulates on the row. The nav bar follows My Music's: the wordmark appears
+  only when the sidebar is collapsed, the lanes filter the shelf (Installed,
+  Playing, Needs setup), and + carries the folder import, notifications and the
+  account menu. See `architecture.md` (My Games - local installs).
 - **My Books** — the local PDF library, separate from My Lists and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
   press "Add to My Books" on a book detail to keep the catalogue title until a
   file is linked. Paths are referenced in place and never copied; a folder row
   lists every PDF inside it and a dropdown chooses the one the reader opens,
   while a single-file row keeps just that file. Every row reports whether it is
-  ready, has no file, lost its folder or has no PDF. Read opens the PDF in the
-  in-app PDF.js reader with page and zoom controls; page turns and closing save
-  the page, count and percent back onto the row, and the shelf paints the
-  progress. The reader fetches through a token-gated loopback server with byte
-  ranges, and the page canvas follows the active skin's paper grade. See
-  `architecture.md` (My Books - local PDFs).
+  ready, has no file, lost its folder or has no PDF. Read opens the PDF inline
+  on the book's detail page, above the reading tiles, with page and zoom
+  controls and a settings popover: the pane can take the whole column, the page
+  fits its width or the whole frame, and the paper keeps the skin's grade, goes
+  light or shows the PDF's original colours. Those choices persist across books.
+  Page turns and closing save the page, count and percent back onto the row, and
+  the shelf paints the progress. The reader fetches through a token-gated
+  loopback server with byte ranges. The nav bar follows My Music's: the wordmark
+  appears only when the sidebar is collapsed, the lanes filter the shelf (Shelf,
+  Reading, To read), and + carries the PDF/folder imports, notifications and the
+  account menu. See `architecture.md` (My Books - local PDFs).
 - **My Searches** — save a query's result set as it stands (all four shelves from
   Home, the active shelf from a form) and reopen it offline: cards and artwork
   are frozen together, a card still opens its live detail page, and **Update

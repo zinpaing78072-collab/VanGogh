@@ -1,0 +1,412 @@
+/* My Books / My Games navigation bar.
+ *
+ * The My Music top bar's structure shared by the two local libraries. Every
+ * colour is a role token from base.css, so a skin repaints it without this
+ * sheet knowing which one is active.
+ */
+
+.library-bar {
+    position: sticky;
+    top: 0;
+    z-index: 130;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 10px 22px;
+    background-color: var(--panel);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    border-bottom: 1px solid var(--border);
+}
+
+.library-bar-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    padding: 4px 2px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.library-bar-mark {
+    color: var(--accent);
+    font-size: 18px;
+}
+
+.library-bar-word {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    white-space: nowrap;
+}
+
+.library-bar-tag {
+    padding: 2px 6px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    font-size: 8.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    color: var(--text-muted);
+}
+
+.library-bar-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.library-bar-nav::-webkit-scrollbar {
+    display: none;
+}
+
+.library-bar-item {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+.library-bar-item:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
+.library-bar-item.is-active {
+    background: var(--accent-a10);
+    border-color: var(--border-strong);
+    color: var(--text);
+}
+
+.library-bar-count {
+    min-width: 18px;
+    padding: 0 5px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--panel-inset);
+    color: var(--text-soft);
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+}
+
+.library-bar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    margin-left: auto;
+}
+
+.library-bar-anchor {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.library-bar-add {
+    font-size: 20px;
+    line-height: 1;
+}
+
+.library-bar-bell svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.library-bar-avatar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 8px 4px 4px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--panel-inset);
+    color: var(--text-soft);
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.library-bar-avatar:hover {
+    border-color: var(--border-strong);
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
+.library-bar-orb {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--accent), var(--focus));
+    color: var(--accent-ink);
+    font-size: 10.5px;
+    font-weight: 700;
+}
+
+.library-bar-orb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.library-bar-orb.is-large {
+    width: 38px;
+    height: 38px;
+    flex-basis: 38px;
+    font-size: 13px;
+}
+
+.library-bar-caret {
+    font-size: 9px;
+    opacity: 0.7;
+}
+
+/* --------------------------------------------------------------- popovers */
+
+.library-bar-popover {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 190;
+    width: min(340px, calc(100vw - 24px));
+    padding: 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--panel-firm-a88);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    box-shadow: 0 26px 60px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.library-bar-popover-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+}
+
+.library-bar-popover-head h2 {
+    margin-top: 2px;
+    font-size: 15px;
+    letter-spacing: -0.2px;
+}
+
+.library-bar-eyebrow {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.library-bar-shortcuts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.library-bar-action {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 9px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-align: left;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.library-bar-action:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.library-bar-action:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.library-bar-action.is-primary {
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.library-bar-action.is-primary:hover:not(:disabled) {
+    color: var(--accent-ink);
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.library-bar-action-hint {
+    display: block;
+    margin-top: 1px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+.library-bar-action.is-primary .library-bar-action-hint {
+    color: var(--accent-ink);
+    opacity: 0.75;
+}
+
+.library-bar-note {
+    margin-top: 9px;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    line-height: 1.45;
+}
+
+/* ------------------------------------------------------------ activity feed */
+
+.library-bar-notes {
+    display: flex;
+    flex-direction: column;
+    max-height: min(360px, 52vh);
+    margin: 4px 0 2px;
+    overflow-y: auto;
+}
+
+.library-bar-note-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 4px;
+    border-bottom: 1px solid var(--border);
+}
+
+.library-bar-note-row:last-child {
+    border-bottom: 0;
+}
+
+.library-bar-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 6px;
+    margin-top: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+}
+
+.library-bar-note-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.library-bar-note-main strong {
+    font-size: 12px;
+    color: var(--text);
+}
+
+.library-bar-note-main span {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.library-bar-note-time {
+    margin-left: auto;
+    flex: 0 0 auto;
+    font-size: 10px;
+    color: var(--label);
+}
+
+/* ------------------------------------------------------------- account menu */
+
+.library-bar-user-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 4px 12px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+}
+
+.library-bar-user-card div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.library-bar-user-card strong {
+    font-size: 13px;
+    color: var(--text);
+}
+
+.library-bar-user-card span {
+    font-size: 11.5px;
+    color: var(--text-muted);
+}
+
+.library-bar-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 8px 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text-soft);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.library-bar-menu-row:hover {
+    background: var(--panel-hover);
+    color: var(--text);
+}
+
+@media (max-width: 760px) {
+    .library-bar {
+        gap: 10px;
+        padding: 8px 12px;
+    }
+
+    .library-bar-name,
+    .library-bar-caret {
+        display: none;
+    }
+
+    .library-bar-brand .library-bar-word {
+        display: none;
+    }
+}

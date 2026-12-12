@@ -526,9 +526,9 @@ export function openMyBooks(): void {
 export function escapeMyBooks(): void {
   const state = getState();
   if (state.view !== "mybooks") return;
-  // The PDF reader marks itself as a lightbox: Escape closes it first, then a
+  // The inline PDF reader marks itself open: Escape closes it first, then a
   // second press leaves the detail (the shell's handler sees the marker).
-  if (document.querySelector('[data-lightbox-open="true"]')) return;
+  if (document.querySelector('[data-reader-open="true"]')) return;
   if (state.myBooks.selectedKey) {
     selectMyBook(null);
     return;

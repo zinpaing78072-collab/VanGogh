@@ -140,9 +140,9 @@ export function App() {
 
           <MyMusicView hidden={view !== "mymusic"} collapsed={collapsed} />
 
-          <MyGamesView hidden={view !== "mygames"} />
+          <MyGamesView hidden={view !== "mygames"} collapsed={collapsed} />
 
-          <MyBooksView hidden={view !== "mybooks"} />
+          <MyBooksView hidden={view !== "mybooks"} collapsed={collapsed} />
 
           <MySearchesView hidden={view !== "searches"} />
 

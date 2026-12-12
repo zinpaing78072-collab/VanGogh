@@ -1,0 +1,57 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  READER_DEFAULTS,
+  readReaderPrefs,
+  resetReaderPrefsForTest,
+  writeReaderPrefs,
+} from "./readerPrefs";
+
+const KEY = "vangogh.pdf-reader";
+
+describe("reader preferences", () => {
+  beforeEach(() => resetReaderPrefsForTest());
+
+  it("starts from the defaults when nothing is stored", () => {
+    expect(readReaderPrefs()).toEqual(READER_DEFAULTS);
+  });
+
+  it("returns a fresh copy so callers cannot mutate the defaults", () => {
+    const first = readReaderPrefs();
+    first.paper = "original";
+    expect(readReaderPrefs()).toEqual(READER_DEFAULTS);
+  });
+
+  it("round-trips the chosen display settings", () => {
+    writeReaderPrefs({ fullWidth: true, paper: "light", layout: "page" });
+    expect(readReaderPrefs()).toEqual({ fullWidth: true, paper: "light", layout: "page" });
+  });
+
+  it("keeps the defaults when the stored entry is not JSON", () => {
+    window.localStorage.setItem(KEY, "{not json");
+    expect(readReaderPrefs()).toEqual(READER_DEFAULTS);
+  });
+
+  it("rejects unknown papers and layouts, keeping the rest", () => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ fullWidth: true, paper: "sepia", layout: "spread" })
+    );
+    expect(readReaderPrefs()).toEqual({
+      fullWidth: true,
+      paper: READER_DEFAULTS.paper,
+      layout: READER_DEFAULTS.layout,
+    });
+  });
+
+  it("ignores a non-boolean width", () => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ fullWidth: "yes", paper: "original", layout: "page" })
+    );
+    expect(readReaderPrefs()).toEqual({
+      fullWidth: false,
+      paper: "original",
+      layout: "page",
+    });
+  });
+});

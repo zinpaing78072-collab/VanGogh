@@ -4654,16 +4654,28 @@ const TESTS = [
                 visible: !document.getElementById("myGamesView").classList.contains("hidden"),
                 browseHidden: document.getElementById("browseView").classList.contains("hidden"),
                 appHeader: !!document.querySelector(".app-header"),
-                topbar: !!document.querySelector("#myGamesView .mg-topbar"),
+                topbar: !!document.querySelector("#myGamesView .library-bar"),
                 navActive: document.querySelector('#sidebarNav [data-nav="mygames"]')
                     .classList.contains("active"),
                 formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myGamesView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("games-add-toggle"),
                 cards: document.querySelectorAll("#myGamesView .mg-card[data-game]").length,
                 states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
                     .map((card) => card.dataset.state).join(","),
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
+
+            // The import routes live behind +, like My Music's add popover.
+            await click('#games-add-toggle');
+            await page.waitFor('!!document.getElementById("addGameFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("games-add-toggle").getAttribute("aria-expanded"),
+                folder: !!document.getElementById("addGameFolder")
+            })`));
+            await click('#games-add-toggle');
 
             // Every card carries its own Play control, so a session can start
             // from the grid without opening the detail first.
@@ -4846,6 +4858,10 @@ const TESTS = [
                 check("the destination has its own heading and no form reads active",
                     opened.topbar && opened.navActive && opened.formActive === 0,
                     opened.topbar + " / " + opened.navActive + " / " + opened.formActive),
+                check("the nav bar offers the install lanes and a + import popover",
+                    opened.lanes === "Installed,Playing,Needs setup"
+                        && opened.addToggle && add.open === "true" && add.folder,
+                    opened.lanes + " / + " + opened.addToggle + " / " + add.open),
                 check("every indexed row paints a card with its install state",
                     opened.cards === 3 && opened.states === "ready,unlinked,missing",
                     opened.cards + " / " + opened.states),
@@ -4932,18 +4948,30 @@ const TESTS = [
                 visible: !document.getElementById("myBooksView").classList.contains("hidden"),
                 browseHidden: document.getElementById("browseView").classList.contains("hidden"),
                 appHeader: !!document.querySelector(".app-header"),
-                topbar: !!document.querySelector("#myBooksView .mb-topbar"),
+                topbar: !!document.querySelector("#myBooksView .library-bar"),
                 navActive: document.querySelector('#sidebarNav [data-nav="mybooks"]')
                     .classList.contains("active"),
                 formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
-                addFile: !!document.getElementById("addBookFile"),
-                addFolder: !!document.getElementById("addBookFolder"),
+                lanes: [...document.querySelectorAll("#myBooksView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("books-add-toggle"),
                 cards: document.querySelectorAll("#myBooksView .mb-card[data-book]").length,
                 states: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
                     .map((card) => card.dataset.state).join(","),
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
+
+            // Both import routes live behind +, like My Music's add popover.
+            await click('#books-add-toggle');
+            await page.waitFor(
+                '!!document.getElementById("addBookFile") && !!document.getElementById("addBookFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("books-add-toggle").getAttribute("aria-expanded"),
+                file: !!document.getElementById("addBookFile"),
+                folder: !!document.getElementById("addBookFolder")
+            })`));
+            await click('#books-add-toggle');
 
             // The folder row is the one with more than one PDF to pick from.
             await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
@@ -5008,8 +5036,11 @@ const TESTS = [
                     opened.navActive && opened.formActive === 0,
                     opened.navActive + " / forms " + opened.formActive),
                 check("the shelf offers both import routes",
-                    opened.addFile && opened.addFolder,
-                    opened.addFile + " / " + opened.addFolder),
+                    add.open === "true" && add.file && add.folder,
+                    add.open + " / " + add.file + " / " + add.folder),
+                check("the nav bar carries the three reading lanes",
+                    opened.lanes === "Shelf,Reading,To read" && opened.addToggle,
+                    opened.lanes + " / + " + opened.addToggle),
                 check("every indexed row paints a card with its PDF state",
                     opened.cards === 3 && opened.states === "ready,ready,unlinked",
                     opened.cards + " / " + opened.states),

@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { clearMyBooksNotice, selectMyBook } from "../../app/actions";
+import {
+  clearMyBooksNotice,
+  openProfile,
+  openSettings,
+  selectMyBook,
+} from "../../app/actions";
 import { useStore } from "../../app/store";
 import type { LocalBook } from "../../app/types";
 import { chooseBookFile, chooseBookFolder } from "../../bridge/commands";
@@ -18,6 +23,7 @@ import {
   progressLabel,
   sortBooks,
 } from "../../lib/myBooks";
+import { LibraryNavBar } from "../shell/LibraryNavBar";
 import { MyBookDetail } from "./MyBookDetail";
 
 /**
@@ -26,42 +32,28 @@ import { MyBookDetail } from "./MyBookDetail";
  * A row is either a catalogue book (added from its detail page) or a direct
  * import of one PDF / a folder of PDFs. Nothing is copied: the row references
  * the file where it lives, and the reader fetches it from the loopback server.
- * The grid is the library; a card opens its own reading detail, which owns the
- * PDF picker and the reader.
+ * The nav bar switches the shelf's lane, carries the + import popover and the
+ * account menu, and stays above an open book too. The grid is the library; a
+ * card opens its own reading detail, which owns the PDF picker and the reader.
  *
  * Both import routes use the native picker. The page sends the chosen path
  * once; every later read addresses the row by key and the file comes from the
  * database.
  */
 
-const FILE = (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M6 2h8l4 4v16H6z" />
-    <path d="M14 2v4h4M9 13h6M9 17h6" />
-  </svg>
-);
+type BookLane = "shelf" | "reading" | "unread";
 
-const FOLDER = (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z" />
-  </svg>
-);
+const LANES: { id: BookLane; label: string }[] = [
+  { id: "shelf", label: "Shelf" },
+  { id: "reading", label: "Reading" },
+  { id: "unread", label: "To read" },
+];
+
+const LANE_TITLES: Record<BookLane, string> = {
+  shelf: "Your shelf",
+  reading: "Reading now",
+  unread: "To read",
+};
 
 function CardArt({ book }: { book: LocalBook }) {
   const [failed, setFailed] = useState(false);
@@ -115,7 +107,7 @@ function Card({ book, onOpen }: { book: LocalBook; onOpen: () => void }) {
   );
 }
 
-export function MyBooksView({ hidden }: { hidden: boolean }) {
+export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
   useMyBooks();
   const status = useStore((state) => state.myBooks.status);
   const error = useStore((state) => state.myBooks.error);
@@ -123,10 +115,39 @@ export function MyBooksView({ hidden }: { hidden: boolean }) {
   const rows = useStore((state) => state.myBooks.rows);
   const selected = useSelectedBook();
   const [adding, setAdding] = useState<"file" | "folder" | null>(null);
+  const [lane, setLane] = useState<BookLane>("shelf");
 
-  const visible = sortBooks(rows);
+  const sorted = sortBooks(rows);
   const unlinked = rows.filter((row) => row.state !== "ready").length;
-  const reading = rows.filter((row) => row.lastPage > 0).length;
+  const reading = rows.filter((row) => row.lastPage > 0 && row.progress < 1).length;
+  const unread = rows.filter((row) => row.lastPage === 0).length;
+  const visible = sorted.filter((row) =>
+    lane === "reading"
+      ? row.lastPage > 0 && row.progress < 1
+      : lane === "unread"
+        ? row.lastPage === 0
+        : true
+  );
+
+  const summary = rows.length
+    ? lane === "reading"
+      ? `${reading} book${reading === 1 ? "" : "s"} in progress`
+      : lane === "unread"
+        ? `${unread} book${unread === 1 ? "" : "s"} waiting to be opened`
+        : `${rows.length} book${rows.length === 1 ? "" : "s"}` +
+          (reading ? ` · ${reading} in progress` : "") +
+          (unlinked ? ` · ${unlinked} needing a PDF` : " · every book ready")
+    : "PDFs on this machine, indexed in place.";
+
+  const emptyCopy =
+    lane === "reading"
+      ? { title: "Nothing in progress", text: "Open a book and the reader records the page it stops on." }
+      : lane === "unread"
+        ? { title: "Every book is started", text: "Open a book to begin; its page is remembered from then on." }
+        : {
+            title: error ? "The index is unavailable" : "No books yet",
+            text: "Add a PDF or a folder of PDFs, or open a book from the Books form and press Add to My Books.",
+          };
 
   const addFile = async () => {
     setAdding("file");
@@ -153,66 +174,93 @@ export function MyBooksView({ hidden }: { hidden: boolean }) {
   };
 
   return (
-    <main className={cn("container", "mb-container", hidden && "hidden")} id="myBooksView">
-      {error ? (
-        <div className="mb-message mb-message-error" id="myBooksError">
-          <strong>Could not load My Books</strong>
-          <span>{error}</span>
-        </div>
-      ) : null}
+    <section className={cn("mb-view", hidden && "hidden")} id="myBooksView">
+      <LibraryNavBar
+        tag="BOOKS"
+        label="My Books"
+        collapsed={collapsed}
+        items={LANES.map((item) => ({
+          ...item,
+          count:
+            item.id === "shelf" ? rows.length : item.id === "reading" ? reading : unread,
+        }))}
+        active={lane}
+        onSelect={(id) => setLane(id as BookLane)}
+        onHome={() => setLane("shelf")}
+        add={{
+          label: "Add books",
+          eyebrow: "ADD TO MY BOOKS",
+          heading: "Add a PDF or a folder",
+          actions: [
+            {
+              id: "addBookFile",
+              label: adding === "file" ? "Adding…" : "Add a PDF",
+              hint: "One file, referenced where it lives",
+              disabled: adding !== null,
+              primary: true,
+              onClick: () => void addFile(),
+            },
+            {
+              id: "addBookFolder",
+              label: adding === "folder" ? "Adding…" : "Add a folder",
+              hint: "Every PDF inside becomes a shelf row",
+              disabled: adding !== null,
+              onClick: () => void addFolder(),
+            },
+          ],
+          note: adding
+            ? "Waiting for the picker…"
+            : "Folders are scanned recursively; nothing is copied into the app.",
+        }}
+        notes={[
+          {
+            title: rows.length ? "Local library indexed" : "No PDFs indexed yet",
+            text: rows.length
+              ? `${rows.length} book${rows.length === 1 ? "" : "s"} · ${reading} in progress`
+              : "Add a PDF with +. Every row references the file where it lives.",
+            time: "now",
+          },
+          {
+            title: "Add books with +",
+            text: "A PDF or a folder of PDFs is linked in place; reading progress stays with the row.",
+            time: "tip",
+          },
+        ]}
+        onProfile={openProfile}
+        onSettings={openSettings}
+      />
 
-      {notice ? (
-        <div className="mb-message" id="myBooksNotice" role="status">
-          <span>{notice}</span>
-          <button type="button" className="mb-message-close" onClick={clearMyBooksNotice}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
+      <main className="container mb-container">
+        {error ? (
+          <div className="mb-message mb-message-error" id="myBooksError">
+            <strong>Could not load My Books</strong>
+            <span>{error}</span>
+          </div>
+        ) : null}
 
-      {selected ? (
-        <MyBookDetail key={selected.key} book={selected} />
-      ) : (
-        <>
-          <header className="mb-topbar">
-            <div className="mb-topbar-copy">
+        {notice ? (
+          <div className="mb-message" id="myBooksNotice" role="status">
+            <span>{notice}</span>
+            <button type="button" className="mb-message-close" onClick={clearMyBooksNotice}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
+        {selected ? (
+          <MyBookDetail key={selected.key} book={selected} />
+        ) : (
+          <section className="mb-library" aria-labelledby="mbLibraryHeading">
+            <header className="mb-shelf-head">
               <p className="mb-kicker">Library</p>
               <h1 className="mb-title">My Books</h1>
-              <p className="mb-sub">
-                {rows.length
-                  ? `${rows.length} book${rows.length === 1 ? "" : "s"}` +
-                    (reading ? ` · ${reading} in progress` : "") +
-                    (unlinked ? ` · ${unlinked} needing a PDF` : " · every book ready")
-                  : "PDFs on this machine, indexed in place."}
+              <p className="mb-sub" id="mbShelfSummary">
+                {summary}
               </p>
-            </div>
-            <div className="mb-topbar-actions">
-              <button
-                type="button"
-                className="mb-action mb-action-primary"
-                id="addBookFile"
-                disabled={adding !== null}
-                onClick={() => void addFile()}
-              >
-                {FILE}
-                {adding === "file" ? "Adding…" : "Add a PDF"}
-              </button>
-              <button
-                type="button"
-                className="mb-action"
-                id="addBookFolder"
-                disabled={adding !== null}
-                onClick={() => void addFolder()}
-              >
-                {FOLDER}
-                {adding === "folder" ? "Adding…" : "Add a folder"}
-              </button>
-            </div>
-          </header>
+            </header>
 
-          <section className="mb-library" aria-labelledby="mbLibraryHeading">
             <h2 className="mb-library-heading" id="mbLibraryHeading">
-              Your shelf
+              {LANE_TITLES[lane]}
               <span>{visible.length}</span>
             </h2>
 
@@ -232,11 +280,8 @@ export function MyBooksView({ hidden }: { hidden: boolean }) {
 
             {status !== "loading" && visible.length === 0 ? (
               <div className="mb-empty" id="myBooksEmpty">
-                <strong>{error ? "The index is unavailable" : "No books yet"}</strong>
-                <p>
-                  Add a PDF or a folder of PDFs, or open a book from the Books form and press{" "}
-                  <b>Add to My Books</b>.
-                </p>
+                <strong>{emptyCopy.title}</strong>
+                <p>{emptyCopy.text}</p>
               </div>
             ) : null}
 
@@ -248,8 +293,8 @@ export function MyBooksView({ hidden }: { hidden: boolean }) {
               </div>
             ) : null}
           </section>
-        </>
-      )}
-    </main>
+        )}
+      </main>
+    </section>
   );
 }

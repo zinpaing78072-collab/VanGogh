@@ -10,21 +10,9 @@
     padding-top: 20px;
 }
 
-.mg-topbar {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 20px;
-    padding: 18px 22px;
+.mg-shelf-head {
+    padding: 2px 2px 0;
     margin-bottom: 18px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    backdrop-filter: var(--blur-glass);
-}
-
-.mg-topbar-copy {
-    min-width: 0;
 }
 
 .mg-kicker {
@@ -46,12 +34,6 @@
     margin: 6px 0 0;
     font-size: 13px;
     color: var(--text-muted);
-}
-
-.mg-topbar-actions {
-    display: flex;
-    gap: 10px;
-    flex: 0 0 auto;
 }
 
 /* ------------------------------------------------------------- actions */
@@ -894,11 +876,6 @@
 }
 
 @media (max-width: 640px) {
-    .mg-topbar {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
     .mg-grid {
         grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     }

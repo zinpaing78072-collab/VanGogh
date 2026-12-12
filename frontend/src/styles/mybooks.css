@@ -14,21 +14,9 @@
     padding-top: 20px;
 }
 
-.mb-topbar {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 20px;
-    padding: 18px 22px;
+.mb-shelf-head {
+    padding: 2px 2px 0;
     margin-bottom: 18px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    backdrop-filter: var(--blur-glass);
-}
-
-.mb-topbar-copy {
-    min-width: 0;
 }
 
 .mb-kicker {
@@ -50,13 +38,6 @@
     margin: 6px 0 0;
     font-size: 13px;
     color: var(--text-muted);
-}
-
-.mb-topbar-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    flex: 0 0 auto;
 }
 
 /* ------------------------------------------------------------- actions */
@@ -771,16 +752,19 @@
 /* -------------------------------------------------------------- reader */
 
 .mb-reader {
-    position: fixed;
-    inset: 0;
-    z-index: 320;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    margin-bottom: 18px;
+    overflow: hidden;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    scroll-margin-top: 84px;
     animation: mbIn 0.22s ease backwards;
 }
 
 .mb-reader-bar {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -901,12 +885,143 @@
     border-color: var(--danger);
 }
 
+/* ------------------------------------------------------ reader settings */
+
+.mb-reader-settings-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+
+.mb-reader-settings-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mb-reader-settings-btn svg {
+    width: 17px;
+    height: 17px;
+}
+
+.mb-reader-settings-btn:hover,
+.mb-reader-settings-btn.is-active {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.mb-reader-settings {
+    position: absolute;
+    top: calc(100% + 10px);
+    right: 0;
+    z-index: 40;
+    width: min(300px, calc(100vw - 24px));
+    padding: 14px;
+    background: var(--panel-firm-a88);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    backdrop-filter: var(--blur-glass);
+    box-shadow: 0 26px 60px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.mb-reader-settings-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.mb-reader-settings-head h2 {
+    margin-top: 2px;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.mb-reader-setting {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 0;
+    border-top: 1px solid var(--border);
+}
+
+.mb-reader-setting-label {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mb-reader-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-soft);
+    cursor: pointer;
+}
+
+.mb-reader-check input {
+    accent-color: var(--accent);
+}
+
+.mb-reader-choice {
+    display: flex;
+    gap: 4px;
+    padding: 2px;
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.mb-reader-choice button {
+    flex: 1 1 auto;
+    padding: 6px 8px;
+    font: inherit;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: calc(var(--radius) - 2px);
+    cursor: pointer;
+}
+
+.mb-reader-choice button:hover {
+    color: var(--text);
+    background: var(--panel-hover);
+}
+
+.mb-reader-choice button.is-active {
+    color: var(--text);
+    background: var(--accent-a12);
+    border-color: var(--border-strong);
+}
+
+.mb-reader-setting-note {
+    margin: 8px 0 0;
+    font-size: 10.5px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
 .mb-reader-scroll {
     position: relative;
     flex: 1 1 auto;
+    width: 100%;
+    height: clamp(420px, 74vh, 960px);
     overflow: auto;
-    padding: 20px;
+    padding: 16px;
     text-align: center;
+    background: var(--panel-inset);
 }
 
 .mb-reader-canvas {
@@ -919,10 +1034,20 @@
     filter: var(--book-page-filter, sepia(0.12) saturate(0.96) contrast(1.01));
 }
 
+/* The settings popover's paper choice overrides the skin's grade. */
+.mb-reader[data-paper="light"] .mb-reader-canvas {
+    filter: brightness(1.04) contrast(1.02);
+}
+
+.mb-reader[data-paper="original"] .mb-reader-canvas {
+    filter: none;
+}
+
 .mb-reader-busy {
-    position: fixed;
-    right: 22px;
-    bottom: 20px;
+    position: sticky;
+    bottom: 4px;
+    display: inline-block;
+    margin-top: 8px;
     padding: 6px 12px;
     font-size: 11px;
     letter-spacing: 0.08em;
@@ -939,7 +1064,7 @@
     align-items: center;
     gap: 10px;
     max-width: 460px;
-    margin: 12vh auto 0;
+    margin: 40px auto;
     padding: 28px 26px;
     text-align: center;
     background: var(--panel);
@@ -997,20 +1122,6 @@ html[data-theme="liquidneonalt"] {
 }
 
 @media (max-width: 640px) {
-    .mb-topbar {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    .mb-topbar-actions {
-        justify-content: stretch;
-    }
-
-    .mb-topbar-actions .mb-action {
-        flex: 1 1 auto;
-        justify-content: center;
-    }
-
     .mb-grid {
         grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     }

@@ -9,6 +9,7 @@ import "./styles/profile.css";
 import "./styles/library.css";
 import "./styles/mygames.css";
 import "./styles/mybooks.css";
+import "./styles/library-bar.css";
 import "./styles/searches.css";
 import "./styles/music-prototype.css";
 import { createRoot } from "react-dom/client";

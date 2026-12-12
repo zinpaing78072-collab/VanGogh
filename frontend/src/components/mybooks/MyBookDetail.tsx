@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { noticeMyBooks, selectMyBook } from "../../app/actions";
 import { useStore } from "../../app/store";
 import type { LocalBook, LocalBookFile } from "../../app/types";
@@ -83,11 +83,19 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
   const [filesLoading, setFilesLoading] = useState(false);
   const [coverFailed, setCoverFailed] = useState(false);
   const [readerOpen, setReaderOpen] = useState(false);
+  const readerRef = useRef<HTMLDivElement>(null);
 
   const ready = book.state === "ready";
   const cover = Boolean(book.coverUrl) && !coverFailed;
   const meta = [book.author, book.year ? String(book.year) : ""].filter(Boolean).join(" · ");
   const readUrl = ready && book.file ? readerUrl(baseUrl, book.file) : "";
+
+  // Opening the reader scrolls it under the sticky bar. The detail tiles stay
+  // below, so the page never feels like it left the book.
+  useEffect(() => {
+    if (!readerOpen) return;
+    readerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [readerOpen]);
 
   // The picker belongs to the file: reload when the linked file or folder
   // changes (a re-link replaces every entry), never on a progress reload.
@@ -180,6 +188,21 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
         <span className="mb-detail-source">Local PDF · nothing is copied</span>
       </div>
 
+      {readerOpen && readUrl ? (
+        <div className="mb-reader-wrap" ref={readerRef}>
+          <PdfReader
+            key={book.key}
+            url={readUrl}
+            title={book.title}
+            initialPage={resumePage(book)}
+            onClose={() => setReaderOpen(false)}
+            onSave={(page, pageCount) => {
+              void saveBookProgress(book.key, page, pageCount);
+            }}
+          />
+        </div>
+      ) : null}
+
       <div className="mb-bento">
         <div className="mb-tile mb-tile-cover mb-hero">
           <div className="mb-hero-cover">
@@ -219,18 +242,21 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
               className="mb-action mb-action-primary mb-read"
               data-action="read"
               disabled={!readUrl || busy !== null}
+              aria-expanded={readerOpen}
               title={
                 readUrl
-                  ? `Read ${book.title}`
+                  ? readerOpen
+                    ? "Close the reader"
+                    : `Read ${book.title}`
                   : book.file
                     ? "The reader server did not start"
                     : STATE_HINTS[book.state]
               }
-              aria-label={`Read ${book.title}`}
-              onClick={() => setReaderOpen(true)}
+              aria-label={readerOpen ? "Close reader" : `Read ${book.title}`}
+              onClick={() => setReaderOpen((open) => !open)}
             >
               {READ}
-              {book.lastPage > 0 ? "Continue reading" : "Read"}
+              {readerOpen ? "Close reader" : book.lastPage > 0 ? "Continue reading" : "Read"}
             </button>
             <button
               type="button"
@@ -393,19 +419,6 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
         My Books references each PDF where it lives. Removing a row never deletes or moves the
         file, and reading progress stays with the row.
       </p>
-
-      {readerOpen && readUrl ? (
-        <PdfReader
-          key={book.key}
-          url={readUrl}
-          title={book.title}
-          initialPage={resumePage(book)}
-          onClose={() => setReaderOpen(false)}
-          onSave={(page, pageCount) => {
-            void saveBookProgress(book.key, page, pageCount);
-          }}
-        />
-      ) : null}
     </article>
   );
 }

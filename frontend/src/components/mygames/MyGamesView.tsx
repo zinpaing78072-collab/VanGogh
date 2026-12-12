@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { clearMyGamesNotice, selectMyGame } from "../../app/actions";
+import {
+  clearMyGamesNotice,
+  openProfile,
+  openSettings,
+  selectMyGame,
+} from "../../app/actions";
 import { useStore } from "../../app/store";
 import type { LocalGame } from "../../app/types";
 import { chooseGameFolder } from "../../bridge/commands";
@@ -20,35 +25,37 @@ import {
   playtimeLabel,
   sortGames,
 } from "../../lib/myGames";
+import { LibraryNavBar } from "../shell/LibraryNavBar";
 import { MyGameDetail } from "./MyGameDetail";
 
 /**
  * My Games — the local install library.
  *
  * The My Music pattern for games, without a media server: rows reference the
- * install folder where it lives, and nothing is copied. The grid is the
- * library; a card opens its own Steam-style detail page (not the IGDB
- * catalogue detail), where Play, the install paths and the tracked total
- * playtime live.
+ * install folder where it lives, and nothing is copied. The nav bar switches
+ * the shelf's lane and carries the + install popover and the account menu; it
+ * stays above an open game too. The grid is the library; a card opens its own
+ * Steam-style detail page (not the IGDB catalogue detail), where Play, the
+ * install paths and the tracked total playtime live.
  *
  * The install folder is chosen through the native picker; the page sends that
  * path to link and, for Play, only the row key — the executable always comes
  * from the database.
  */
 
-const FOLDER = (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h4l2 2.5h7A2.5 2.5 0 0 1 21 10v7.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z" />
-  </svg>
-);
+type GameLane = "installed" | "playing" | "setup";
+
+const LANES: { id: GameLane; label: string }[] = [
+  { id: "installed", label: "Installed" },
+  { id: "playing", label: "Playing" },
+  { id: "setup", label: "Needs setup" },
+];
+
+const LANE_TITLES: Record<GameLane, string> = {
+  installed: "Installed games",
+  playing: "Now playing",
+  setup: "Needs setup",
+};
 
 const PLAY = (
   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -166,7 +173,7 @@ function Card({
   );
 }
 
-export function MyGamesView({ hidden }: { hidden: boolean }) {
+export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
   useMyGames();
   const status = useStore((state) => state.myGames.status);
   const error = useStore((state) => state.myGames.error);
@@ -175,10 +182,36 @@ export function MyGamesView({ hidden }: { hidden: boolean }) {
   const selected = useSelectedGame();
   const [adding, setAdding] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [lane, setLane] = useState<GameLane>("installed");
 
-  const visible = sortGames(rows);
+  const sorted = sortGames(rows);
   const unlinked = rows.filter((row) => row.state !== "ready").length;
   const anyRunning = rows.some((row) => row.running);
+  const visible = sorted.filter((row) =>
+    lane === "playing" ? row.running : lane === "setup" ? row.state !== "ready" : true
+  );
+
+  const summary = rows.length
+    ? lane === "playing"
+      ? anyRunning
+        ? "One game is running · Stop ends it and saves the playtime"
+        : "Nothing running · press Play on a card"
+      : lane === "setup"
+        ? `${unlinked} game${unlinked === 1 ? "" : "s"} needing setup`
+        : `${rows.length} game${rows.length === 1 ? "" : "s"}` +
+          (anyRunning ? " · 1 running" : "") +
+          (unlinked ? ` · ${unlinked} needing setup` : " · every install ready")
+    : "Games installed on this machine, indexed in place.";
+
+  const emptyCopy =
+    lane === "playing"
+      ? { title: "Nothing running", text: "Press Play on a ready game and it appears here while it is live." }
+      : lane === "setup"
+        ? { title: "Every install is ready", text: "A row lands here when its folder or launch file needs linking." }
+        : {
+            title: error ? "The index is unavailable" : "No games yet",
+            text: "Add an install folder, or open a game from the Games form and press Add to My Games.",
+          };
 
   // While a launch is alive, re-read the index so the running flag clears when
   // the process exits and the playtime total catches up with the flushes.
@@ -217,55 +250,86 @@ export function MyGamesView({ hidden }: { hidden: boolean }) {
   };
 
   return (
-    <main className={cn("container", "mg-container", hidden && "hidden")} id="myGamesView">
-      {error ? (
-        <div className="mg-message mg-message-error" id="myGamesError">
-          <strong>Could not load My Games</strong>
-          <span>{error}</span>
-        </div>
-      ) : null}
+    <section className={cn("mg-view", hidden && "hidden")} id="myGamesView">
+      <LibraryNavBar
+        tag="GAMES"
+        label="My Games"
+        collapsed={collapsed}
+        items={LANES.map((item) => ({
+          ...item,
+          count:
+            item.id === "installed" ? rows.length : item.id === "playing" ? (anyRunning ? 1 : 0) : unlinked,
+        }))}
+        active={lane}
+        onSelect={(id) => setLane(id as GameLane)}
+        onHome={() => setLane("installed")}
+        add={{
+          label: "Add a game",
+          eyebrow: "ADD TO MY GAMES",
+          heading: "Add an install folder",
+          actions: [
+            {
+              id: "addGameFolder",
+              label: adding ? "Adding…" : "Add a folder",
+              hint: "The install is referenced where it lives",
+              disabled: adding,
+              primary: true,
+              onClick: () => void addFolder(),
+            },
+          ],
+          note: adding
+            ? "Waiting for the picker…"
+            : "Launch files are detected inside the folder; nothing is copied into the app.",
+        }}
+        notes={[
+          {
+            title: rows.length ? "Install index ready" : "No games indexed yet",
+            text: rows.length
+              ? `${rows.length} game${rows.length === 1 ? "" : "s"} · ${anyRunning ? "one running" : "none running"}`
+              : "Add an install folder with +. Each row references the folder in place.",
+            time: "now",
+          },
+          {
+            title: "One game at a time",
+            text: "A ready row starts its recorded launch file; Stop ends it and folds the time into the total.",
+            time: "tip",
+          },
+        ]}
+        onProfile={openProfile}
+        onSettings={openSettings}
+      />
 
-      {notice ? (
-        <div className="mg-message" id="myGamesNotice" role="status">
-          <span>{notice}</span>
-          <button type="button" className="mg-message-close" onClick={clearMyGamesNotice}>
-            Dismiss
-          </button>
-        </div>
-      ) : null}
+      <main className="container mg-container">
+        {error ? (
+          <div className="mg-message mg-message-error" id="myGamesError">
+            <strong>Could not load My Games</strong>
+            <span>{error}</span>
+          </div>
+        ) : null}
 
-      {selected ? (
-        <MyGameDetail key={selected.key} game={selected} />
-      ) : (
-        <>
-          <header className="mg-topbar">
-            <div className="mg-topbar-copy">
+        {notice ? (
+          <div className="mg-message" id="myGamesNotice" role="status">
+            <span>{notice}</span>
+            <button type="button" className="mg-message-close" onClick={clearMyGamesNotice}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
+
+        {selected ? (
+          <MyGameDetail key={selected.key} game={selected} />
+        ) : (
+          <section className="mg-library" aria-labelledby="mgLibraryHeading">
+            <header className="mg-shelf-head">
               <p className="mg-kicker">Library</p>
               <h1 className="mg-title">My Games</h1>
-              <p className="mg-sub">
-                {rows.length
-                  ? `${rows.length} game${rows.length === 1 ? "" : "s"}` +
-                    (unlinked ? ` · ${unlinked} needing setup` : " · every install ready")
-                  : "Games installed on this machine, indexed in place."}
+              <p className="mg-sub" id="mgShelfSummary">
+                {summary}
               </p>
-            </div>
-            <div className="mg-topbar-actions">
-              <button
-                type="button"
-                className="mg-action mg-action-primary"
-                id="addGameFolder"
-                disabled={adding}
-                onClick={() => void addFolder()}
-              >
-                {FOLDER}
-                {adding ? "Adding…" : "Add a folder"}
-              </button>
-            </div>
-          </header>
+            </header>
 
-          <section className="mg-library" aria-labelledby="mgLibraryHeading">
             <h2 className="mg-library-heading" id="mgLibraryHeading">
-              Installed games
+              {LANE_TITLES[lane]}
               <span>{visible.length}</span>
             </h2>
 
@@ -285,11 +349,8 @@ export function MyGamesView({ hidden }: { hidden: boolean }) {
 
             {status !== "loading" && visible.length === 0 ? (
               <div className="mg-empty" id="myGamesEmpty">
-                <strong>{error ? "The index is unavailable" : "No games yet"}</strong>
-                <p>
-                  Add an install folder, or open a game from the Games form and press{" "}
-                  <b>Add to My Games</b>.
-                </p>
+                <strong>{emptyCopy.title}</strong>
+                <p>{emptyCopy.text}</p>
               </div>
             ) : null}
 
@@ -309,8 +370,8 @@ export function MyGamesView({ hidden }: { hidden: boolean }) {
               </div>
             ) : null}
           </section>
-        </>
-      )}
-    </main>
+        )}
+      </main>
+    </section>
   );
 }
