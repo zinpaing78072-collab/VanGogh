@@ -9,12 +9,15 @@ import {
   closeSettings,
   escapeMyGames,
   escapeProfile,
+  openCreate,
   openFavorites,
   openLibrary,
   openMyGames,
   openMyMusic,
+  openProjects,
   openSearches,
   openSettings,
+  guardCreateExit,
 } from "./actions";
 import { navDomain, navHome } from "./navigation";
 import { useStore } from "./store";
@@ -24,6 +27,7 @@ import { useDetail } from "../hooks/useDetail";
 import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
 import { useSavedSearches } from "../hooks/useSavedSearches";
+import { useCreate } from "../hooks/useCreate";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
 import { Sidebar } from "../components/shell/Sidebar";
@@ -40,6 +44,11 @@ import { SavedSearchView } from "../components/searches/SavedSearchView";
 import { FloatingPlayer } from "../components/mymusic/FloatingPlayer";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MyGamesView } from "../components/mygames/MyGamesView";
+import { CreateView } from "../components/create/CreateView";
+import { ProjectsView } from "../components/create/ProjectsView";
+import { ProjectView } from "../components/create/ProjectView";
+import { ArtifactView } from "../components/create/ArtifactView";
+import { CreateDiscardDialog } from "../components/create/CreateDiscardDialog";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -62,6 +71,8 @@ export function App() {
   useLibrary();
   // One saved-search read per page load: the list and the sidebar count.
   useSavedSearches();
+  // Create's project list and its generation drains.
+  useCreate();
 
   useEscape(closeSettings, view === "settings");
   // Profile's Escape is two-stage: close the editor, then the page.
@@ -102,14 +113,16 @@ export function App() {
           activeDomain={domain}
           view={view}
           homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
-          onHome={navHome}
-          onSelect={navDomain}
-          onSettings={openSettings}
-          onLibrary={openLibrary}
-          onFavorites={openFavorites}
-          onMyMusic={openMyMusic}
-          onMyGames={openMyGames}
-          onSearches={openSearches}
+          onHome={() => guardCreateExit(navHome)}
+          onSelect={(key) => guardCreateExit(() => navDomain(key))}
+          onSettings={() => guardCreateExit(openSettings)}
+          onLibrary={(favoritesOnly) => guardCreateExit(() => openLibrary(favoritesOnly))}
+          onFavorites={() => guardCreateExit(openFavorites)}
+          onMyMusic={() => guardCreateExit(openMyMusic)}
+          onMyGames={() => guardCreateExit(openMyGames)}
+          onSearches={() => guardCreateExit(openSearches)}
+          onCreate={openCreate}
+          onProjects={openProjects}
           searchesCount={searchesCount}
         />
 
@@ -120,7 +133,11 @@ export function App() {
           {view !== "mymusic" &&
             view !== "mygames" &&
             view !== "searches" &&
-            view !== "searchset" && <Header domain={domain} />}
+            view !== "searchset" &&
+            view !== "create" &&
+            view !== "projects" &&
+            view !== "project" &&
+            view !== "artifact" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 
@@ -139,6 +156,14 @@ export function App() {
           <MySearchesView hidden={view !== "searches"} />
 
           <SavedSearchView hidden={view !== "searchset"} />
+
+          <CreateView hidden={view !== "create"} />
+
+          <ProjectsView hidden={view !== "projects"} />
+
+          <ProjectView hidden={view !== "project"} />
+
+          <ArtifactView hidden={view !== "artifact"} />
 
           <SettingsView hidden={view !== "settings"} />
 
@@ -182,6 +207,7 @@ export function App() {
       </div>
 
       <FloatingPlayer />
+      <CreateDiscardDialog />
     </>
   );
 }

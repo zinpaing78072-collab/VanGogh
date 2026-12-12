@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type {
   AppState,
   BrowseState,
+  CreateState,
   DomainKey,
   HomeState,
   MyGamesState,
@@ -58,6 +59,43 @@ export function emptyHome(): HomeState {
   };
 }
 
+export function emptyCreate(): CreateState {
+  return {
+    status: "idle",
+    projects: [],
+    root: "",
+    error: null,
+    seeds: [],
+    template: null,
+    angle: "",
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    lastUsed: "",
+    seedFilter: "all",
+    notice: "",
+    noticeKind: "",
+    generating: false,
+    generation: 0,
+    failure: null,
+    artifact: {
+      status: "idle",
+      path: "",
+      concept: null,
+      dirty: false,
+      conflict: false,
+      adjustBusy: false,
+      adjustGeneration: 0,
+      adjustNote: "",
+      error: null,
+      notice: "",
+    },
+    filterKind: "all",
+    projectName: "",
+    discardOpen: false,
+  };
+}
+
 export function emptyMyGames(): MyGamesState {
   return {
     status: "idle",
@@ -111,6 +149,7 @@ export function initialState(): AppState {
     },
     home: emptyHome(),
     myGames: emptyMyGames(),
+    create: emptyCreate(),
     searches: {
       status: "idle",
       entries: [],

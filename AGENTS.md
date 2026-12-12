@@ -103,6 +103,7 @@ rules.
 | My Lists queue and storage mapping | `docs/my-lists.md` |
 | Favorites shelves and their storage | `docs/collections.md` |
 | My Searches: frozen sets and their storage | `docs/my-searches.md` |
+| Create, projects and concept Markdown | `docs/create.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |
 | IGDB auth, rate limits, multiquery | `docs/igdb-domain.md` |
 | IGDB transport: dead DNS edges, OkHttp timeouts | `docs/igdb-transport.md` |

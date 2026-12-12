@@ -1,8 +1,13 @@
 import { invoke } from "./bridge";
 import { DOMAINS } from "./domains";
 import type {
+  ActionReply,
+  AdjustDraft,
   Book,
   CollectionAccent,
+  ConceptReply,
+  CreateDraft,
+  CreateReply,
   DataReply,
   DetailReply,
   Game,
@@ -22,7 +27,9 @@ import type {
   LocalTagsReply,
   LlmSettingsReply,
   Movie,
+  ProjectsReply,
   QueryKind,
+  SaveDraft,
   SavedSearchDraft,
   SavedSearchReply,
   Song,
@@ -432,4 +439,45 @@ export function loadSavedSearches(): Promise<SavedSearchReply> {
 /** Create, replace or update one entry; the reply is the whole list again. */
 export function saveSavedSearch(draft: SavedSearchDraft): Promise<SavedSearchReply> {
   return invoke("saveSavedSearch", draft);
+}
+
+// ------------------------------------------------------------------- create
+
+/** Every project folder that holds at least one concept, newest first. */
+export function loadProjects(): Promise<ProjectsReply> {
+  return invoke("loadProjects", {});
+}
+
+/** Kick off one model call; the reply is the drain generation. */
+export function requestCreate(draft: CreateDraft): Promise<number> {
+  return invoke("requestCreate", draft);
+}
+
+export function pollCreate(generation: number): Promise<CreateReply> {
+  return invoke("pollCreate", { generation });
+}
+
+/** Rewrite the whole file in place; no history is kept. */
+export function requestAdjust(draft: AdjustDraft): Promise<number> {
+  return invoke("requestAdjust", draft);
+}
+
+export function pollAdjust(generation: number): Promise<CreateReply> {
+  return invoke("pollAdjust", { generation });
+}
+
+export function loadConcept(path: string): Promise<ConceptReply> {
+  return invoke("loadConcept", { path });
+}
+
+export function saveConcept(draft: SaveDraft): Promise<ConceptReply> {
+  return invoke("saveConcept", draft);
+}
+
+export function deleteConcept(path: string): Promise<ActionReply> {
+  return invoke("deleteConcept", { path });
+}
+
+export function revealConcept(path: string): Promise<ActionReply> {
+  return invoke("revealConcept", { path });
 }
