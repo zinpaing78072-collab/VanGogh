@@ -37,7 +37,7 @@ class StorageSchemaTest {
         assertTrue(tables.containsAll(List.of(
                         "user", "item", "saved", "search", "search_item",
                         "collection", "collection_item", "local_song", "local_game",
-                        "local_game_launch", "password_reset", "session")),
+                        "local_game_launch", "local_book", "password_reset", "session")),
                 tables.toString());
 
         List<String> itemColumns = database.read(context -> context

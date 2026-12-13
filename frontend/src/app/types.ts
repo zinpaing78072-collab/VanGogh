@@ -8,6 +8,8 @@ import type {
   LibraryForm,
   LibraryItem,
   LibraryStatus,
+  LocalBook,
+  LocalBookFile,
   LocalGame,
   LocalGameLaunchFile,
   Movie,
@@ -26,6 +28,8 @@ export type {
   LibraryStatus,
   Collection,
   HomeSeed,
+  LocalBook,
+  LocalBookFile,
   LocalGame,
   LocalGameLaunchFile,
   SavedSearch,
@@ -50,6 +54,7 @@ export type ViewKind =
   | "collection"
   | "mymusic"
   | "mygames"
+  | "mybooks"
   | "searches"
   | "searchset";
 
@@ -215,6 +220,23 @@ export interface MyGamesState {
 }
 
 /**
+ * My Books: the local PDF index. Rows are IPC-backed; the selected key is page
+ * state so reopening the destination restores the same book detail, and the
+ * base URL is the loopback reader server's tokenized prefix.
+ */
+export interface MyBooksState {
+  status: Status;
+  rows: LocalBook[];
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the reader server failed. */
+  baseUrl: string;
+  /** The open detail's row key; null shows the library grid. */
+  selectedKey: string | null;
+  /** One line above the grid: a link/read failure that is not a load error. */
+  notice: string;
+}
+
+/**
  * My Searches: the saved result sets and the one set page.
  *
  * The list is read once at launch from `searches.json`; a save or an update
@@ -258,5 +280,6 @@ export interface AppState {
   library: LibraryState;
   home: HomeState;
   myGames: MyGamesState;
+  myBooks: MyBooksState;
   searches: SearchesState;
 }

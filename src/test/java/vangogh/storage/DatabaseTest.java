@@ -145,8 +145,8 @@ class DatabaseTest {
             List<String> versions = reopened.read(context -> context
                     .fetch("select version from flyway_schema_history order by installed_rank")
                     .getValues("version", String.class));
-            assertEquals(List.of("1", "2", "3", "4", "5", "6"), versions,
-                    "one baseline row, then V2 through V6");
+            assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions,
+                    "one baseline row, then V2 through V7");
         } finally {
             reopened.close();
         }
@@ -157,12 +157,12 @@ class DatabaseTest {
         List<String> versions = database.read(context -> context
                 .fetch("select version from flyway_schema_history order by installed_rank")
                 .getValues("version", String.class));
-        assertEquals(List.of("1", "2", "3", "4", "5", "6"), versions);
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), versions);
 
         List<Integer> success = database.read(context -> context
                 .fetch("select success from flyway_schema_history order by installed_rank")
                 .getValues("success", Integer.class));
-        assertEquals(List.of(1, 1, 1, 1, 1, 1), success);
+        assertEquals(List.of(1, 1, 1, 1, 1, 1, 1), success);
     }
 
     @Test

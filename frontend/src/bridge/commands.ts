@@ -12,6 +12,9 @@ import type {
   LibraryDraft,
   LibraryForm,
   LibraryReply,
+  LocalBookDraft,
+  LocalBookFilesReply,
+  LocalBooksReply,
   LocalGameDraft,
   LocalGameDropReply,
   LocalGameLaunchReply,
@@ -346,6 +349,75 @@ export function resolveLocalGameDrop(key: string, name: string): Promise<LocalGa
   return invoke("resolveLocalGameDrop", { key, name });
 }
 
+// ----------------------------------------------------------------- local books
+
+/** The native single-file picker for a PDF; null when cancelled. */
+export function chooseBookFile(defaultPath?: string): Promise<string | null> {
+  return invoke("dialog:openFile", {
+    title: "Add a book PDF",
+    defaultPath,
+    filters: [
+      { name: "PDF", extensions: ["pdf"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+}
+
+/** The native folder picker for a folder of PDFs; null when cancelled. */
+export function chooseBookFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a book folder" });
+}
+
+/** Every My Books row, newest first, with its PDF state and reader base URL. */
+export function loadLocalBooks(): Promise<LocalBooksReply> {
+  return invoke("loadLocalBooks", {});
+}
+
+/** The detail page's pill: a catalogue book starts unlinked. */
+export function addLocalBook(draft: LocalBookDraft): Promise<LocalBooksReply> {
+  return invoke("addLocalBook", draft);
+}
+
+/** Adds one picked PDF as a single-file row. */
+export function addLocalBookFile(path: string): Promise<LocalBooksReply> {
+  return invoke("addLocalBookFile", { path });
+}
+
+/** Picks a folder and adds it as one already-linked row. */
+export function addLocalBookFolder(path: string): Promise<LocalBooksReply> {
+  return invoke("addLocalBookFolder", { path });
+}
+
+/** Links (or re-links) an existing row to a PDF or a folder of PDFs. */
+export function linkLocalBook(key: string, path: string): Promise<LocalBooksReply> {
+  return invoke("linkLocalBook", { key, path });
+}
+
+export function removeLocalBook(key: string): Promise<LocalBooksReply> {
+  return invoke("removeLocalBook", { key });
+}
+
+/** Every PDF a row's detail can offer, plus the reloaded library. */
+export function loadLocalBookFiles(key: string): Promise<LocalBookFilesReply> {
+  return invoke("loadLocalBookFiles", { key });
+}
+
+/** Switches the reader to another PDF from the picker. */
+export function selectLocalBookFile(key: string, path: string): Promise<LocalBookFilesReply> {
+  return invoke("selectLocalBookFile", { key, path });
+}
+
+/** Records the page the reader last showed. */
+export function saveLocalBookProgress(
+  key: string,
+  page: number,
+  pageCount: number
+): Promise<LocalBooksReply> {
+  return invoke("saveLocalBookProgress", { key, page, pageCount });
+}
+
+// ----------------------------------------------------------------- local games
+
 /** Every My Games row, newest first, with its install state. */
 export function loadLocalGames(): Promise<LocalGamesReply> {
   return invoke("loadLocalGames", {});
@@ -391,6 +463,7 @@ export function stopLocalGame(key: string): Promise<LocalGamesReply> {
 // ---------------------------------------------------------------------- home
 
 /** The cached launch set plus its cached artwork, or null when none is readable. */
+
 export function loadHomeSet(): Promise<HomeSnapshot | null> {
   return invoke("loadHomeSet", {});
 }
