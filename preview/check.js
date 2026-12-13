@@ -4884,9 +4884,23 @@ const TESTS = [
                 hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
             })`));
 
+            // A lane is the shelf's filter, so it leaves the open game too. It
+            // used to change the lane behind the detail, which made Playing and
+            // Needs setup look dead.
+            await click('#myGamesView .library-bar-item:nth-child(3)');
+            await page.waitFor('document.getElementById("myGameDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mgLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myGamesView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
+                    .map((card) => card.dataset.state).join(",")
+            })`));
+            await click('#myGamesView .library-bar-item:nth-child(1)');
+
             // Removing a row drops it from the index; the folder is not the
             // page's to touch.
-            await back();
             await click('#myGamesView .mg-card[data-state="missing"] .mg-card-open');
             await page.waitFor('document.getElementById("myGameDetail") !== null');
             await click('#myGameDetail [data-action="remove"]');
@@ -4945,6 +4959,10 @@ const TESTS = [
                     opened.cards + " / " + opened.states),
                 check("every card carries its own Play control",
                     cardControls === 3, cardControls + " play buttons"),
+                check("a nav lane leaves the open game and shows its shelf",
+                    lane.heading === "Needs setup" && lane.active === "Needs setup"
+                        && lane.states.split(",").sort().join(",") === "missing,unlinked",
+                    lane.heading + " / " + lane.active + " / " + lane.states),
                 check("a card opens My Games' own detail, not the IGDB game page",
                     ready.localDetail && ready.gridHidden && ready.catalogueHidden,
                     ready.localDetail + " / grid " + ready.gridHidden

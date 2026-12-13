@@ -34,9 +34,10 @@ import { MyGameDetail } from "./MyGameDetail";
  * The My Music pattern for games, without a media server: rows reference the
  * install folder where it lives, and nothing is copied. The nav bar switches
  * the shelf's lane and carries the + install popover and the account menu; it
- * stays above an open game too. The grid is the library; a card opens its own
- * Steam-style detail page (not the IGDB catalogue detail), where Play, the
- * install paths and the tracked total playtime live.
+ * stays above an open game too. A lane is a filter on the shelf, so choosing one
+ * leaves the open game and shows that lane. The grid is the library; a card
+ * opens its own Steam-style detail page (not the IGDB catalogue detail), where
+ * Play, the install paths and the tracked total playtime live.
  *
  * The install folder is chosen through the native picker; the page sends that
  * path to link and, for Play, only the row key — the executable always comes
@@ -223,6 +224,19 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
     return () => window.clearInterval(id);
   }, [anyRunning]);
 
+  // A lane is the shelf's filter, so picking one also leaves an open game. The
+  // detail used to swallow the click: the lane changed behind it, so Playing and
+  // Needs setup looked dead.
+  const pickLane = (id: string) => {
+    setLane(id as GameLane);
+    if (selected) selectMyGame(null);
+  };
+
+  const backToShelf = () => {
+    setLane("installed");
+    if (selected) selectMyGame(null);
+  };
+
   // One launch or stop at a time from the grid: the Java side is the real
   // guard, but the busy key keeps a double-click from looking like two actions.
   const launch = (key: string) => {
@@ -261,8 +275,8 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
             item.id === "installed" ? rows.length : item.id === "playing" ? (anyRunning ? 1 : 0) : unlinked,
         }))}
         active={lane}
-        onSelect={(id) => setLane(id as GameLane)}
-        onHome={() => setLane("installed")}
+        onSelect={pickLane}
+        onHome={backToShelf}
         add={{
           label: "Add a game",
           eyebrow: "ADD TO MY GAMES",

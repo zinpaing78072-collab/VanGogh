@@ -103,8 +103,11 @@ contract.
   floating player stop painting and a flat Now playing panel takes over, with
   Stop and Show Van Gogh (one game at a time; the switch and the music choice
   live in Settings). The Zzz button beside Settings enters hiatus by hand with no game
-  running, and that panel offers just Stop hiatus. See `architecture.md` (My
-  Games - local installs).
+  running, and that panel offers just Stop hiatus. The nav bar follows My
+  Music's: the wordmark appears only when the sidebar is collapsed, the lanes
+  filter the shelf (Installed, Playing, Needs setup) and leave an open game, and
+  + carries the folder import, notifications and the account menu. See
+  `architecture.md` (My Games - local installs).
 - **My Books** — the local PDF library, separate from My Lists and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
   press "Add to My Books" on a book detail to keep the catalogue title until a
