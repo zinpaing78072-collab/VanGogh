@@ -773,17 +773,15 @@
         grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
     }
 
-    /* The detail rail scrolls on its own, so reading progress and the linked
-     * file stay reachable without moving the PDF. */
+    /* The rail is a plain column beside the page. It used to be a sticky box
+     * with its own scrollbar, and that nested scroll region let one tile paint
+     * over the next; tiles now keep their own height and follow the page. */
     .mb-stage[data-reader="split"] .mb-bento {
         display: flex;
         flex-direction: column;
         gap: 12px;
-        position: sticky;
-        top: 84px;
-        max-height: calc(100vh - 104px);
-        overflow-y: auto;
-        padding-right: 2px;
+        align-self: start;
+        min-width: 0;
     }
 
     .mb-stage[data-reader="split"] .mb-tile {
@@ -1045,11 +1043,15 @@
     color: var(--text-muted);
 }
 
+/* The pane is one page tall. PdfReader measures the page box and sets the
+ * inline height, so a single page is neither cut off by an arbitrary viewport
+ * fraction nor left floating in dead space. The height below is the estimate
+ * painted before that measurement lands. */
 .mb-reader-scroll {
     position: relative;
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     width: 100%;
-    height: clamp(420px, 74vh, 960px);
+    height: min(74vh, 960px);
     overflow: auto;
     padding: 16px;
     text-align: center;
@@ -1058,7 +1060,7 @@
 
 /* The widened pane owns the column, so it also owns more of the viewport. */
 .mb-reader.is-wide .mb-reader-scroll {
-    height: clamp(480px, 82vh, 1200px);
+    height: min(82vh, 1200px);
 }
 
 /* The hidden reader keeps its document and scroll position, so restoring it

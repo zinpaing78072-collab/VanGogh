@@ -33,8 +33,10 @@ import { MyBookDetail } from "./MyBookDetail";
  * import of one PDF / a folder of PDFs. Nothing is copied: the row references
  * the file where it lives, and the reader fetches it from the loopback server.
  * The nav bar switches the shelf's lane, carries the + import popover and the
- * account menu, and stays above an open book too. The grid is the library; a
- * card opens its own reading detail, which owns the PDF picker and the reader.
+ * account menu, and stays above an open book too. A lane is a filter on the
+ * shelf, so choosing one leaves the open book and shows that lane. The grid is
+ * the library; a card opens its own reading detail, which owns the PDF picker
+ * and the reader.
  *
  * Both import routes use the native picker. The page sends the chosen path
  * once; every later read addresses the row by key and the file comes from the
@@ -149,6 +151,19 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
             text: "Add a PDF or a folder of PDFs, or open a book from the Books form and press Add to My Books.",
           };
 
+  // A lane is the shelf's filter, so picking one also leaves an open book. The
+  // detail used to swallow the click: the lane changed while the detail stayed,
+  // so the bar's Reading and To read items looked dead.
+  const pickLane = (id: string) => {
+    setLane(id as BookLane);
+    if (selected) selectMyBook(null);
+  };
+
+  const backToShelf = () => {
+    setLane("shelf");
+    if (selected) selectMyBook(null);
+  };
+
   const addFile = async () => {
     setAdding("file");
     try {
@@ -185,8 +200,8 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
             item.id === "shelf" ? rows.length : item.id === "reading" ? reading : unread,
         }))}
         active={lane}
-        onSelect={(id) => setLane(id as BookLane)}
-        onHome={() => setLane("shelf")}
+        onSelect={pickLane}
+        onHome={backToShelf}
         add={{
           label: "Add books",
           eyebrow: "ADD TO MY BOOKS",

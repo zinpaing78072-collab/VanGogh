@@ -5008,7 +5008,58 @@ const TESTS = [
                     .querySelectorAll("dd")[1].textContent.trim()
             })`));
 
-            // Back to the shelf, then remove the single-file row.
+            // The rail beside an open reader is a plain flow column. A sticky
+            // box with its own scrollbar let one tile paint over the next, so
+            // the split stage is exercised here even without a real PDF.
+            await page.resize(1280, 900);
+            const rail = JSON.parse(await page.evaluate(`(() => {
+                const stage = document.querySelector("#myBookDetail .mb-stage");
+                const before = stage.dataset.reader;
+                stage.dataset.reader = "split";
+                const bento = document.querySelector("#myBookDetail .mb-bento");
+                const style = getComputedStyle(bento);
+                const shape = {
+                    display: style.display,
+                    position: style.position,
+                    overflow: style.overflowY
+                };
+                const boxes = [...document.querySelectorAll("#myBookDetail .mb-tile")]
+                    .map((tile) => tile.getBoundingClientRect())
+                    .filter((box) => box.height > 0);
+                stage.dataset.reader = before;
+                const overlaps = boxes.some((box, index) =>
+                    boxes.slice(index + 1).some((other) =>
+                        box.bottom > other.top + 1 && other.bottom > box.top + 1
+                        && box.right > other.left + 1 && other.right > box.left + 1));
+                return JSON.stringify({
+                    display: shape.display,
+                    position: shape.position,
+                    overflow: shape.overflow,
+                    overlaps,
+                    boxes: boxes.length
+                });
+            })()`));
+            await page.resetViewport();
+
+            // The nav lanes filter the shelf, so they leave an open book too.
+            // They used to change the lane behind the detail, which made the
+            // bar's Reading and To read items look dead.
+            await click('#myBooksView .library-bar-item:nth-child(2)');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mbLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myBooksView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                cards: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.book).join(",")
+            })`));
+
+            // Re-open the book, then walk the detail's own back button to the
+            // shelf, which also restores the unfiltered lane.
+            await click('#myBooksView .library-bar-item:nth-child(1)');
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
             await click('#myBookDetail [data-action="back-to-library"]');
             await page.waitFor('document.getElementById("myBookDetail") === null');
             await click('#myBooksView .mb-card[data-book="file:C:/Books/poems.pdf"] .mb-card-open');
@@ -5060,6 +5111,17 @@ const TESTS = [
                     picked.value === "C:/Books/Le Guin/dispossessed.pdf"
                         && picked.current === "dispossessed.pdf",
                     picked.value + " / " + picked.current),
+                check("the reading rail flows beside the PDF, not inside a sticky scroller",
+                    rail.display === "flex" && rail.position === "static"
+                        && rail.overflow === "visible" && rail.boxes === 4,
+                    rail.display + " / " + rail.position + " / " + rail.overflow
+                        + " / " + rail.boxes + " tiles"),
+                check("rail tiles keep their own height and never overlap",
+                    rail.overlaps === false, rail.overlaps),
+                check("a nav lane leaves the open book and shows its shelf",
+                    lane.heading === "Reading now" && lane.active === "Reading"
+                        && lane.cards === "folder:C:/Books/Le Guin",
+                    lane.heading + " / " + lane.active + " / " + lane.cards),
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),

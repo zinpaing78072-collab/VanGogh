@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   GlobalWorkerOptions,
   getDocument,
@@ -22,7 +22,9 @@ import type { ReaderLayout, ReaderPaper, ReaderPrefs } from "../../lib/readerPre
  *
  * Page fit is one page at a time — by the pane's width or the whole page — or
  * the long strip, which stacks every page in one scroll and renders only the
- * sheets near the viewport. Arrow keys turn pages in both modes.
+ * sheets near the viewport. Arrow keys turn pages in both modes. The pane is
+ * sized to one page, so a sheet is never cut by an arbitrary fraction of the
+ * window; only Fit page caps it to the window so the whole sheet stays visible.
  *
  * The settings are an inline strip under the toolbar, not a popover: the strip
  * is in flow, so the PDF pane can never paint over it. It carries the page fit,
@@ -227,6 +229,7 @@ export function PdfReader({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [available, setAvailable] = useState(0);
   const [aspect, setAspect] = useState(1.414);
+  const [viewportRoom, setViewportRoom] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -337,6 +340,15 @@ export function PdfReader({
     return () => observer.disconnect();
   }, [doc, prefs.layout]);
 
+  // How tall the pane may grow before the window runs out: the sticky app bar,
+  // the reader toolbar and the page's own breathing room come off the top.
+  useEffect(() => {
+    const measure = () => setViewportRoom(Math.max(360, window.innerHeight - 180));
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
+
   const failStrip = useCallback((message: string) => setError(message), []);
 
   // Paint the single page. The fit scale follows the pane (or the reading
@@ -356,7 +368,7 @@ export function PdfReader({
         if (!canvas || !wrap) return;
 
         const natural = pdfPage.getViewport({ scale: 1 });
-        const width = Math.max(280, wrap.clientWidth - 32);
+        const width = Math.max(280, available);
         const fitWidth = prefs.fullWidth ? width : Math.min(width, COLUMN_WIDTH);
         const widthFit = fitWidth / natural.width;
         const heightFit = Math.max(240, wrap.clientHeight - 32) / natural.height;
@@ -392,7 +404,7 @@ export function PdfReader({
       cancelled = true;
       renderRef.current?.cancel();
     };
-  }, [doc, page, zoom, prefs.fullWidth, prefs.layout]);
+  }, [doc, page, zoom, prefs.fullWidth, prefs.layout, available]);
 
   /** Put a strip sheet at the top of the pane. */
   const revealSheet = useCallback((target: number) => {
@@ -423,6 +435,9 @@ export function PdfReader({
     if (!wrap) return;
 
     const sync = () => {
+      // A hidden pane has no measurable geometry; do not let zeroed rects
+      // (jsdom, or a display:none reader) move the page to the last sheet.
+      if (wrap.clientHeight === 0) return;
       const sheets = wrap.querySelectorAll<HTMLElement>("[data-sheet]");
       if (sheets.length === 0) return;
       const anchor = wrap.getBoundingClientRect().top + wrap.clientHeight * 0.3;
@@ -454,8 +469,10 @@ export function PdfReader({
   }, [doc, prefs.layout, hidden, revealSheet]);
 
   // Arrow keys turn pages. The page field keeps its own arrow behaviour, and a
-  // hidden reader takes no keys at all.
-  useEffect(() => {
+  // hidden reader takes no keys at all. Registered in a layout effect: the
+  // listener carries the turn function, so a key pressed in the same commit
+  // that loads the document must not reach the previous, document-less copy.
+  useLayoutEffect(() => {
     if (hidden) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey)
@@ -485,6 +502,14 @@ export function PdfReader({
   const changeZoom = (delta: number) => {
     setZoom((current) => clamp(Number((current + delta).toFixed(2)), MIN_ZOOM, MAX_ZOOM));
   };
+
+  // The pane is exactly one page tall: the fit width (or the reading column)
+  // decides the page box, and zoom scales it. Fit page is the exception: it
+  // caps the pane to the window so the whole sheet stays on screen.
+  const fitWidth = Math.max(280, prefs.fullWidth ? available : Math.min(available, COLUMN_WIDTH));
+  const pageHeight = Math.round(fitWidth * aspect * zoom);
+  const viewCap = viewportRoom || pageHeight;
+  const paneHeight = prefs.layout === "page" ? Math.min(pageHeight, viewCap) : pageHeight;
 
   return (
     <section
@@ -740,7 +765,11 @@ export function PdfReader({
         </div>
       ) : null}
 
-      <div className="mb-reader-scroll" ref={wrapRef}>
+      <div
+        className="mb-reader-scroll"
+        ref={wrapRef}
+        style={available > 0 ? { height: paneHeight + 32 } : undefined}
+      >
         {error ? (
           <div className="mb-reader-error" role="alert">
             <strong>Could not open this PDF</strong>
