@@ -177,7 +177,8 @@ public final class GameInstall {
      * {@code extraPaths}, which is the row's saved launch files.
      *
      * <p>The returned process is the caller's handle for playtime tracking; a
-     * launcher that exits early ends tracking with it.
+     * launcher that exits early hands tracking to the game's own process, which
+     * the caller follows inside the install folder.
      */
     public static Either<FetchError, Process> launch(LocalGame row, Collection<String> extraPaths) {
         String state = state(row);

@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
@@ -44,7 +45,11 @@ import java.util.concurrent.TimeUnit;
  * library, so a second game cannot start while one is live, and pressing Play
  * twice cannot start two copies. A virtual watcher adds elapsed time to
  * {@code playtime_seconds} in short intervals and clears the running flag when
- * the process exits or the page stops it.
+ * the game exits or the page stops it. A Play press often runs a stub — a batch
+ * that calls {@code start}, a shortcut the shell resolves, a launcher that
+ * forks the real game and quits — so the watcher follows the game's own
+ * executable inside the install folder instead of trusting only the handle it
+ * started.
  */
 public final class LocalGameService {
 
@@ -52,11 +57,17 @@ public final class LocalGameService {
     private static final int MAX_TITLE = 300;
     /** How often a running game flushes its elapsed time to the row. */
     private static final long FLUSH_SECONDS = 20;
+    /** How often the watcher samples the process table. */
+    private static final long POLL_SECONDS = 1;
+    /** How long a vanished game is kept before the row returns to Play. */
+    private static final long EXIT_SECONDS = 5;
+    /** How long a stub may take to hand the game over to its real process. */
+    private static final long HANDOFF_SECONDS = 30;
 
     private final LocalGameRepository games;
     private final long userId;
-    /** Rows this app launched and has not seen exit, keyed by row key. */
-    private final Map<String, Process> running = new ConcurrentHashMap<>();
+    /** Launches this app started and has not seen finish, keyed by row key. */
+    private final Map<String, Launch> running = new ConcurrentHashMap<>();
 
     public LocalGameService(Database database) {
         this.games = new LocalGameRepository(database);
@@ -250,10 +261,10 @@ public final class LocalGameService {
         if (key == null || key.isBlank()) {
             return Either.left(new FetchError.BadInput("game", "No game to play."));
         }
-        Option<String> active = Option.ofOptional(running.entrySet().stream()
-                .filter(entry -> entry.getValue().isAlive())
-                .map(Map.Entry::getKey)
-                .findFirst());
+        // A watcher clears its row within a sample; a press in that gap is a
+        // new session, not a second copy of the old one.
+        running.entrySet().removeIf(entry -> !entry.getValue().alive());
+        Option<String> active = Option.ofOptional(running.keySet().stream().findFirst());
         if (active.isDefined()) {
             String message = active.get().equals(key)
                     ? "This game is already running."
@@ -272,8 +283,8 @@ public final class LocalGameService {
     /**
      * Stops the live launch for one row and returns the reloaded library.
      *
-     * <p>The row leaves the running set before the process is killed, so the
-     * page can start another game at once. The watcher that owns the process
+     * <p>The row leaves the running set before its processes are killed, so the
+     * page can start another game at once. The watcher that owns the launch
      * still flushes the final slice of playtime. A row that this app did not
      * launch is not stopped from here; the page gets one reason line instead.
      */
@@ -281,13 +292,12 @@ public final class LocalGameService {
         if (key == null || key.isBlank()) {
             return Either.left(new FetchError.BadInput("game", "No game to stop."));
         }
-        Process process = running.get(key);
-        if (process == null || !process.isAlive()) {
-            running.remove(key);
+        Launch launch = running.get(key);
+        if (launch == null) {
             return Either.left(new FetchError.BadInput("game", "That game is not running."));
         }
-        running.remove(key, process);
-        stopProcess(process);
+        running.remove(key, launch);
+        stopProcess(launch);
         return list();
     }
 
@@ -384,67 +394,90 @@ public final class LocalGameService {
 
     // ---------------------------------------------------------------- playtime
 
-    /** Registers the live process, stamps the launch, and watches it. */
+    /** Registers the live launch, stamps it, and watches the game's processes. */
     private void track(LocalGame row, Process process) {
-        running.put(row.key(), process);
+        Launch launch = new Launch(process, pathOf(row.folder()), pathOf(row.executable()),
+                Instant.now());
+        running.put(row.key(), launch);
         games.touchPlayed(userId, row.key(), Instant.now().getEpochSecond());
         Thread.ofVirtual()
                 .name("my-games-" + Integer.toHexString(row.key().hashCode()))
-                .start(() -> watch(row.key(), process));
+                .start(() -> watch(row.key(), launch));
     }
 
     /**
-     * Adds elapsed time while the process is alive, then clears the running
-     * flag. The first interval of a session is counted only after
-     * {@link #FLUSH_SECONDS}, so a game that exits immediately adds nothing.
+     * Follows a launch until the game is gone, flushing playtime on the way.
+     *
+     * <p>The started process may be a stub that exits at once, so liveness is
+     * decided by {@link GameProcess}: a live process is the started file itself
+     * or runs from inside the install folder. A launch that has not shown a
+     * game process yet stays live for {@link #HANDOFF_SECONDS} after the stub
+     * exits, because a launcher may need a moment to fork the real game; once
+     * the game has been seen, {@link #EXIT_SECONDS} absorbs a close that takes a
+     * moment to show up in the process table.
      */
-    private void watch(String key, Process process) {
-        Instant last = Instant.now();
+    private void watch(String key, Launch launch) {
+        Instant lastFlush = launch.launchedAt();
         try {
-            while (process.isAlive()) {
-                if (!process.waitFor(FLUSH_SECONDS, TimeUnit.SECONDS)) {
-                    last = flushPlaytime(key, last);
+            while (running.get(key) == launch) {
+                Instant now = Instant.now();
+                List<ProcessHandle> found = GameProcess.findAll(
+                        launch.folder(), launch.executable(), launch.launchedAt());
+                if (launch.root().isAlive() || found.nonEmpty()) {
+                    launch.saw(now, found);
+                    if (Duration.between(lastFlush, now).getSeconds() >= FLUSH_SECONDS) {
+                        lastFlush = flushPlaytime(key, lastFlush, now);
+                    }
+                } else if (!now.isBefore(launch.deadline())) {
+                    break;
                 }
+                Thread.sleep(TimeUnit.SECONDS.toMillis(POLL_SECONDS));
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         } finally {
-            flushPlaytime(key, last);
+            flushPlaytime(key, lastFlush, launch.lastSeen());
             // Remove only this launch: a stop followed by a new start must not
             // let the old watcher clear the new process from the running set.
-            running.remove(key, process);
+            running.remove(key, launch);
         }
     }
 
     /**
-     * Kills the launch and the children it spawned. A launcher exits on its
-     * own, so the tree is taken down root-first; if the root refuses to leave,
-     * the whole tree is destroyed forcibly after a short grace period.
+     * Kills the launch and every process it produced. When the page stops a
+     * game the stub is usually long gone, so the processes the watcher recorded
+     * are the ones that matter. Each is asked to close first; survivors of a
+     * short grace period are killed forcibly.
      */
-    private static void stopProcess(Process process) {
-        java.util.List<ProcessHandle> tree = process.descendants().toList();
-        tree.forEach(ProcessHandle::destroy);
-        process.destroy();
-        try {
-            if (!process.waitFor(2, TimeUnit.SECONDS)) {
-                tree.forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
+    private static void stopProcess(Launch launch) {
+        LinkedHashMap<Long, ProcessHandle> targets = new LinkedHashMap<>();
+        launch.observed().forEach(handle -> targets.putIfAbsent(handle.pid(), handle));
+        launch.root().descendants().forEach(handle -> targets.putIfAbsent(handle.pid(), handle));
+        targets.putIfAbsent(launch.root().pid(), launch.root().toHandle());
+
+        targets.values().forEach(ProcessHandle::destroy);
+        Instant deadline = Instant.now().plusSeconds(2);
+        while (Instant.now().isBefore(deadline)
+                && targets.values().stream().anyMatch(ProcessHandle::isAlive)) {
+            try {
+                Thread.sleep(100);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            tree.forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
         }
+        targets.values().stream()
+                .filter(ProcessHandle::isAlive)
+                .forEach(ProcessHandle::destroyForcibly);
     }
 
-    /** Adds the elapsed seconds to the row and returns the new baseline. */
-    private Instant flushPlaytime(String key, Instant from) {
-        Instant now = Instant.now();
-        long seconds = Math.max(0, Duration.between(from, now).getSeconds());
+    /** Adds the elapsed whole seconds to the row and returns the next baseline. */
+    private Instant flushPlaytime(String key, Instant from, Instant to) {
+        long seconds = Math.max(0, Duration.between(from, to).getSeconds());
         if (seconds > 0) {
             games.addPlaytime(userId, key, seconds);
         }
-        return now;
+        return from.plusSeconds(seconds);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -492,4 +525,79 @@ public final class LocalGameService {
 
     /** The launch file list plus the reloaded library for the same reply. */
     public record Launches(List<LocalGame.View> games, List<LaunchFile> files) {}
+
+    /**
+     * One launch: the process started plus the game processes seen since.
+     *
+     * <p>A stub's handle dies when it hands the game over, so the watcher keeps
+     * the handles it matches; Stop closes those even though the process the
+     * service started is already gone.
+     */
+    private static final class Launch {
+
+        private final Process root;
+        private final Path folder;
+        private final Path executable;
+        private final Instant launchedAt;
+        private final Set<ProcessHandle> observed = ConcurrentHashMap.newKeySet();
+        private volatile Instant lastSeen;
+        private volatile boolean gameSeen;
+
+        private Launch(Process root, Path folder, Path executable, Instant launchedAt) {
+            this.root = root;
+            this.folder = folder;
+            this.executable = executable;
+            this.launchedAt = launchedAt;
+            this.lastSeen = launchedAt;
+        }
+
+        private Process root() {
+            return root;
+        }
+
+        private Path folder() {
+            return folder;
+        }
+
+        private Path executable() {
+            return executable;
+        }
+
+        private Instant launchedAt() {
+            return launchedAt;
+        }
+
+        private Instant lastSeen() {
+            return lastSeen;
+        }
+
+        /** Records a sample in which the launch was still live. */
+        private void saw(Instant now, List<ProcessHandle> found) {
+            found.forEach(observed::add);
+            lastSeen = now;
+            gameSeen |= found.nonEmpty();
+        }
+
+        /**
+         * When the launch stops reading as running: a seen game gets a short
+         * exit grace, a stub that has not handed off yet a longer window.
+         */
+        private Instant deadline() {
+            return lastSeen.plusSeconds(gameSeen ? EXIT_SECONDS : HANDOFF_SECONDS);
+        }
+
+        /** Whether the game is live now, for the second-press guard. */
+        private boolean alive() {
+            if (root.isAlive()) {
+                return true;
+            }
+            List<ProcessHandle> found = GameProcess.findAll(folder, executable, launchedAt);
+            found.forEach(observed::add);
+            return found.nonEmpty() || Instant.now().isBefore(deadline());
+        }
+
+        private Set<ProcessHandle> observed() {
+            return observed;
+        }
+    }
 }

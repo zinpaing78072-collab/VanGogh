@@ -25,6 +25,8 @@ interface SidebarProps {
   onMyBooks: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
+  /** The Zzz button: park the whole app until Stop hiatus. */
+  onHiatus: () => void;
   searchesCount: number;
 }
 
@@ -94,6 +96,13 @@ const ICONS: Record<string, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </>
+  ),
+  // Two z's, not three: a third stroke mushes into a smudge at 18px.
+  sleep: (
+    <>
+      <path d="M4 12h6l-6 8h6" />
+      <path d="M14 4h6l-6 8h6" />
     </>
   ),
 };
@@ -179,6 +188,7 @@ export function Sidebar({
   onMyGames,
   onMyBooks,
   onSearches,
+  onHiatus,
   searchesCount,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
@@ -327,6 +337,17 @@ export function Sidebar({
           dataNav="settings"
           onClick={onSettings}
         />
+        <button
+          type="button"
+          className="icon-btn sidebar-sleep"
+          id="hiatusNav"
+          data-nav="hiatus"
+          aria-label="Enter hiatus"
+          title="Enter hiatus"
+          onClick={onHiatus}
+        >
+          <NavIcon name="sleep" />
+        </button>
       </div>
     </aside>
   );

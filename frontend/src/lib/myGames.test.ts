@@ -10,6 +10,7 @@ import {
   monogram,
   playedLabel,
   playtimeLabel,
+  sessionLabel,
   sortGames,
 } from "./myGames";
 
@@ -173,6 +174,25 @@ describe("dateLabel", () => {
   it("is the stat-tile form of a date, with a dash for nothing", () => {
     expect(dateLabel(1_772_020_800)).toBe("Feb 25, 2026");
     expect(dateLabel(0)).toBe("–");
+  });
+});
+
+describe("sessionLabel", () => {
+  it("counts a session in minutes and seconds", () => {
+    expect(sessionLabel(0)).toBe("0:00");
+    expect(sessionLabel(7)).toBe("0:07");
+    expect(sessionLabel(65)).toBe("1:05");
+    expect(sessionLabel(59 * 60 + 59)).toBe("59:59");
+  });
+
+  it("adds the hour past 60 minutes", () => {
+    expect(sessionLabel(3600)).toBe("1:00:00");
+    expect(sessionLabel(75 * 60 + 5)).toBe("1:15:05");
+  });
+
+  it("never counts backwards on a broken value", () => {
+    expect(sessionLabel(-30)).toBe("0:00");
+    expect(sessionLabel(Number.NaN)).toBe("0:00");
   });
 });
 

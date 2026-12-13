@@ -213,6 +213,7 @@ copied and uninstalling from the page is impossible.
 |---|---|---|
 | Index | `src/main/java/vangogh/storage/LocalGameRepository` | `local_game` rows: list, find, byFolder, idempotent add, link, touchPlayed, remove, clear; `local_game_launch` extras per row |
 | Install | `src/main/java/vangogh/localgames/GameInstall` | bounded candidate walk, state calculation, file validation, guarded launch |
+| Process | `src/main/java/vangogh/localgames/GameProcess` | finds the game's own processes after its stub hands off |
 | Shortcut | `src/main/java/vangogh/localgames/GameShortcut` | compact Windows `.lnk` target parse plus known-folder search |
 | Service | `src/main/java/vangogh/localgames/LocalGameService` | catalogue add, folder import, link/re-link, remove, launch files, play, stop |
 | Controller | `src/main/java/vangogh/controller/LocalGameController` | synchronous `@KremaCommand` surface; a write returns the reloaded library |
@@ -241,15 +242,22 @@ copied and uninstalling from the page is impossible.
   WebView2 usually hides it, so the page asks `resolveLocalGameDrop` to match
   the bare name inside the install folder, Desktop and Start Menu, and only
   then opens the native picker.
-- Play resolves a Windows `.lnk` to its target so playtime attaches to the real
-  process; when the shortcut cannot be parsed it starts the `.lnk` through
-  `cmd /c start`. Either way the file must still sit inside the install folder
-  or be a previously added launch file.
+- Play starts the file recorded in the database. A picked `.lnk` is stored as
+  its target when Windows recorded one; an unparseable shortcut is started
+  through `cmd /c start`. Either way the file must still sit inside the install
+  folder or be a previously added launch file.
+- A launch is followed by process, not by handle. Pressing Play often runs a
+  stub — a batch that calls `start`, a `.lnk` the shell resolves, a launcher
+  that forks the game and quits — so `GameProcess` counts any live process whose
+  executable is the started file or sits inside the install folder. The row
+  stays "Now playing" until that process is gone: a 30-second window for a stub
+  to hand off before the game appears, then a 5-second grace once it has been
+  seen. Stop closes the processes the watcher recorded.
 - One game runs at a time: `LocalGameService` refuses a second launch while any
   row is live, and the page disables every other Play button. Stop ends the
   session, and cards read "Ready to play" at rest and "Now playing" while live.
 - Playtime accumulates into `playtime_seconds` in small increments while the
-  process runs plus a final flush when it exits.
+  game is live plus a final flush when it exits.
 
 ### Rules
 
