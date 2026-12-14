@@ -40,6 +40,12 @@ credentials.
 
    Gmail prints an app password as four groups of four (`abcd efgh ijkl mnop`);
    spaces are stripped when the file is read, so either form works.
+
+   The same file can be written by a script: `scripts/setup-mail.sh` on
+   macOS/Linux, `powershell -ExecutionPolicy Bypass -File scripts\setup-mail.ps1`
+   on Windows. Both ask for the address and the app password (hidden), write the
+   file with owner-only permissions and check the login without sending mail.
+   Every key is listed in `scripts/mail.conf.example`.
 3. Restart the app. There is no in-app mail settings screen and the file is read
    once at startup, so an edit while the app runs changes nothing until the next
    launch.
@@ -68,6 +74,10 @@ A `host` with no `from` and no `smtpUser` is not a configured sender. A
 `provider` line and Resend's `apiKey` are unknown keys now: they parse
 cleanly and do nothing, so an old file cannot silently select a transport that
 is no longer shipped.
+
+To test the login without sending mail, run `node scripts/check-smtp.mjs`. It
+prints the server's own answer and never the password; exit codes are 0
+accepted, 1 refused, 2 network or TLS, 3 missing keys.
 
 ## The signup ceremony
 

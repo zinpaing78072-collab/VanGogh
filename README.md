@@ -63,11 +63,13 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 ## Accounts
 
 First run creates the one profile on this machine: name, email and password,
-confirmed by a six-digit code mailed through Resend. The mail settings live in
-`~/.van-gogh/mail.conf` and are never committed; without a key the signup form
-still opens but its send fails with `email is not configured; see docs/account.md`.
-Setup, the `onboarding@resend.dev` own-address limit, the code rules and
-troubleshooting: [docs/account.md](docs/account.md).
+confirmed by a six-digit code mailed over SMTP. The mail settings live in
+`~/.van-gogh/mail.conf` and are never committed; without a server the signup
+form still opens but its send fails with `email is not configured; see
+docs/account.md`. Headless setup: `scripts/setup-mail.sh` on macOS/Linux,
+`scripts\setup-mail.ps1` on Windows; `node scripts/check-smtp.mjs` checks the
+login without sending mail. Setup, the code rules and troubleshooting:
+[docs/account.md](docs/account.md).
 
 ## Layout
 
