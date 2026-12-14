@@ -1,6 +1,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  focusCollection,
   openFavorites,
   openLibrary,
   openSearches,
@@ -65,6 +66,17 @@ describe("Header by screen", () => {
 
   it("drops AI and Surprise on Favorites", () => {
     act(() => openFavorites());
+    const { container } = render(<Header domain="movie" />);
+    expect(parts(container)).toMatchObject({
+      search: true,
+      searchButton: true,
+      ai: false,
+      surprise: false,
+    });
+  });
+
+  it("drops AI and Surprise on one collection", () => {
+    act(() => focusCollection(1));
     const { container } = render(<Header domain="movie" />);
     expect(parts(container)).toMatchObject({
       search: true,

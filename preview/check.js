@@ -3236,6 +3236,9 @@ const TESTS = [
                 confirm: !!document.getElementById("collectionConfirm"),
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
                     .classList.contains("active"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
                 detailOpen: !document.getElementById("movieView").classList.contains("hidden")
             })`));
 
@@ -3398,6 +3401,9 @@ const TESTS = [
                     editing.open && !editing.detailOpen && editing.name === "Neon Noir"
                         && editing.favoritesActive,
                     editing.open + " / " + editing.name),
+                check("a collection keeps My Lists' bar, without AI or Surprise",
+                    editing.search && !editing.ai && !editing.surprise,
+                    editing.search + " / AI " + editing.ai + " / Surprise " + editing.surprise),
                 check("Save renames the shelf and recolours it",
                     renamed.heading === "Chrome Rain"
                         && renamed.blurb === "Neon and wet asphalt.",

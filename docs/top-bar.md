@@ -26,7 +26,7 @@ What it renders is chosen from the view:
 | Width | Views | Search box | AI | Surprise | Quick actions |
 |---|---|---|---|---|---|
 | Full query row | `home`, `browse`, `detail`, `profile` | yes | yes | yes | yes |
-| Library bar | `lists`, `favorites`, `searches`, `searchset` | yes | no | no | yes |
+| Library bar | `lists`, `favorites`, `collection`, `searches`, `searchset` | yes | no | no | yes |
 | Actions only | `settings`, `create`, `projects`, `project`, `artifact` | no | no | no | yes |
 
 `profile` gets the full row but `.profile-mode` hides it and shows the Back /

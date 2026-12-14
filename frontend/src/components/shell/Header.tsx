@@ -35,7 +35,11 @@ export function Header({ domain }: HeaderProps) {
   const view = useStore((state) => state.view);
   const detailReturn = useStore((state) => state.detailReturn);
   const searchMode =
-    view === "lists" || view === "favorites" || view === "searches" || view === "searchset"
+    view === "lists" ||
+    view === "favorites" ||
+    view === "collection" ||
+    view === "searches" ||
+    view === "searchset"
       ? "plain"
       : view === "settings" ||
           view === "create" ||
