@@ -693,8 +693,19 @@ export interface CreateProject {
 export interface ProjectsReply {
   status: string;
   error: string | null;
+  /** The folder concepts live in; empty when it could not be read. */
   root: string;
+  /** The folder used when nothing was chosen, for the "use the default" reset. */
+  defaultRoot: string;
   projects: CreateProject[];
+}
+
+/** vangogh/create/RootReply.java */
+export interface RootReply {
+  status: string;
+  error: string | null;
+  root: string;
+  defaultRoot: string;
 }
 
 /** vangogh/create/CreateReply.java */
@@ -898,6 +909,8 @@ export interface CommandMap {
 
   // create + projects
   loadProjects: { args: Record<string, never>; reply: ProjectsReply };
+  chooseConceptRoot: { args: { path: string }; reply: RootReply };
+  useDefaultConceptRoot: { args: Record<string, never>; reply: RootReply };
   requestCreate: { args: CreateDraft; reply: number };
   pollCreate: { args: { generation: number }; reply: CreateReply };
   requestAdjust: { args: AdjustDraft; reply: number };

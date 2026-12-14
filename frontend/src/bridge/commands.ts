@@ -28,6 +28,7 @@ import type {
   LlmSettingsReply,
   Movie,
   ProjectsReply,
+  RootReply,
   QueryKind,
   SaveDraft,
   SavedSearchDraft,
@@ -446,6 +447,24 @@ export function saveSavedSearch(draft: SavedSearchDraft): Promise<SavedSearchRep
 /** Every project folder that holds at least one concept, newest first. */
 export function loadProjects(): Promise<ProjectsReply> {
   return invoke("loadProjects", {});
+}
+
+/**
+ * The native folder picker for the concept folder; null when cancelled.
+ * The pick is only a proposal: the page confirms it before using it.
+ */
+export function chooseConceptFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a concept folder" });
+}
+
+/** Use the picked folder for concepts; the reply says if it was refused. */
+export function chooseConceptRoot(path: string): Promise<RootReply> {
+  return invoke("chooseConceptRoot", { path });
+}
+
+/** Forget the picked folder: concepts go back to Documents/VanGogh. */
+export function resetConceptRoot(): Promise<RootReply> {
+  return invoke("useDefaultConceptRoot", {});
 }
 
 /** Kick off one model call; the reply is the drain generation. */

@@ -1,7 +1,7 @@
 import { DOMAINS } from "../bridge/domains";
 import type { HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
-import { emptyBrowse, getState, setState } from "./store";
+import { emptyArtifact, emptyBrowse, getState, setState } from "./store";
 import type {
   AnySession,
   AppState,
@@ -1418,7 +1418,11 @@ export function startCreateLoad(): void {
   );
 }
 
-export function finishCreateLoad(root: string, projects: CreateProject[]): void {
+export function finishCreateLoad(
+  root: string,
+  defaultRoot: string,
+  projects: CreateProject[]
+): void {
   setState((state) =>
     patchCreate(state, (create) => {
       let destination = create.destination;
@@ -1437,6 +1441,7 @@ export function finishCreateLoad(root: string, projects: CreateProject[]): void 
         ...create,
         status: "ready",
         root,
+        defaultRoot,
         projects,
         destination,
         existingProject,
@@ -1454,6 +1459,77 @@ export function failCreateLoad(error: string): void {
       error,
       projects: [],
     }))
+  );
+}
+
+/**
+ * The chosen folder is not on disk. Deliberately not an empty list: an empty
+ * folder is a normal start, a missing one is not, and the page has to say which
+ * folder went missing instead of offering a fresh library.
+ */
+export function failCreateUnavailable(
+  root: string,
+  defaultRoot: string,
+  error: string | null
+): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      status: "unavailable",
+      root,
+      defaultRoot,
+      error,
+      projects: [],
+      destination: "",
+      existingProject: false,
+    }))
+  );
+}
+
+/** A picked folder, waiting for the confirm that explains what a switch does. */
+export function openRootConfirm(path: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      rootConfirm: path,
+      rootError: path ? "" : create.rootError,
+    }))
+  );
+}
+
+export function cancelRootConfirm(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.rootConfirm
+        ? { ...create, rootConfirm: "", rootError: "" }
+        : create
+    )
+  );
+}
+
+/** A refused pick: the message sits under the folder control until it is fixed. */
+export function failRootPick(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, rootConfirm: "", rootError: error }))
+  );
+}
+
+/** An open artifact belongs to the folder it was opened under: a switch closes it. */
+export function closeCreateArtifact(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.path === "" ? create : { ...create, artifact: emptyArtifact() }
+    )
+  );
+}
+
+/** Run `next` after the dirty prompt is answered; Keep editing abandons it. */
+export function discardThen(next: () => void): void {
+  pendingCreateExit = next;
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.discardOpen ? create : { ...create, discardOpen: true }
+    )
   );
 }
 

@@ -1,17 +1,31 @@
 import { useEffect, useRef } from "react";
-import { loadConcept, loadProjects, pollAdjust, pollCreate } from "../bridge/commands";
 import {
+  chooseConceptFolder,
+  chooseConceptRoot,
+  loadConcept,
+  loadProjects,
+  pollAdjust,
+  pollCreate,
+  resetConceptRoot,
+} from "../bridge/commands";
+import {
+  cancelRootConfirm,
+  closeCreateArtifact,
+  discardThen,
   failArtifactAdjust,
   failArtifactLoad,
   failCreateGeneration,
   failCreateLoad,
+  failCreateUnavailable,
+  failRootPick,
   finishArtifactAdjust,
   finishArtifactLoad,
   finishCreateGeneration,
   finishCreateLoad,
+  openRootConfirm,
   startCreateLoad,
 } from "../app/actions";
-import { useStore } from "../app/store";
+import { getState, useStore } from "../app/store";
 import { messageOf } from "../lib/format";
 
 /**
@@ -33,7 +47,9 @@ export async function refreshProjects(): Promise<void> {
   try {
     const reply = await loadProjects();
     if (reply.status === "ok") {
-      finishCreateLoad(reply.root, reply.projects ?? []);
+      finishCreateLoad(reply.root, reply.defaultRoot, reply.projects ?? []);
+    } else if (reply.status === "unavailable") {
+      failCreateUnavailable(reply.root, reply.defaultRoot, reply.error);
     } else {
       failCreateLoad(reply.error || "Could not read your projects.");
     }
@@ -43,9 +59,76 @@ export async function refreshProjects(): Promise<void> {
 }
 
 /**
+ * Ask the OS for a folder. The pick is only a proposal: the confirm dialog
+ * explains what a switch does before anything is stored.
+ */
+export async function pickConceptFolder(): Promise<void> {
+  try {
+    const path = await chooseConceptFolder();
+    if (!path) return;
+    openRootConfirm(path);
+  } catch (error) {
+    failRootPick(messageOf(error));
+  }
+}
+
+/**
+ * Confirmed: store the folder and list its projects. An open artifact belongs
+ * to the folder it was opened under, so a dirty one asks first and any open one
+ * is closed — after the switch its relative path would point at nothing.
+ */
+export async function switchConceptRoot(path: string): Promise<void> {
+  cancelRootConfirm();
+  if (getState().create.artifact.dirty) {
+    discardThen(() => void applyConceptRoot(path));
+    return;
+  }
+  await applyConceptRoot(path);
+}
+
+async function applyConceptRoot(path: string): Promise<void> {
+  try {
+    const reply = await chooseConceptRoot(path);
+    if (reply.status !== "ok") {
+      failRootPick(reply.error || "That folder cannot hold concepts.");
+      return;
+    }
+    closeCreateArtifact();
+    startCreateLoad();
+    await refreshProjects();
+  } catch (error) {
+    failRootPick(messageOf(error));
+  }
+}
+
+/** Back to Documents/VanGogh; the chosen folder is left untouched on disk. */
+export async function restoreDefaultConceptRoot(): Promise<void> {
+  if (getState().create.artifact.dirty) {
+    discardThen(() => void applyDefaultConceptRoot());
+    return;
+  }
+  await applyDefaultConceptRoot();
+}
+
+async function applyDefaultConceptRoot(): Promise<void> {
+  try {
+    const reply = await resetConceptRoot();
+    if (reply.status !== "ok") {
+      failRootPick(reply.error || "Could not use the default folder.");
+      return;
+    }
+    closeCreateArtifact();
+    startCreateLoad();
+    await refreshProjects();
+  } catch (error) {
+    failRootPick(messageOf(error));
+  }
+}
+
+/**
  * Read the project list when a Create screen opens, not at launch. The read is
- * a synchronous fold over the user's Documents folder, so a page load that
- * never shows Create must not pay for it.
+ * a synchronous fold over the concept folder, so a page load that never shows
+ * Create must not pay for it.
  *
  * The view stays clear of a reload loop by latching per activation: opening the
  * screen reads once, leaving resets the latch so the next opening is fresh.

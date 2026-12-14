@@ -281,9 +281,17 @@ export interface CreateArtifactState {
  * and the page's unsaved-changes state.
  */
 export interface CreateState {
-  status: Status;
+  /** `unavailable` means the chosen concept folder is not on disk. */
+  status: Status | "unavailable";
   projects: CreateProject[];
+  /** The folder concepts live in. */
   root: string;
+  /** The folder used when nothing was chosen. */
+  defaultRoot: string;
+  /** A picked folder waiting for the confirm; empty when the dialog is closed. */
+  rootConfirm: string;
+  /** Why the last folder change was refused. */
+  rootError: string;
   error: string | null;
   seeds: CreateSeedRef[];
   template: CreateKind | null;

@@ -59,11 +59,30 @@ export function emptyHome(): HomeState {
   };
 }
 
+/** No artifact open: the fields the artifact view reads before a load. */
+export function emptyArtifact(): CreateState["artifact"] {
+  return {
+    status: "idle",
+    path: "",
+    concept: null,
+    dirty: false,
+    conflict: false,
+    adjustBusy: false,
+    adjustGeneration: 0,
+    adjustNote: "",
+    error: null,
+    notice: "",
+  };
+}
+
 export function emptyCreate(): CreateState {
   return {
     status: "idle",
     projects: [],
     root: "",
+    defaultRoot: "",
+    rootConfirm: "",
+    rootError: "",
     error: null,
     seeds: [],
     template: null,
@@ -78,18 +97,7 @@ export function emptyCreate(): CreateState {
     generating: false,
     generation: 0,
     failure: null,
-    artifact: {
-      status: "idle",
-      path: "",
-      concept: null,
-      dirty: false,
-      conflict: false,
-      adjustBusy: false,
-      adjustGeneration: 0,
-      adjustNote: "",
-      error: null,
-      notice: "",
-    },
+    artifact: emptyArtifact(),
     filterKind: "all",
     projectName: "",
     discardOpen: false,
