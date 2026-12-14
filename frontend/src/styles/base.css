@@ -449,6 +449,12 @@ body {
     display: flex;
 }
 
+/* A page with no query of its own keeps the bar for the quick actions only, so
+   the cluster stays where the eye already looks for it. */
+.app-header.no-search {
+    justify-content: flex-end;
+}
+
 .search-input {
     flex: 1;
     min-width: 200px;

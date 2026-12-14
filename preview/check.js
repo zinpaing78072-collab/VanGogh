@@ -2985,7 +2985,10 @@ const TESTS = [
                     .map(b => b.dataset.queueForm + ":" + b.getAttribute("aria-pressed")).join(","),
                 favoritesPressed: (document.getElementById("libraryFavoritesOnly") || {getAttribute: () => ""})
                     .getAttribute("aria-pressed"),
-                detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                detailOpen: !document.getElementById("movieView").classList.contains("hidden"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn")
             })`));
 
             const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
@@ -3068,6 +3071,9 @@ const TESTS = [
                 check("My Lists opens from the sidebar and hides the grid",
                     open.open && open.browseHidden && open.listsActive && open.formActive === 0,
                     open.open + " / " + open.browseHidden + " / " + open.formActive),
+                check("My Lists keeps the search box but not AI or Surprise",
+                    open.search && !open.ai && !open.surprise,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
                 check("rows are newest-save first",
                     open.cards[0].title === "Dune" && open.cards[6].title === "Pulp Fiction",
@@ -3193,6 +3199,9 @@ const TESTS = [
                     .classList.contains("active"),
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]')
                     .classList.contains("active"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
@@ -3333,6 +3342,9 @@ const TESTS = [
                 check("the sidebar Favorites entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
+                check("Favorites keeps the search box but not AI or Surprise",
+                    open.search && !open.ai && !open.surprise,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("every collection renders in creation order, Unfiled last",
                     open.lanes === 5
                         && open.names[0].indexOf("Neon Noir") === 0
@@ -3451,6 +3463,8 @@ const TESTS = [
             const list = JSON.parse(await page.evaluate(`JSON.stringify({
                 open: !document.getElementById("searchesView").classList.contains("hidden"),
                 header: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
                 newSearch: !!document.getElementById("newSearch"),
                 count: (document.querySelector("#searchesView .searches-count") || {})
                     .textContent || "",
@@ -3480,6 +3494,7 @@ const TESTS = [
                 update: !!document.getElementById("updateResultsBtn"),
                 banner: !!document.querySelector("#searchSetView .snapshot-banner"),
                 header: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
                 rows: [...document.querySelectorAll("#searchSetView [data-saved-row]")]
                     .map(row => ({
                         form: row.dataset.savedRow,
@@ -3598,9 +3613,11 @@ const TESTS = [
                 check("the sidebar shows the saved-search count",
                     nav.count === "2", nav.count),
                 check("Home carries the Save this search control", homeSave === true, homeSave),
-                check("My Searches opens as a library page with no search box",
-                    list.open && !list.header && !list.newSearch && list.navActive,
-                    list.open + " / header " + list.header + " / new " + list.newSearch),
+                check("My Searches carries My Lists' bar, without AI or Surprise",
+                    list.open && list.header && !list.ai && !list.surprise
+                        && !list.newSearch && list.navActive,
+                    list.open + " / bar " + list.header + " / AI " + list.ai
+                        + " / Surprise " + list.surprise),
                 check("the list paints one row per saved set with its count",
                     list.rows.length === 2 && list.count === "2",
                     list.rows.length + " rows, count " + list.count),
@@ -3619,8 +3636,9 @@ const TESTS = [
                     !!first && /^Saved /.test(first.date), first ? first.date : "missing"),
                 check("opening a saved set paints it from the entry",
                     setPage.open && setPage.listHidden && setPage.title === "Dreams and deserts"
-                        && setPage.head && setPage.update && setPage.banner && !setPage.header,
-                    setPage.title + " / header " + setPage.header),
+                        && setPage.head && setPage.update && setPage.banner && setPage.header
+                        && !setPage.ai,
+                    setPage.title + " / bar " + setPage.header + " / AI " + setPage.ai),
                 check("only the shelves with cards are painted",
                     setPage.rows.length === 3
                         && setPage.rows.every(row => row.cards === 2),
@@ -3695,6 +3713,14 @@ const TESTS = [
                 `document.getElementById("aiToggle").getAttribute("aria-pressed")`);
             const initial = await toggleState();
 
+            // The AI toggle is absolutely positioned inside the search bar; it
+            // must never end up under the Search button.
+            const overlap = await page.evaluate(`(() => {
+                const a = document.getElementById("aiToggle").getBoundingClientRect();
+                const b = document.getElementById("searchBtn").getBoundingClientRect();
+                return a.right > b.left + 1;   // 1px rounding guard
+            })()`);
+
             // Off by default: the box stays a direct catalog search.
             await page.search("dreams");
             const off = await page.stats();
@@ -3720,6 +3746,7 @@ const TESTS = [
 
             return [
                 check("AI mode starts off", initial === "false", initial),
+                check("the AI toggle never sits under the Search button", overlap === false, overlap),
                 check("AI off sends a direct search",
                     off.kind === "search" && off.query === "dreams",
                     off.kind + " / " + off.query),
@@ -3769,7 +3796,11 @@ const TESTS = [
                     .filter(b => b.getAttribute("aria-pressed") === "true")
                     .map(b => b.dataset.provider).join(","),
                 status: document.getElementById("settingsStatus").textContent,
-                statusError: document.getElementById("settingsStatus").classList.contains("is-error")
+                statusError: document.getElementById("settingsStatus").classList.contains("is-error"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
+                backdrop: !!document.getElementById("backdropBtn")
             })`));
 
             const open = await view();
@@ -3838,6 +3869,10 @@ const TESTS = [
                     open.open && open.browseHidden && open.navActive === true
                         && open.formActive === 0,
                     open.open + " / nav " + open.navActive + " / forms " + open.formActive),
+                check("Settings keeps only the quick actions, nothing about search",
+                    !open.search && !open.ai && !open.surprise && open.backdrop,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise
+                        + " / backdrop " + open.backdrop),
                 check("the form paints the loaded config, not markup defaults",
                     open.heading === "Settings"
                         && open.baseUrl === "https://api.groq.com/openai/v1"
@@ -4382,13 +4417,12 @@ const TESTS = [
                 statusError: document.getElementById("themeStatus").classList.contains("is-error"),
                 header: getComputedStyle(document.querySelector(".app-header")).backgroundColor,
                 cardBorder: getComputedStyle(document.querySelector("#movieGrid .movie-card")).borderColor,
-                toggleColor: getComputedStyle(document.getElementById("aiToggle")).color,
-                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage,
-                overlap: (() => {
-                    const a = document.getElementById("aiToggle").getBoundingClientRect();
-                    const b = document.getElementById("searchBtn").getBoundingClientRect();
-                    return a.right > b.left + 1;   // 1px rounding guard
-                })()
+                // Settings has no search row, so the skin's reach is read on a
+                // control that lives here: an unpressed theme chip.
+                chipColor: getComputedStyle(
+                    document.querySelector('#themeChips .theme-chip[data-theme-id="darkplatinum"]')
+                ).color,
+                sky: getComputedStyle(document.querySelector(".sky")).backgroundImage
             })`));
 
             const starry = await view();
@@ -4409,7 +4443,9 @@ const TESTS = [
             // The controls transition their colours (0.2s), and a transition only
             // starts on the first style recalc — which is the read itself. Force
             // that recalc, then let the fade finish before comparing skins.
-            await page.evaluate(`getComputedStyle(document.getElementById("aiToggle")).color`);
+            await page.evaluate(`getComputedStyle(
+                document.querySelector('#themeChips .theme-chip[data-theme-id="darkplatinum"]')
+            ).color`);
             await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 700))`);
             const neon = await view();
             const saved = await page.stats();
@@ -4448,19 +4484,10 @@ const TESTS = [
                         && neon.sky.indexOf("liquidneon.png") !== -1,
                     [neon.theme, neon.skin, "loaded " + skinLoaded, neon.header,
                         neon.cardBorder, neon.sky.slice(-46)].join(" / ")),
-                check("the AI toggle is styled by whichever theme is active",
-                    starry.toggleColor !== neon.toggleColor
-                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neon.toggleColor)
-                        && (() => {
-                            const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(neon.toggleColor);
-                            return Math.abs(Number(m[1]) - 0) < 12
-                                && Math.abs(Number(m[2]) - 240) < 12
-                                && Math.abs(Number(m[3]) - 255) < 12;
-                        })(),
-                    starry.toggleColor + " → " + neon.toggleColor),
-                check("the AI toggle never sits under the Search button",
-                    !starry.overlap && !neon.overlap,
-                    "starry overlap " + starry.overlap + " / neon overlap " + neon.overlap),
+                check("the Settings chips are styled by whichever theme is active",
+                    starry.chipColor !== neon.chipColor
+                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neon.chipColor),
+                    starry.chipColor + " → " + neon.chipColor),
                 check("the pick is saved at once, exactly once",
                     saved.themeSaves === 1 && saved.theme === "liquidneon"
                         && !neon.statusError && /saved/i.test(neon.status),

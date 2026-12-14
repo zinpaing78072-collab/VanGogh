@@ -11,43 +11,50 @@ status: current
 Current state only: which top-bar components render where. It records today's
 split, not a plan.
 
-VanGogh has one shared header, and eight screens replace it with chrome of their
-own. That split decides what sits in the top-right corner of any page.
+There is one shared header, drawn at three widths. My Music and My Games are the
+only screens that replace it with a bar of their own.
 
 ## The shared header
 
 `frontend/src/components/shell/Header.tsx`, mounted by `App.tsx` for every view
-except the eight in the next section. Sticky (`top: 0`, `z-index: 100`), frosted
-through role tokens, so themes may offset it (`docs/themes.md`).
+except `mymusic` and `mygames`. Sticky (`top: 0`, `z-index: 100`), frosted through
+role tokens, so themes may offset it (`docs/themes.md`).
 
-Three clusters, left to right:
+What it renders is chosen from the view:
 
-| Cluster | Selector | Contents | Behaviour |
-|---|---|---|---|
-| Search | `.search-bar` | `#searchInput`, `#aiToggle`, `#surpriseBtn`, `#searchBtn` | The input is uncontrolled so the preview harness can set and submit in one task. On Home a submit fills the four rails and a blank submit restores the cached set; on a form it runs `loadContent`. |
-| Profile | `.profile-bar` | `#profileBack`, `#editProfile` | `display: none` until `view === "profile"` adds `profile-mode`. The search bar hides instead; the input stays mounted so typed text survives. |
-| Quick actions | `.quick-actions` | `#backdropBtn` (`BackdropControls`), notifications, `#profileBtn` | The only place brightness/blur, notifications and Profile appear. The notifications bell is inert (`aria-disabled`) today. |
+| Width | Views | Search box | AI | Surprise | Quick actions |
+|---|---|---|---|---|---|
+| Full query row | `home`, `browse`, `detail`, `profile` | yes | yes | yes | yes |
+| Library bar | `lists`, `favorites`, `searches`, `searchset` | yes | no | no | yes |
+| Actions only | `settings`, `create`, `projects`, `project`, `artifact` | no | no | no | yes |
 
-There is no wordmark in the shared header: the sidebar carries the brand.
+`profile` gets the full row but `.profile-mode` hides it and shows the Back /
+Edit Profile pair instead; the input stays mounted so typed text survives.
 
-## Screens that own the column
+`AI` and `Surprise` act on a form's results, which is why a library page keeps
+the box and drops them. On an actions-only screen `.app-header.no-search` lays
+the quick actions against the right edge, where the eye already looks for them.
 
-`App.tsx` renders `<Header>` only when `view` is not one of `mymusic`,
-`mygames`, `searches`, `searchset`, `create`, `projects`, `project`, `artifact`.
+The clusters:
+
+| Cluster | Selector | Contents |
+|---|---|---|
+| Search | `.search-bar` | `#searchInput`, `#aiToggle`, `#surpriseBtn`, `#searchBtn` |
+| Profile | `.profile-bar` | `#profileBack`, `#editProfile` — `display: none` until `profile-mode` |
+| Quick actions | `.quick-actions` | `#backdropBtn` (`BackdropControls`), notifications, `#profileBtn` |
+
+The input is uncontrolled so the preview harness can set and submit in one task.
+On Home a submit fills the four rails and a blank submit restores the cached set;
+on any other screen it runs `loadContent` for the active form, which switches to
+that form's `browse` view. There is no wordmark in the header: the sidebar
+carries the brand.
+
+## Screens that own the bar
 
 | View | What stands in for the header | Search box | Quick actions |
 |---|---|---|---|
 | `mymusic` | `.topbar` — brand only once the rail collapses, `.topnav` library tabs, `.topbar-actions` (add music, notification popover, account menu with Settings and Clear local library) | no | no; its own icons only |
 | `mygames` | `.mg-topbar` — kicker, title, sub, Add a folder | no | no |
-| `searches` | `.searches-head` — eyebrow, title, count, lede | none by design (`docs/my-searches.md`) | no |
-| `searchset` | `#backToSearches`, then `.searches-head` with the name, rerun query, saved counts and Update results | no | no |
-| `create` | `cg-workspace` (seed rail, run panel, concept doc) plus `cg-page-tools` with Projects | no | no |
-| `projects` | `.cg-projects-head` and `.cg-rootbar` (the concept folder control) | no | no |
-| `project` | `.cg-toprow` back to Projects, then the concept head | no | no |
-| `artifact` | `cg-doc-head` inside the concept document | no | no |
-
-Views that keep the shared header: `home`, `browse`, `detail` (all four forms),
-`lists`, `favorites`, `collection`, `settings`, `profile`.
 
 ## Present on every screen
 
@@ -59,23 +66,25 @@ Views that keep the shared header: `home`, `browse`, `detail` (all four forms),
 
 ## What that means today
 
-- The backdrop sun exists only where the shared header renders. On the eight
-  replacement screens brightness and blur are reachable only by navigating back;
-  Settings lists theme chips but not the two sliders.
+- The backdrop sun, notifications and Profile exist everywhere except My Music
+  and My Games, which carry their own top bars.
 - Notifications exist twice with different status: an inert bell in the shared
   header, a working popover in My Music's top bar.
 - The shared header's box is the only app-wide query and the only route to
-  Home's four-rail search. My Music's own `type="search"` field filters its local
-  library; Create's fields are document editors, not search.
-- My Music's account menu is the only in-page Settings entry outside the sidebar.
+  Home's four-rail search; from a library page it takes the active form's
+  `browse` view. My Music's own `type="search"` field filters its local library;
+  Create's fields are document editors, not search.
+- Settings and Create show the quick actions with nothing to search: their
+  content is settings and documents, not query results.
 
 ## Source anchors
 
-- `frontend/src/app/App.tsx` — the view condition that hides the header.
-- `frontend/src/components/shell/Header.tsx` — the three clusters.
+- `frontend/src/app/App.tsx` — mounts the header everywhere except My Music and
+  My Games.
+- `frontend/src/components/shell/Header.tsx` — `searchMode` and the three widths.
 - `frontend/src/components/shell/BackdropControls.tsx` — the backdrop popover.
-- `frontend/src/styles/base.css` — `.app-header`, `.search-bar`, `.profile-bar`,
-  `.quick-actions`, `.backdrop-control`.
+- `frontend/src/styles/base.css` — `.app-header`, `.app-header.no-search`,
+  `.search-bar`, `.profile-bar`, `.quick-actions`, `.backdrop-control`.
 - `frontend/src/components/mymusic/MyMusicView.tsx` — `.topbar`.
 - `frontend/src/components/mygames/MyGamesView.tsx` — `.mg-topbar`.
 - `frontend/src/components/searches/MySearchesView.tsx`,

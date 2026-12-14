@@ -94,9 +94,9 @@ function SearchRow({ entry }: { entry: SavedSearch }) {
 /**
  * My Searches — the saved list.
  *
- * A library destination of its own: no search box, no "new search" button,
- * one row per saved result set. Opening a row paints that set from its frozen
- * shelves; nothing here runs a query.
+ * A library destination of its own: the app header's search box, no "new
+ * search" button, one row per saved result set. Opening a row paints that set
+ * from its frozen shelves; nothing here runs a query.
  */
 export function MySearchesView({ hidden }: MySearchesViewProps) {
   const status = useStore((state) => state.searches.status);

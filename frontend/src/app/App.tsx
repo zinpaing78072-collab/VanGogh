@@ -128,17 +128,11 @@ export function App() {
         />
 
         <div className="main-column">
-          {/* My Music and My Games own the full column; My Searches is a
-              library destination too: the search box steps aside there.
-              Every other view keeps the app header. */}
-          {view !== "mymusic" &&
-            view !== "mygames" &&
-            view !== "searches" &&
-            view !== "searchset" &&
-            view !== "create" &&
-            view !== "projects" &&
-            view !== "project" &&
-            view !== "artifact" && <Header domain={domain} />}
+          {/* My Music and My Games own the full column and their own top bar.
+              Every other view keeps the app header; the header itself narrows to
+              the search box on a library page and to the quick actions on
+              Settings and Create. */}
+          {view !== "mymusic" && view !== "mygames" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 

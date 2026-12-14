@@ -25,11 +25,29 @@ interface HeaderProps {
  * clicks Search in the same task, and a controlled field would still be holding
  * the previous render's string. The store's query is mirrored into the field
  * when a load or a session restore changes it.
+ *
+ * The bar has three widths, chosen by the view: the full query row on Home and
+ * a form, the box alone on a library page, and the quick-action cluster alone
+ * where the page has no query of its own (Settings, Create).
  */
 export function Header({ domain }: HeaderProps) {
   const ai = useStore((state) => state.ai);
   const view = useStore((state) => state.view);
   const detailReturn = useStore((state) => state.detailReturn);
+  const searchMode =
+    view === "lists" || view === "favorites" || view === "searches" || view === "searchset"
+      ? "plain"
+      : view === "settings" ||
+          view === "create" ||
+          view === "projects" ||
+          view === "project" ||
+          view === "artifact"
+        ? "none"
+        : "full";
+  const showSearch = searchMode !== "none";
+  // AI and Surprise act on a form's results, so a library page keeps the box
+  // and drops both rather than offering actions with nothing behind them.
+  const showQueryExtras = searchMode === "full";
   const profile = useStore((state) => state.profile);
   // On Home the box mirrors Home's query; on a tab it mirrors that form's.
   const onHome = view === "home" || (view === "detail" && detailReturn === "home");
@@ -63,54 +81,66 @@ export function Header({ domain }: HeaderProps) {
   };
 
   return (
-    <header className={cn("app-header", view === "profile" && "profile-mode")}>
-      <div className="search-bar">
-        <input
-          type="text"
-          id="searchInput"
-          className="search-input"
-          placeholder="Search movies, books, music, games…"
-          ref={inputRef}
-          defaultValue={storedQuery}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") submit();
-          }}
-        />
-        <button
-          type="button"
-          id="aiToggle"
-          className="ai-toggle"
-          aria-pressed={ai}
-          aria-label="AI recommendations"
-          title={ai ? "AI recommendations on" : "AI recommendations off"}
-          onClick={toggleAi}
-        >
-          AI
-        </button>
-        <button
-          type="button"
-          id="surpriseBtn"
-          className="surprise-btn"
-          title="Draw a new set from three random saved items"
-          onClick={() => void surprise()}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
-          </svg>
-          Surprise
-        </button>
-        <button id="searchBtn" className="search-btn" onClick={submit}>
-          Search
-        </button>
-      </div>
+    <header
+      className={cn(
+        "app-header",
+        view === "profile" && "profile-mode",
+        !showSearch && "no-search"
+      )}
+    >
+      {showSearch ? (
+        <div className="search-bar">
+          <input
+            type="text"
+            id="searchInput"
+            className="search-input"
+            placeholder="Search movies, books, music, games…"
+            ref={inputRef}
+            defaultValue={storedQuery}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") submit();
+            }}
+          />
+          {showQueryExtras ? (
+            <>
+              <button
+                type="button"
+                id="aiToggle"
+                className="ai-toggle"
+                aria-pressed={ai}
+                aria-label="AI recommendations"
+                title={ai ? "AI recommendations on" : "AI recommendations off"}
+                onClick={toggleAi}
+              >
+                AI
+              </button>
+              <button
+                type="button"
+                id="surpriseBtn"
+                className="surprise-btn"
+                title="Draw a new set from three random saved items"
+                onClick={() => void surprise()}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+                </svg>
+                Surprise
+              </button>
+            </>
+          ) : null}
+          <button id="searchBtn" className="search-btn" onClick={submit}>
+            Search
+          </button>
+        </div>
+      ) : null}
 
       <div className="profile-bar">
         <button

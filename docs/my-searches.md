@@ -51,9 +51,9 @@ re-run the same query the same way. A blank query means trending.
 
 - `components/searches/MySearchesView.tsx` — the list. One row per saved set:
   name, query, scope and per-shelf card counts, the first four saved posters, the
-  day it was saved and an Open affordance. There is no search box (the app header
-  is hidden on this view) and no "new search" button: the only way in is a Save
-  action on a page that has results.
+  day it was saved and an Open affordance. The app header carries its search box
+  (no AI or Surprise) like My Lists, and there is no "new search" button: the
+  only way in is a Save action on a page that has results.
 - `components/searches/SavedSearchView.tsx` — one saved set, painted from the
   entry's own shelves and `art` map. Cards are the shared poster/cover/Book
   cards in rail form, so a poster keeps its 2:3 frame; a card still opens the
