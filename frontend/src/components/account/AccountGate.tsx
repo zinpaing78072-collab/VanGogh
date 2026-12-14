@@ -1,5 +1,6 @@
 import { useStore } from "../../app/store";
 import { loadAccount } from "../../hooks/useAccount";
+import { SignInView } from "./SignInView";
 import { SignUpView } from "./SignUpView";
 import { VerifyCodeView } from "./VerifyCodeView";
 
@@ -8,7 +9,7 @@ import { VerifyCodeView } from "./VerifyCodeView";
  * shared backdrop, with no sidebar and no header. `App` renders this instead
  * of the shell, so none of the shell's hooks mount while the gate is up.
  *
- * The gate owns the frame and the two placeholder states; the forms own their
+ * The gate owns the frame and the loading/error states; the three forms own their
  * fields and messages.
  */
 export function AccountGate() {
@@ -33,18 +34,7 @@ export function AccountGate() {
 
         {status === "verify" ? <VerifyCodeView /> : null}
 
-        {status === "signed-out" ? (
-          <div className="account-placeholder" id="accountSignedOut">
-            <header className="account-head">
-              <p className="account-eyebrow">Van Gogh</p>
-              <h1 className="account-title">You are signed out</h1>
-              <p className="account-sub">
-                Signing in arrives with the next update. Your lists and favorites stay on
-                this Mac.
-              </p>
-            </header>
-          </div>
-        ) : null}
+        {status === "signed-out" ? <SignInView /> : null}
 
         {status === "error" ? (
           <div className="account-placeholder" id="accountError">

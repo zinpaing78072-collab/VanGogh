@@ -6,6 +6,7 @@ import vangogh.storage.Database;
 import vangogh.storage.PasswordResetRepository;
 import vangogh.storage.SessionRepository;
 import vangogh.storage.UserRepository;
+import vangogh.storage.model.Credentials;
 import vangogh.storage.model.ResetCode;
 import vangogh.storage.model.SessionRow;
 import vangogh.storage.model.User;
@@ -17,8 +18,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
 /**
- * The first half of the account flow: decide which screen the gate shows, mail
- * a six-digit code, and claim the one profile row when the code comes back.
+ * The account flow: decide which screen the gate shows, mail a six-digit code,
+ * claim the one profile row when the code comes back, and sign the claimed
+ * profile in and out.
  *
  * <p>Every method is synchronous and touches the database or the mail provider,
  * so a caller runs it on its IO thread; the only mutable state is
@@ -160,11 +162,50 @@ public final class AccountService {
         pending.set(null);
     }
 
+    /**
+     * Signs the claimed profile back in: the stored hash must check, and only
+     * then does the session open. A wrong password, an unknown address and an
+     * unclaimed row all answer {@code INVALID_CREDENTIALS}, so the gate never
+     * says which addresses exist.
+     */
+    public Either<FetchError, Gate> signIn(String email, String password) {
+        if (password == null || password.isBlank()) {
+            return Either.left(wrongCredentials());
+        }
+        return users.credentials(email).flatMap(found -> found.fold(
+                () -> Either.<FetchError, Gate>left(wrongCredentials()),
+                credentials -> !hasher.verify(password, credentials.passwordHash())
+                        ? Either.<FetchError, Gate>left(wrongCredentials())
+                        : refreshAndOpen(credentials, password)));
+    }
+
+    /**
+     * Ends the session; {@code true} whether or not one was open. The parked
+     * signup goes too, so signing back in starts from the password rather than
+     * from a half-finished signup.
+     */
+    public Either<FetchError, Boolean> signOut() {
+        pending.set(null);
+        return sessions.clear();
+    }
+
     // --------------------------------------------------------------- helpers
 
     private Either<FetchError, Gate> withoutSession() {
         return users.local().map(user -> new Gate(
                 user.email() == null ? Kind.SIGNUP : Kind.SIGNED_OUT, user));
+    }
+
+    /**
+     * A hash issued with older parameters is rewritten on a good password, so
+     * raising the cost reaches the rows that already exist.
+     */
+    private Either<FetchError, Gate> refreshAndOpen(Credentials credentials, String password) {
+        Either<FetchError, User> user = hasher.needsRehash(credentials.passwordHash())
+                ? users.setPassword(credentials.id(), hasher.hash(password))
+                : users.local();
+        return user.flatMap(found -> sessions.write(found.id(), epochSeconds())
+                .map(row -> new Gate(Kind.SIGNED_IN, found)));
     }
 
     private Either<FetchError, Gate> withSession(SessionRow session) {
@@ -277,6 +318,10 @@ public final class AccountService {
 
     private static FetchError.Auth auth(String op, FetchError.Auth.Reason reason) {
         return new FetchError.Auth(op, reason);
+    }
+
+    private static FetchError wrongCredentials() {
+        return auth("signin", FetchError.Auth.Reason.INVALID_CREDENTIALS);
     }
 
     private static FetchError.Auth tooManyAttempts(String op) {

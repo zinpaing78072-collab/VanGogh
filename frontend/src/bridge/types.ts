@@ -634,6 +634,9 @@ export interface CommandMap {
   requestResendSignUpCode: { args: Record<string, never>; reply: number };
   requestConfirmSignUp: { args: { code: string }; reply: number };
   pollSignUp: { args: { generation: number }; reply: AccountReply };
+  requestSignIn: { args: { email: string; password: string }; reply: number };
+  pollSignIn: { args: { generation: number }; reply: AccountReply };
+  requestSignOut: { args: Record<string, never>; reply: AccountReply };
 }
 
 export type CommandName = keyof CommandMap;

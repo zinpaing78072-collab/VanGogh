@@ -34,6 +34,24 @@ export function requestConfirmSignUp(code: string): Promise<number> {
   return invoke("requestConfirmSignUp", { code });
 }
 
+/** Checks the password and opens the session; the reply is the poll generation. */
+export function requestSignIn(email: string, password: string): Promise<number> {
+  return invoke("requestSignIn", { email, password });
+}
+
+/** Drains the sign-in slot; the same one slot and generation as signup. */
+export function pollSignIn(generation: number): Promise<AccountReply> {
+  return invoke("pollSignIn", { generation });
+}
+
+/**
+ * Ends the session. One DELETE on the Java side, so it answers at once instead
+ * of parking a generation.
+ */
+export function requestSignOut(): Promise<AccountReply> {
+  return invoke("requestSignOut", {});
+}
+
 /** Drains the signup slot; "pending" means the worker has not parked yet. */
 export function pollSignUp(generation: number): Promise<AccountReply> {
   return invoke("pollSignUp", { generation });

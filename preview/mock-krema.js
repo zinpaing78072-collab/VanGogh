@@ -62,12 +62,14 @@
  *                   preview URL stays stable (the code screen is only reached by
  *                   submitting the form, which mails the code)
  *   signuperror     the signup form's mail send fails (no mail.conf configured)
+ *   signin          claimed profile with no session: the gate opens on the
+ *                   sign-in form and accepts the one password below
  *
- * The three gate scenarios are independent of the content ones: every other
+ * The four gate scenarios are independent of the content ones: every other
  * scenario (including the default) stays signed in as the fixture account, so
  * a content check keeps its shell. The page can only reach the code screen
- * through `requestSignUp` — no launch reply opens it directly — so both
- * account flows start on the signup form.
+ * through `requestSignUp` — no launch reply opens it directly — so the signup
+ * flows start on the signup form, and the sign-in flow on `signin`.
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -1669,8 +1671,12 @@
      * "pending", so two pending polls are the mock's copy of the IO worker's
      * head start — the same cadence the frontend's own account test fakes. */
 
-    var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror"];
+    var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror", "signin"];
     var SIGNUP_CODE = "123456";
+    /* The sign-in scenario starts signed out; this is the one password it
+     * accepts, the same one the gate tests type. */
+    var SIGNIN_PASSWORD = "Starry-Night-1889";
+    var INVALID_CREDENTIALS = "email or password is incorrect";
     var CODE_SENT_NOTICE = "check your inbox for the code";
     // The real FetchError.uiMessage strings, so the page's lines read exactly
     // as they do against the shipped controller.
@@ -1690,7 +1696,10 @@
         loads: 0,
         signUps: 0,
         resends: 0,
-        confirms: 0
+        confirms: 0,
+        signedIn: scenario !== "signin",
+        signIns: 0,
+        signOuts: 0
     };
 
     function accountReply(status, extra) {
@@ -1722,9 +1731,17 @@
 
     function loadAccountMock() {
         account.loads += 1;
-        var reply = gateScenario() && !account.claimed
-            ? accountReply("signup")
-            : accountReply("ok", { account: signedInAccount() });
+        var reply;
+        if (scenario === "signin") {
+            // The sign-in scenario is the claimed-profile-no-session launch.
+            reply = account.signedIn
+                ? accountReply("ok", { account: signedInAccount() })
+                : accountReply("signed-out");
+        } else {
+            reply = gateScenario() && !account.claimed
+                ? accountReply("signup")
+                : accountReply("ok", { account: signedInAccount() });
+        }
         account.status = reply.status;
         console.log("[preview] loadAccount → " + reply.status + " scenario=" + scenario);
         return reply;
@@ -1785,6 +1802,40 @@
         };
         console.log("[preview] signup confirmed as " + account.claimed.name);
         return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    function requestSignInMock(args) {
+        args = args || {};
+        account.signIns += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+        var password = String(args.password || "");
+
+        if (password !== SIGNIN_PASSWORD
+            || email !== String(fixtures.account.email).toLowerCase()) {
+            console.log("[preview] signin refused for " + email);
+            return parkAccount(accountReply("error", { error: INVALID_CREDENTIALS }));
+        }
+
+        account.signedIn = true;
+        account.claimed = account.claimed || accountView(fixtures.account);
+        console.log("[preview] signin accepted for " + email);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    /* AccountController.pollSignIn answers from the same slot as pollSignUp. */
+    function pollSignInMock(args) {
+        return pollSignUpMock(args);
+    }
+
+    /** One DELETE on the Java side, so it answers at once and parks nothing. */
+    function requestSignOutMock() {
+        account.signOuts += 1;
+        account.signedIn = false;
+        account.pending = false;
+        account.slot = null;
+        account.status = "signed-out";
+        console.log("[preview] signed out");
+        return accountReply("signed-out");
     }
 
     function pollSignUpMock(args) {
@@ -1931,6 +1982,15 @@
             if (command === "pollSignUp") {
                 return Promise.resolve(pollSignUpMock(args));
             }
+            if (command === "requestSignIn") {
+                return Promise.resolve(requestSignInMock(args));
+            }
+            if (command === "pollSignIn") {
+                return Promise.resolve(pollSignInMock(args));
+            }
+            if (command === "requestSignOut") {
+                return Promise.resolve(requestSignOutMock());
+            }
 
             console.warn("[preview] unmocked command: " + command);
             return Promise.reject(new Error("preview: command not mocked: " + command));
@@ -2016,7 +2076,9 @@
                 accountLoads: account.loads,
                 accountSignUps: account.signUps,
                 accountResends: account.resends,
-                accountConfirms: account.confirms
+                accountConfirms: account.confirms,
+                accountSignIns: account.signIns,
+                accountSignOuts: account.signOuts
             };
         }
     };

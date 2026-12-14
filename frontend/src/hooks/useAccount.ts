@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import {
   loadAccount as loadAccountCommand,
+  pollSignIn,
   pollSignUp,
   requestConfirmSignUp,
   requestResendSignUpCode,
+  requestSignIn,
+  requestSignOut,
   requestSignUp,
 } from "../bridge/account";
 import { bridgeReady } from "../bridge/bridge";
@@ -11,6 +14,7 @@ import {
   accountBackToSignUp,
   accountConfirmed,
   accountNotice,
+  accountSignedOut,
   accountSignUpSent,
   failAccount,
   finishAccountLoad,
@@ -57,11 +61,15 @@ function loadFailed(error: string): void {
  * operation superseded this one or the poll itself failed (the failure is
  * already painted on the active form).
  */
-async function drain(generation: number, seq: number): Promise<AccountReply | null> {
+async function drain(
+  generation: number,
+  seq: number,
+  poll: (generation: number) => Promise<AccountReply> = pollSignUp
+): Promise<AccountReply | null> {
   while (seq === operationSeq) {
     let reply: AccountReply;
     try {
-      reply = await pollSignUp(generation);
+      reply = await poll(generation);
     } catch (error) {
       if (seq === operationSeq) failAccount(failed(error));
       return null;
@@ -182,6 +190,66 @@ export async function submitCode(code: string): Promise<void> {
       failAccount("The account reply carried no user.");
     } else {
       failAccount(reply.error || "That code is not right.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/**
+ * The sign-in form: check the password and open the session. A refusal keeps
+ * the screen and the fields, exactly like the signup form's own errors.
+ */
+export async function submitSignIn(email: string, password: string): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const generation = await requestSignIn(email, password);
+    if (seq !== operationSeq) return;
+
+    const reply = await drain(generation, seq, pollSignIn);
+    if (!reply) return;
+
+    if (reply.status === "ok" && reply.account) {
+      accountConfirmed(reply.account);
+    } else if (reply.status === "ok") {
+      failAccount("The account reply carried no user.");
+    } else {
+      failAccount(reply.error || "That email or password is not right.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/**
+ * Settings' Sign out: close the session and put the gate back on the sign-in
+ * form. The Java command answers synchronously — one DELETE, no drain — so this
+ * borrows the same busy flag and error line as the forms.
+ */
+export async function signOut(): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const reply = await requestSignOut();
+    if (seq !== operationSeq) return;
+
+    if (reply.status === "signed-out") {
+      accountSignedOut();
+    } else {
+      failAccount(reply.error || "Could not sign out.");
     }
   } catch (error) {
     if (seq === operationSeq) failAccount(failed(error));

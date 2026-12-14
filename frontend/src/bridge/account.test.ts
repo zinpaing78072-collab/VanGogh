@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   loadAccount,
+  pollSignIn,
   pollSignUp,
   requestConfirmSignUp,
   requestResendSignUpCode,
+  requestSignIn,
+  requestSignOut,
   requestSignUp,
 } from "./account";
 import type { AccountReply, AccountStatus } from "./types";
@@ -35,7 +38,11 @@ beforeEach(() => {
   window.krema = {
     invoke: async (command: string, args?: unknown) => {
       calls.push({ command, args });
-      return command === "loadAccount" || command === "pollSignUp" ? reply : 42;
+      return command === "loadAccount"
+        || command === "pollSignUp"
+        || command === "pollSignIn"
+        ? reply
+        : 42;
     },
   };
 });
@@ -107,6 +114,51 @@ describe("pollSignUp", () => {
     await expect(pollSignUp(42)).resolves.toBe(reply);
 
     expect(calls).toEqual([{ command: "pollSignUp", args: { generation: 42 } }]);
+  });
+});
+
+describe("requestSignIn", () => {
+  it("sends email then password, the order the controller binds by name", async () => {
+    await expect(requestSignIn("ada@example.com", "correct horse")).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      {
+        command: "requestSignIn",
+        args: { email: "ada@example.com", password: "correct horse" },
+      },
+    ]);
+    expect(Object.keys(calls[0]?.args as Record<string, unknown>)).toEqual([
+      "email",
+      "password",
+    ]);
+  });
+});
+
+describe("pollSignIn", () => {
+  it("drains the shared slot by generation", async () => {
+    await expect(pollSignIn(9)).resolves.toBe(reply);
+
+    expect(calls).toEqual([{ command: "pollSignIn", args: { generation: 9 } }]);
+  });
+});
+
+describe("requestSignOut", () => {
+  it("calls the synchronous sign-out with an empty argument object", async () => {
+    window.krema = {
+      invoke: async (command: string, args?: unknown) => {
+        calls.push({ command, args });
+        return { status: "signed-out", error: null, account: null, notice: null };
+      },
+    };
+
+    await expect(requestSignOut()).resolves.toEqual({
+      status: "signed-out",
+      error: null,
+      account: null,
+      notice: null,
+    });
+
+    expect(calls).toEqual([{ command: "requestSignOut", args: {} }]);
   });
 });
 

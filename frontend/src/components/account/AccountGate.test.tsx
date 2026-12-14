@@ -31,6 +31,8 @@ let load: AccountReply;
 let signup: AccountReply;
 let resend: AccountReply;
 let confirm: (code: string) => AccountReply;
+let signIn: (email: string, password: string) => AccountReply;
+let signOut: AccountReply;
 let calls: Array<{ command: string; args: unknown }>;
 let generation: number;
 let slots: Map<number, AccountReply[]>;
@@ -47,6 +49,11 @@ beforeEach(() => {
     code === "123456"
       ? reply("ok", { account: ACCOUNT })
       : reply("error", { error: "That code is wrong or has expired." });
+  signIn = (_email, password) =>
+    password === "Starry-Night-1889"
+      ? reply("ok", { account: ACCOUNT })
+      : reply("error", { error: "email or password is incorrect" });
+  signOut = reply("signed-out");
 
   window.krema = {
     invoke: async (command: string, args?: unknown) => {
@@ -73,6 +80,22 @@ beforeEach(() => {
 
         case "pollSignUp":
           return slots.get(Number(fields.generation))?.shift() ?? PENDING;
+
+        case "requestSignIn": {
+          generation += 1;
+          const settled = signIn(
+            String(fields.email ?? ""),
+            String(fields.password ?? "")
+          );
+          slots.set(generation, [PENDING, PENDING, settled]);
+          return generation;
+        }
+
+        case "pollSignIn":
+          return slots.get(Number(fields.generation))?.shift() ?? PENDING;
+
+        case "requestSignOut":
+          return signOut;
 
         default:
           throw new Error("unmocked command: " + command);
@@ -130,12 +153,13 @@ describe("AccountGate", () => {
     expect(document.getElementById("homeView")).toBeNull();
   });
 
-  it("paints the signed-out placeholder from the launch read", async () => {
+  it("paints the sign-in form from a signed-out launch read", async () => {
     load = reply("signed-out");
     render(<App />);
 
-    await screen.findByRole("heading", { name: /you are signed out/i });
+    await screen.findByRole("heading", { name: /welcome back/i });
     expect(calls.map((call) => call.command)).toEqual(["loadAccount"]);
+    expect(document.getElementById("sidebarNav")).toBeNull();
   });
 
   it("retries the launch read from the error card", async () => {
@@ -252,11 +276,55 @@ describe("AccountGate", () => {
     expect(getState().account.busy).toBe(false);
   });
 
-  it("says sign-in is coming when a claimed profile has no session", () => {
+  it("opens the sign-in form when a claimed profile has no session", () => {
     seed("signed-out");
     render(<AccountGate />);
 
-    expect(screen.getByRole("heading", { name: /you are signed out/i })).toBeTruthy();
-    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.getByRole("heading", { name: /welcome back/i })).toBeTruthy();
+    expect(screen.getByLabelText("Email")).toBeTruthy();
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("signs in through requestSignIn and drains to the shell", async () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "vincent@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Starry-Night-1889" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(calls[0]).toEqual({
+      command: "requestSignIn",
+      args: { email: "vincent@example.com", password: "Starry-Night-1889" },
+    });
+
+    await waitFor(() => expect(getState().account.status).toBe("signed-in"), {
+      timeout: 4000,
+    });
+    expect(getState().account.user).toEqual(ACCOUNT);
+    expect(calls.some((call) => call.command === "pollSignIn")).toBe(true);
+  });
+
+  it("keeps the sign-in form and the address under a refusal", async () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "vincent@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "not-the-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    await screen.findByText("email or password is incorrect", {}, { timeout: 4000 });
+    expect(getState().account.status).toBe("signed-out");
+    expect((screen.getByLabelText("Email") as HTMLInputElement).value).toBe(
+      "vincent@example.com"
+    );
   });
 });

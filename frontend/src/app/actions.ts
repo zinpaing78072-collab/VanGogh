@@ -1128,14 +1128,19 @@ export function accountConfirmed(user: AccountView): void {
   setState((state) => signedIn(state, user));
 }
 
-/** A claimed profile with no session. Slice 3 turns this into the login screen. */
+/**
+ * A claimed profile with no session: the gate's sign-in form. Signing out lands
+ * here too, so the half-finished signup state goes with the session.
+ */
 export function accountSignedOut(): void {
   setState((state) =>
     patchAccount(state, (account) => ({
       ...account,
       status: "signed-out",
       user: null,
+      pendingEmail: "",
       error: null,
+      notice: "",
       busy: false,
     }))
   );

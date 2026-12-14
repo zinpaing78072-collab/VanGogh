@@ -1016,6 +1016,107 @@ const TESTS = [
         }
     },
     {
+        name: "account: a signed-out launch opens the sign-in form",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                signup: !!document.getElementById("signupForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: !!document.getElementById("signinEmail"),
+                password: !!document.getElementById("signinPassword")
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "not-the-password");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinError").textContent.length > 0`);
+
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signinError").textContent,
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: document.getElementById("signinEmail").value,
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const accepted = JSON.parse(await page.evaluate(`JSON.stringify({
+                shell: document.getElementById("sidebarNav") !== null,
+                gateGone: document.getElementById("accountGate") === null,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a signed-out launch shows the sign-in form and nothing else",
+                    opened.gate && opened.form && !opened.signup && !opened.shell
+                        && opened.email && opened.password,
+                    opened.form + " / signup " + opened.signup + " / shell " + opened.shell),
+                check("a wrong password reports on the form and keeps the address",
+                    refused.error === "email or password is incorrect"
+                        && refused.form && !refused.shell
+                        && refused.email === "john@example.com",
+                    refused.error + " / " + refused.email),
+                check("the refusal is an error reply, not a stuck drain",
+                    refused.status === "error", refused.status),
+                check("the right password opens the shell",
+                    accepted.shell && accepted.gateGone
+                        && accepted.stats.accountSignIns === 2,
+                    accepted.shell + " / gate gone " + accepted.gateGone
+                        + " / sign-ins " + accepted.stats.accountSignIns)
+            ];
+        }
+    },
+    {
+        name: "account: Settings signs out back to the gate",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("settingsView").classList.contains("hidden")`);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                card: !!document.getElementById("accountCard"),
+                name: document.getElementById("accountSettingName").textContent,
+                email: document.getElementById("accountSettingEmail").textContent,
+                button: document.getElementById("settingsSignOut").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsSignOut").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                error: document.getElementById("signinError").textContent,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the Account card names the signed-in profile",
+                    before.card && before.name === "John"
+                        && before.email === "john@example.com"
+                        && before.button === "Sign out",
+                    before.name + " / " + before.email + " / " + before.button),
+                check("Sign out replaces the shell with the sign-in form",
+                    after.gate && after.form && !after.shell,
+                    after.form + " / shell " + after.shell),
+                check("the form arrives clean, with no stale error",
+                    after.error === "", after.error),
+                check("one sign-out request reached the controller",
+                    after.stats.accountSignOuts === 1, after.stats.accountSignOuts)
+            ];
+        }
+    },
+    {
         name: "home: four rails paint from the cached set",
         path: "/movie-page/index.html",
         run: async (page) => {

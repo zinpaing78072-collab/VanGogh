@@ -18,6 +18,7 @@ import {
   openDetail,
   openMyMusic,
   accountConfirmed,
+  accountSignedOut,
   openProfile,
   openProfilePassword,
   openSettings,
@@ -389,6 +390,29 @@ describe("profile round-trip", () => {
     expect(profile.email).toBe("vincent@example.com");
     expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
     expect(getState().account.status).toBe("signed-in");
+  });
+
+  it("clears the half-finished signup when the session ends", () => {
+    setState((state) => ({
+      ...state,
+      account: {
+        ...state.account,
+        status: "verify",
+        pendingEmail: "vincent@example.com",
+        notice: "check your inbox for the code",
+        error: "boom",
+        busy: true,
+      },
+    }));
+
+    accountSignedOut();
+
+    expect(getState().account.status).toBe("signed-out");
+    expect(getState().account.user).toBeNull();
+    expect(getState().account.pendingEmail).toBe("");
+    expect(getState().account.notice).toBe("");
+    expect(getState().account.error).toBeNull();
+    expect(getState().account.busy).toBe(false);
   });
 
   it("leaves the account alone when no user is signed in", () => {

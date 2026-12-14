@@ -145,20 +145,33 @@ WAL mode), migrated by Flyway from `db/migration`:
   for reset codes once the profile is claimed. Spent rows are never deleted —
   they are what the hourly send cap counts.
 - `session` — `CHECK (id = 1)`, so it is a switch, not a history: one row means
-  logged in, no row means logged out. Logout and a password change — both
-  slice 3 — delete it.
+  logged in, no row means logged out. Signing out deletes it.
 
-## The session rule in this slice
+## Signing in, signing out, and the session rule
 
-A confirmed signup writes the session row, and a relaunch reads it back and
-opens straight into the app — **this slice has no login screen**. A relaunch
-*during* signup loses the in-memory pending signup (name, email and password
-hash), so the gate starts signup again; the next send supersedes the old code.
+A confirmed signup writes the session row. Settings → Account → **Sign out**
+deletes it, and the gate then opens on the sign-in form (email and password).
+A relaunch reads the row back and opens straight into the app — there is no
+ask-on-launch yet.
 
-Slice 3 replaces resume-on-launch with ask-on-launch plus an `autoResume` opt-in
-(`account.conf`), and adds login, logout, change-password and the rest of the
-account-aware profile (email and logout in the editor). Slice 4 adds password reset. Treat the rule above as slice-2 behaviour,
-not a promise about the shipped app.
+What the two flows promise:
+
+- Signing in checks the stored Argon2id hash off the UI thread. A wrong
+  password, an unknown address and an unclaimed row all answer the same
+  `email or password is incorrect`, so the gate never says which addresses
+  exist.
+- A hash issued with older parameters is rewritten on the next good password,
+  so raising the cost reaches the rows that already exist.
+- Signing out is one DELETE and is idempotent: the command answers at once, and
+  a machine with no session still reports signed out. The profile row, lists,
+  favorites and downloads stay where they are.
+- A relaunch *during* signup loses the in-memory pending signup (name, email
+  and password hash), so the gate starts signup again; the next send supersedes
+  the old code.
+
+Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`),
+change-password wired to the stored hash (the profile dialog's password step is
+still a local mock), and editing the email. Slice 4 adds password reset.
 
 ## Testing without an outside provider
 

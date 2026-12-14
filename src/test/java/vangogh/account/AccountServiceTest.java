@@ -1,5 +1,8 @@
 package vangogh.account;
 
+import com.password4j.Argon2Function;
+import com.password4j.Password;
+import com.password4j.types.Argon2;
 import io.vavr.control.Either;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -244,6 +247,62 @@ class AccountServiceTest {
     }
 
     @Test
+    void signingInChecksTheStoredHashAndOpensTheSession() {
+        claim();
+
+        AccountService.Gate gate = service.signIn(" Ada@Example.COM ", PASSWORD).get();
+
+        assertEquals(AccountService.Kind.SIGNED_IN, gate.kind());
+        assertEquals(EMAIL, gate.user().email(), "the address is trimmed and lowercased");
+        assertEquals(gate.user().id(), sessions.read().get().get().userId());
+    }
+
+    @Test
+    void aWrongPasswordAndAnUnknownAddressAnswerTheSame() {
+        claim();
+        assertTrue(service.signOut().get());
+
+        assertEquals(FetchError.Auth.Reason.INVALID_CREDENTIALS,
+                authError(service.signIn(EMAIL, "not-the-password")).reason());
+        assertEquals(FetchError.Auth.Reason.INVALID_CREDENTIALS,
+                authError(service.signIn("nobody@example.com", PASSWORD)).reason());
+        assertTrue(sessions.read().get().isEmpty(), "no session opens on a refusal");
+    }
+
+    @Test
+    void anUnclaimedRowCannotSignIn() {
+        assertEquals(FetchError.Auth.Reason.INVALID_CREDENTIALS,
+                authError(service.signIn(EMAIL, PASSWORD)).reason());
+    }
+
+    @Test
+    void signingOutClosesTheSessionAndIsIdempotent() {
+        claim();
+
+        assertTrue(service.signOut().get());
+        assertTrue(sessions.read().get().isEmpty(), "the row is gone");
+        assertEquals(AccountService.Kind.SIGNED_OUT, service.current().get().kind());
+        assertTrue(service.signOut().get(), "a second sign out is still a success");
+    }
+
+    @Test
+    void aHashFromOlderParametersIsRewrittenOnASignIn() {
+        claim();
+        String stale = Password.hash(PASSWORD)
+                .addRandomSalt(PasswordHasher.SALT_BYTES)
+                .with(Argon2Function.getInstance(8192, 1, 1, 32, Argon2.ID))
+                .getResult();
+        assertTrue(users.setPassword(users.local().get().id(), stale).isRight());
+        assertTrue(service.signOut().get());
+
+        assertTrue(service.signIn(EMAIL, PASSWORD).isRight(), "the old row still signs in");
+
+        String stored = users.credentials(EMAIL).get().get().passwordHash();
+        assertNotEquals(stale, stored, "the stale hash is rewritten");
+        assertTrue(hasher.verify(PASSWORD, stored), "the new hash still checks");
+    }
+
+    @Test
     void currentReportsSignUpThenSignedInThenSignedOut() {
         var fresh = service.current().get();
         assertEquals(AccountService.Kind.SIGNUP, fresh.kind());
@@ -264,6 +323,12 @@ class AccountServiceTest {
     }
 
     // --------------------------------------------------------------- helpers
+
+    /** Signs up and confirms, leaving the row claimed and the session open. */
+    private void claim() {
+        String code = requestAndMailedCode();
+        assertTrue(service.confirmSignUp(code).isRight(), "the mailed code claims the row");
+    }
 
     private String requestAndMailedCode() {
         assertTrue(service.requestSignUp(EMAIL, NAME, PASSWORD).isRight(), "signup is accepted");

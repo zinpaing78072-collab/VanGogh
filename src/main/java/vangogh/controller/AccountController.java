@@ -16,8 +16,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
- * The account gate's IPC surface: which screen to show, and the signup that
- * mails a code and claims the one profile row.
+ * The account gate's IPC surface: which screen to show, the signup that mails
+ * a code and claims the one profile row, and the sign-in and sign-out that open
+ * and close the session once the row is claimed.
  *
  * <p>{@link #loadAccount} is a small synchronous read on the UI thread — the
  * Windows Krema constraint ({@code engine.eval} is dropped off the UI thread)
@@ -26,12 +27,12 @@ import java.util.function.Supplier;
  * returns a generation and the page drains {@link #pollSignUp} until it answers
  * something other than {@code pending}.
  *
- * <p>The three async commands share one drain and one generation counter,
- * because the page only ever has one signup in flight. Each worker wraps its
- * service call and <em>always</em> parks an outcome — a thrown error included —
- * so the one-slot drain can never be left pending forever. The controller owns
- * that guarantee, not the sender: {@link HttpEmailSender} has a path that can
- * throw before it returns a value.
+ * <p>The four async commands — signup, resend, confirm and sign-in — share one
+ * drain and one generation counter, because the page only ever has one form in
+ * flight. Each worker wraps its service call and <em>always</em> parks an
+ * outcome — a thrown error included — so the one-slot drain can never be left
+ * pending forever. The controller owns that guarantee, not the sender:
+ * {@link HttpEmailSender} has a path that can throw before it returns a value.
  */
 public class AccountController {
 
@@ -46,7 +47,7 @@ public class AccountController {
 
     /**
      * The app's wiring: the shared database (never a second connection) and the
-     * configured Resend sender. A missing or unreadable {@code mail.conf} is a
+     * sender {@code mail.conf} asks for. A missing or unreadable file is a
      * sender with no key, so the flow answers "email is not configured".
      */
     public AccountController(Database database) {
@@ -95,6 +96,35 @@ public class AccountController {
         return submit(() -> service.confirmSignUp(code)
                 .fold(AccountController::errorOutcome,
                         user -> new Outcome("ok", null, view(user), null)));
+    }
+
+    /** Checks the password and opens the session; returns the generation to poll. */
+    @KremaCommand
+    public int requestSignIn(String email, String password) {
+        return submit(() -> service.signIn(email, password)
+                .fold(AccountController::errorOutcome,
+                        gate -> new Outcome("ok", null,
+                                gate.user() == null ? null : view(gate.user()), null)));
+    }
+
+    /**
+     * Drains the sign-in slot. Sign-in and signup share one slot and one
+     * generation counter, so this is the same drain under the page's own name.
+     */
+    @KremaCommand
+    public AccountReply pollSignIn(int generation) {
+        return pollSignUp(generation);
+    }
+
+    /**
+     * Ends the session. One DELETE with no hashing and no network, so it answers
+     * on the UI thread like {@link #loadAccount}.
+     */
+    @KremaCommand
+    public AccountReply requestSignOut() {
+        return service.signOut().fold(
+                error -> new AccountReply("error", FetchError.uiMessage(error), null, null),
+                done -> new AccountReply("signed-out", null, null, null));
     }
 
     /** Drains the signup slot; "pending" means the worker has not parked yet. */

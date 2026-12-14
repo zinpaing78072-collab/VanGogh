@@ -81,8 +81,8 @@ contract.
 - **Accounts, first-run signup.** One profile per machine: name, email and
   password, confirmed by a six-digit code mailed through Resend. A code lasts
   ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
-  five per hour. A relaunch resumes the stored session, because this slice has
-  no sign-in screen. See `docs/account.md`.
+  five per hour. A relaunch resumes the stored session; Settings → Account signs
+  out, and the gate then asks for the email and password. See `docs/account.md`.
 - **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
   **Profile** shows the signed-up name and member date and ships the hand-drawn
   page with Edit Profile and Change Password dialogs; the dialogs' password
@@ -112,8 +112,8 @@ Course presentation is the goal; these are decisions, not options:
 - **SQLite from day one**, one file under `~/.van-gogh/`, so login/profiles can
   ride on real tables later.
 
-**Accounts:** slice 2 ships first-run signup and the stored session; slice 3
-adds login, logout, change-password, the rest of the account-aware profile
-(email and logout in the editor) and the ask-on-launch `autoResume` setting;
+**Accounts:** slice 2 ships first-run signup and the stored session, and slice 3
+has started with sign-in and sign-out; still slice 3: change-password, editing
+the email in the profile editor, and the ask-on-launch `autoResume` setting;
 slice 4 adds password reset. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

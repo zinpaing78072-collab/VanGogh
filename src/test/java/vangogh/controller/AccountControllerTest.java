@@ -184,6 +184,39 @@ class AccountControllerTest {
     }
 
     @Test
+    void signInAndSignOutMoveTheGateAndOpenTheSessionAgain() throws Exception {
+        AccountController controller = controller(recording());
+        assertEquals("code-sent",
+                drain(controller, controller.requestSignUp(EMAIL, PASSWORD, NAME)).status());
+        assertEquals("ok",
+                drain(controller, controller.requestConfirmSignUp(mailedCode())).status());
+
+        AccountReply out = controller.requestSignOut();
+        assertEquals("signed-out", out.status());
+        assertNull(out.account());
+        assertEquals("signed-out", controller.loadAccount().status(), "the row is gone");
+
+        AccountReply wrong = drainSignIn(controller,
+                controller.requestSignIn(EMAIL, "not-the-password"));
+        assertEquals("error", wrong.status());
+        assertEquals("email or password is incorrect", wrong.error());
+
+        AccountReply back = drainSignIn(controller, controller.requestSignIn(EMAIL, PASSWORD));
+        assertEquals("ok", back.status());
+        assertNotNull(back.account());
+        assertEquals(EMAIL, back.account().email());
+        assertEquals("ok", controller.loadAccount().status(), "the session is open again");
+    }
+
+    @Test
+    void signingOutOfAnEmptyDatabaseStillAnswersSignedOut() {
+        AccountController controller = controller(recording());
+
+        assertEquals("signed-out", controller.requestSignOut().status(),
+                "signing out is idempotent");
+    }
+
+    @Test
     void loadAccountMapsAStorageFailureToItsMessage() {
         AccountController controller = controller(recording());
         database.close();
@@ -241,10 +274,23 @@ class AccountControllerTest {
     /** Drains pollSignUp until this generation resolves (2s deadline). */
     private static AccountReply drain(AccountController controller, int generation)
             throws InterruptedException {
+        return drainUntil(controller, generation, false);
+    }
+
+    /** Drains pollSignIn, the page's own name for the same slot. */
+    private static AccountReply drainSignIn(AccountController controller, int generation)
+            throws InterruptedException {
+        return drainUntil(controller, generation, true);
+    }
+
+    private static AccountReply drainUntil(AccountController controller, int generation,
+                                          boolean signIn) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 2000;
         AccountReply reply = null;
         while (System.currentTimeMillis() < deadline) {
-            reply = controller.pollSignUp(generation);
+            reply = signIn
+                    ? controller.pollSignIn(generation)
+                    : controller.pollSignUp(generation);
             if (!"pending".equals(reply.status())) {
                 return reply;
             }
