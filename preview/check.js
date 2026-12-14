@@ -2161,6 +2161,8 @@ const TESTS = [
                 tiles: document.querySelectorAll("#bookView .book-bento > .book-tile").length,
                 actions: document.querySelectorAll("#bookView .book-action").length,
                 sampleButton: !!document.querySelector('#bookView [data-action="sample"]'),
+                myBooksButton: !!document.querySelector('#bookView [data-action="my-books"]'),
+                myBooksPressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
                 saveText: document.querySelector('#bookView [data-action="watchlist"]').textContent.trim(),
                 collectionsActive: !!document.querySelector('#bookView [data-action="collections"].active'),
                 coverArt: document.querySelectorAll("#bookView .book-cover-img:not(.hidden)").length,
@@ -2177,6 +2179,16 @@ const TESTS = [
                     .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length,
                 overflow: Math.max(0, document.getElementById("bookView").scrollWidth
                     - document.getElementById("bookView").clientWidth)
+            })`));
+
+            // My Books is a second, independent library: the pill writes the
+            // row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#bookView [data-action="my-books"]').click(); true`);
+            await page.waitFor(`document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed") === "true"`);
+            const myBooks = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#bookView [data-action="my-books"]').textContent.trim(),
+                disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
             })`));
 
             // The Lord of the Rings is not seeded in My Lists, so the Collections
@@ -2245,9 +2257,13 @@ const TESTS = [
                     d.editions + " / " + d.expenses),
                 check("similar rail renders", d.similar === 5, d.similar),
                 check("detail lays out as seven bento tiles", d.tiles === 7, d.tiles),
-                check("identity carries sample, save, favorite, collections and Open Library actions",
-                    d.sampleButton && d.actions === 5 && d.saveText === "+ Save",
+                check("identity carries sample, my-books, save, favorite, collections and Open Library actions",
+                    d.sampleButton && d.myBooksButton && d.actions === 6 && d.saveText === "+ Save",
                     d.sampleButton + " / " + d.actions + " / " + d.saveText),
+                check("the my-books pill adds the row and locks itself",
+                    myBooks.pressed === "true" && myBooks.text.indexOf("In My Books") !== -1
+                        && myBooks.disabled,
+                    myBooks.pressed + " / " + myBooks.text + " / disabled " + myBooks.disabled),
                 check("the Collections action opens the shelf menu in place",
                     !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
                         && menu.anchored && menu.viewVisible && menu.closed,
@@ -3861,6 +3877,19 @@ const TESTS = [
             await page.evaluate(`document.getElementById("settingsReveal").click(); true`);
             const remasked = await view();
 
+            // The hiatus switches are their own card: armed and music-pausing
+            // by default, and each press is written to the page's storage.
+            const hiatusDefaults = JSON.parse(await page.evaluate(`JSON.stringify({
+                enabled: document.getElementById("hiatusEnabled").checked,
+                keepMusic: document.getElementById("hiatusKeepMusic").checked
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+            const hiatusStored = JSON.parse(await page.evaluate(`JSON.stringify({
+                keepMusic: document.getElementById("hiatusKeepMusic").checked,
+                stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}")
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+
             await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
             const d = await page.dom();
 
@@ -3926,6 +3955,12 @@ const TESTS = [
                     revealed.keyType === "text" && remasked.keyType === "password"
                         && revealed.keyValue === "" && remasked.keyValue === "",
                     revealed.keyType + " → " + remasked.keyType),
+                check("the hiatus switches default to hiding the app and pausing music",
+                    hiatusDefaults.enabled === true && hiatusDefaults.keepMusic === false,
+                    hiatusDefaults.enabled + " / " + hiatusDefaults.keepMusic),
+                check("the music-during-hiatus switch persists with the page",
+                    hiatusStored.keepMusic === true && hiatusStored.stored.keepMusic === true,
+                    hiatusStored.keepMusic + " / stored " + hiatusStored.stored.keepMusic),
                 check("opening and saving fire no browse request",
                     afterSave.generation === before.generation,
                     before.generation + " → " + afterSave.generation),
@@ -4677,16 +4712,28 @@ const TESTS = [
                 visible: !document.getElementById("myGamesView").classList.contains("hidden"),
                 browseHidden: document.getElementById("browseView").classList.contains("hidden"),
                 appHeader: !!document.querySelector(".app-header"),
-                topbar: !!document.querySelector("#myGamesView .mg-topbar"),
+                topbar: !!document.querySelector("#myGamesView .library-bar"),
                 navActive: document.querySelector('#sidebarNav [data-nav="mygames"]')
                     .classList.contains("active"),
                 formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myGamesView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("games-add-toggle"),
                 cards: document.querySelectorAll("#myGamesView .mg-card[data-game]").length,
                 states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
                     .map((card) => card.dataset.state).join(","),
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
+
+            // The import routes live behind +, like My Music's add popover.
+            await click('#games-add-toggle');
+            await page.waitFor('!!document.getElementById("addGameFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("games-add-toggle").getAttribute("aria-expanded"),
+                folder: !!document.getElementById("addGameFolder")
+            })`));
+            await click('#games-add-toggle');
 
             // Every card carries its own Play control, so a session can start
             // from the grid without opening the detail first.
@@ -4799,6 +4846,37 @@ const TESTS = [
                 live: !!document.querySelector("#myGameDetail .mg-now")
             })`));
 
+            // Hiatus mode replaces the whole shell with one flat panel; the
+            // views stay mounted behind it, so the session survives.
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const resting = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                const shell = getComputedStyle(document.querySelector(".app-shell"));
+                const backdrop = document.querySelector(".backdrop");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!(panel && panel.querySelector('[data-action="stop-game"]')),
+                    show: !!(panel && panel.querySelector('[data-action="show-vangogh"]')),
+                    hidden: shell.visibility === "hidden",
+                    backdrop: backdrop ? getComputedStyle(backdrop).display === "none" : false,
+                    mounted: document.getElementById("myGamesView") !== null
+                        && document.getElementById("myGameDetail") !== null
+                };
+            })())`));
+
+            // Show Van Gogh lifts hiatus for this game only; the hidden shell
+            // comes back exactly where the session left it.
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="show-vangogh"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const revealed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
+                demo: document.getElementById("myGameDetail") !== null
+            })`));
+
             await clickAt(page, '#myGameDetail [data-action="play"]');
             await sleep(250);
             const playsAfterSecondPress = Number(await page.evaluate(
@@ -4831,7 +4909,8 @@ const TESTS = [
                 return {
                     pill: (card.querySelector(".mg-state") || {}).textContent || "",
                     hasStop: !!card.querySelector('[data-action="stop"]'),
-                    playDisabled: play ? play.disabled : true
+                    playDisabled: play ? play.disabled : true,
+                    hiatus: document.documentElement.hasAttribute("data-hiatus")
                 };
             })())`));
 
@@ -4844,9 +4923,23 @@ const TESTS = [
                 hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
             })`));
 
+            // A lane is the shelf's filter, so it leaves the open game too. It
+            // used to change the lane behind the detail, which made Playing and
+            // Needs setup look dead.
+            await click('#myGamesView .library-bar-item:nth-child(3)');
+            await page.waitFor('document.getElementById("myGameDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mgLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myGamesView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
+                    .map((card) => card.dataset.state).join(",")
+            })`));
+            await click('#myGamesView .library-bar-item:nth-child(1)');
+
             // Removing a row drops it from the index; the folder is not the
             // page's to touch.
-            await back();
             await click('#myGamesView .mg-card[data-state="missing"] .mg-card-open');
             await page.waitFor('document.getElementById("myGameDetail") !== null');
             await click('#myGameDetail [data-action="remove"]');
@@ -4862,6 +4955,33 @@ const TESTS = [
                 browse: !document.getElementById("browseView").classList.contains("hidden")
             })`));
 
+            // The Zzz button beside Settings parks the app by hand, with no game
+            // running: one Stop hiatus button, and the shell comes back as it
+            // was. The gesture is session state, not a stored switch.
+            await click("#hiatusNav");
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const parked = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    kicker: ((panel.querySelector(".hiatus-kicker") || {}).textContent || "").trim(),
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!panel.querySelector('[data-action="stop-hiatus"]'),
+                    gameStop: !!panel.querySelector('[data-action="stop-game"]'),
+                    hidden: getComputedStyle(document.querySelector(".app-shell")).visibility === "hidden",
+                    stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}").manual
+                };
+            })())`));
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="stop-hiatus"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const resumed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
             return [
                 check("My Games opens from the sidebar and hides the grid",
                     opened.visible && opened.browseHidden && opened.appHeader === false,
@@ -4869,11 +4989,19 @@ const TESTS = [
                 check("the destination has its own heading and no form reads active",
                     opened.topbar && opened.navActive && opened.formActive === 0,
                     opened.topbar + " / " + opened.navActive + " / " + opened.formActive),
+                check("the nav bar offers the install lanes and a + import popover",
+                    opened.lanes === "Installed,Playing,Needs setup"
+                        && opened.addToggle && add.open === "true" && add.folder,
+                    opened.lanes + " / + " + opened.addToggle + " / " + add.open),
                 check("every indexed row paints a card with its install state",
                     opened.cards === 3 && opened.states === "ready,unlinked,missing",
                     opened.cards + " / " + opened.states),
                 check("every card carries its own Play control",
                     cardControls === 3, cardControls + " play buttons"),
+                check("a nav lane leaves the open game and shows its shelf",
+                    lane.heading === "Needs setup" && lane.active === "Needs setup"
+                        && lane.states.split(",").sort().join(",") === "missing,unlinked",
+                    lane.heading + " / " + lane.active + " / " + lane.states),
                 check("a card opens My Games' own detail, not the IGDB game page",
                     ready.localDetail && ready.gridHidden && ready.catalogueHidden,
                     ready.localDetail + " / grid " + ready.gridHidden
@@ -4913,6 +5041,14 @@ const TESTS = [
                 check("Play turns into Now Playing and disables itself",
                     playing.label.indexOf("Now Playing") !== -1 && playing.disabled && playing.live,
                     playing.label + " / " + playing.disabled + " / " + playing.live),
+                check("hiatus replaces the shell with one flat panel while a game runs",
+                    resting.on && resting.title === "Night Circuit" && resting.stop
+                        && resting.show && resting.hidden && resting.backdrop && resting.mounted,
+                    resting.on + " / " + resting.title + " / hidden " + resting.hidden
+                        + " / backdrop " + resting.backdrop + " / mounted " + resting.mounted),
+                check("Show Van Gogh lifts hiatus without losing the session",
+                    revealed.visibility !== "hidden" && revealed.demo,
+                    revealed.visibility + " / detail " + revealed.demo),
                 check("a second press cannot start another copy",
                     playsAfterSecondPress === 1, playsAfterSecondPress + " launches"),
                 check("the running card reads Now playing and offers Stop",
@@ -4922,9 +5058,10 @@ const TESTS = [
                         + " / others blocked " + runningCard.othersBlocked),
                 check("Stop returns the card to Ready to play",
                     stopped.pill.indexOf("Ready to play") !== -1 && !stopped.hasStop
-                        && stopped.playDisabled === false,
+                        && stopped.playDisabled === false && stopped.hiatus === false,
                     stopped.pill + " / stop " + stopped.hasStop
-                        + " / play disabled " + stopped.playDisabled),
+                        + " / play disabled " + stopped.playDisabled
+                        + " / hiatus " + stopped.hiatus),
                 check("an unlinked row disables Play and says why",
                     unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
                         && unlinked.hint.indexOf("Link the folder") !== -1,
@@ -4933,12 +5070,219 @@ const TESTS = [
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("the sidebar Zzz parks the app with no game running",
+                    parked.on && parked.kicker === "Hiatus" && parked.title === "Van Gogh is resting"
+                        && parked.stop && !parked.gameStop && parked.hidden
+                        && parked.stored === undefined,
+                    parked.on + " / " + parked.title + " / stop " + parked.stop
+                        + " / hidden " + parked.hidden),
+                check("Stop hiatus brings the parked shell back",
+                    resumed.visibility !== "hidden" && resumed.browse,
+                    resumed.visibility + " / browse " + resumed.browse),
                 check("My Games adds no horizontal overflow", opened.overflow === 0, opened.overflow)
             ].concat(heroShape);
         }
     },
-    myMusicSkinTest("starry"),
-    myMusicSkinTest("liquidneon"),
+    {
+        name: "my books: a card opens its local detail, the PDF picker switches files",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            await click('#sidebarNav [data-nav="mybooks"]');
+            await page.waitFor(
+                '!document.getElementById("myBooksView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length === 3');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myBooksView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myBooksView .library-bar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mybooks"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myBooksView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("books-add-toggle"),
+                cards: document.querySelectorAll("#myBooksView .mb-card[data-book]").length,
+                states: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.state).join(","),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // Both import routes live behind +, like My Music's add popover.
+            await click('#books-add-toggle');
+            await page.waitFor(
+                '!!document.getElementById("addBookFile") && !!document.getElementById("addBookFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("books-add-toggle").getAttribute("aria-expanded"),
+                file: !!document.getElementById("addBookFile"),
+                folder: !!document.getElementById("addBookFolder")
+            })`));
+            await click('#books-add-toggle');
+
+            // The folder row is the one with more than one PDF to pick from.
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            const heroShape = await shapeInvariants(page, "#myBookDetail .mb-hero");
+            const detail = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: (document.querySelector("#mbDetailTitle") || {}).textContent.trim(),
+                state: document.querySelector("#myBookDetail").dataset.state,
+                readDisabled: document.querySelector('#myBookDetail [data-action="read"]').disabled,
+                options: [...document.querySelectorAll("#mbFileSelect option")].map((o) => o.value),
+                selected: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim(),
+                progress: (document.querySelector("#myBookDetail .mb-stat-value") || {})
+                    .textContent.trim()
+            })`));
+
+            // Switching the picker writes the chosen PDF onto the row.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mbFileSelect");
+                select.value = "C:/Books/Le Guin/dispossessed.pdf";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(`(() => {
+                const paths = document.querySelectorAll("#myBookDetail .mb-paths");
+                return paths.length > 0
+                    && paths[0].querySelectorAll("dd")[1].textContent.trim()
+                        === "dispossessed.pdf";
+            })()`);
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail beside an open reader is a plain flow column. A sticky
+            // box with its own scrollbar let one tile paint over the next, so
+            // the split stage is exercised here even without a real PDF.
+            await page.resize(1280, 900);
+            const rail = JSON.parse(await page.evaluate(`(() => {
+                const stage = document.querySelector("#myBookDetail .mb-stage");
+                const before = stage.dataset.reader;
+                stage.dataset.reader = "split";
+                const bento = document.querySelector("#myBookDetail .mb-bento");
+                const style = getComputedStyle(bento);
+                const shape = {
+                    display: style.display,
+                    position: style.position,
+                    overflow: style.overflowY
+                };
+                const boxes = [...document.querySelectorAll("#myBookDetail .mb-tile")]
+                    .map((tile) => tile.getBoundingClientRect())
+                    .filter((box) => box.height > 0);
+                stage.dataset.reader = before;
+                const overlaps = boxes.some((box, index) =>
+                    boxes.slice(index + 1).some((other) =>
+                        box.bottom > other.top + 1 && other.bottom > box.top + 1
+                        && box.right > other.left + 1 && other.right > box.left + 1));
+                return JSON.stringify({
+                    display: shape.display,
+                    position: shape.position,
+                    overflow: shape.overflow,
+                    overlaps,
+                    boxes: boxes.length
+                });
+            })()`));
+            await page.resetViewport();
+
+            // The nav lanes filter the shelf, so they leave an open book too.
+            // They used to change the lane behind the detail, which made the
+            // bar's Reading and To read items look dead.
+            await click('#myBooksView .library-bar-item:nth-child(2)');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mbLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myBooksView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                cards: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.book).join(",")
+            })`));
+
+            // Re-open the book, then walk the detail's own back button to the
+            // shelf, which also restores the unfiltered lane.
+            await click('#myBooksView .library-bar-item:nth-child(1)');
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            await click('#myBookDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            await click('#myBooksView .mb-card[data-book="file:C:/Books/poems.pdf"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            await click('#myBookDetail [data-action="remove"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const removed = await page.evaluate(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length');
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myBooksView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Books opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden
+                        && !opened.appHeader && opened.topbar,
+                    opened.visible + " / browse hidden " + opened.browseHidden
+                        + " / header " + opened.appHeader + " / topbar " + opened.topbar),
+                check("the destination has its own heading and no form reads active",
+                    opened.navActive && opened.formActive === 0,
+                    opened.navActive + " / forms " + opened.formActive),
+                check("the shelf offers both import routes",
+                    add.open === "true" && add.file && add.folder,
+                    add.open + " / " + add.file + " / " + add.folder),
+                check("the nav bar carries the three reading lanes",
+                    opened.lanes === "Shelf,Reading,To read" && opened.addToggle,
+                    opened.lanes + " / + " + opened.addToggle),
+                check("every indexed row paints a card with its PDF state",
+                    opened.cards === 3 && opened.states === "ready,ready,unlinked",
+                    opened.cards + " / " + opened.states),
+                check("a card opens My Books' own detail, not the Open Library page",
+                    detail.title === "Le Guin shelf" && detail.state === "ready",
+                    detail.title + " / " + detail.state),
+                check("the detail lists every PDF in the folder and starts on the recorded one",
+                    detail.options.length === 2
+                        && detail.selected === "C:/Books/Le Guin/darkness.pdf"
+                        && detail.current === "darkness.pdf"
+                        && detail.progress === "Page 42 of 320",
+                    detail.options.join(", ") + " / " + detail.current
+                        + " / " + detail.progress),
+                check("the reader waits for the local server in the preview",
+                    detail.readDisabled === true, detail.readDisabled),
+                check("picking another PDF points the reader at it",
+                    picked.value === "C:/Books/Le Guin/dispossessed.pdf"
+                        && picked.current === "dispossessed.pdf",
+                    picked.value + " / " + picked.current),
+                check("the reading rail flows beside the PDF, not inside a sticky scroller",
+                    rail.display === "flex" && rail.position === "static"
+                        && rail.overflow === "visible" && rail.boxes === 4,
+                    rail.display + " / " + rail.position + " / " + rail.overflow
+                        + " / " + rail.boxes + " tiles"),
+                check("rail tiles keep their own height and never overlap",
+                    rail.overlaps === false, rail.overlaps),
+                check("a nav lane leaves the open book and shows its shelf",
+                    lane.heading === "Reading now" && lane.active === "Reading"
+                        && lane.cards === "folder:C:/Books/Le Guin",
+                    lane.heading + " / " + lane.active + " / " + lane.cards),
+                check("removing a row drops it from the index", removed === 2, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Books adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
+    myMusicSkinTest("starry"),    myMusicSkinTest("liquidneon"),
     myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),

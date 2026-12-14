@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useHiatusActive } from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import {
@@ -154,6 +155,9 @@ function formatOf(track: Track): string {
  */
 export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
   const profile = useStore((state) => state.profile);
+  // Hiatus only hides this page in CSS; the stage's rAF loop is stopped here,
+  // because a hidden canvas would keep drawing for a game that needs the GPU.
+  const hiatus = useHiatusActive();
   const [tab, setTab] = useState<MusicView>("home");
   const [query, setQuery] = useState("");
   const [sortValue, setSortValue] = useState(SORTS[0]?.value ?? "title:asc");
@@ -1087,7 +1091,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     </dl>
                   </div>
                 </article>
-                <VisualizerStage track={current} active={!hidden} />
+                <VisualizerStage track={current} active={!hidden && !hiatus} />
               </div>
             </section>
           )}

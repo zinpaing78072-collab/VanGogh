@@ -5,6 +5,7 @@ import type {
   CreateState,
   DomainKey,
   HomeState,
+  MyBooksState,
   MyGamesState,
   Session,
 } from "./types";
@@ -114,6 +115,17 @@ export function emptyMyGames(): MyGamesState {
   };
 }
 
+export function emptyMyBooks(): MyBooksState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    baseUrl: "",
+    selectedKey: null,
+    notice: "",
+  };
+}
+
 export function initialState(): AppState {
   return {
     activeDomain: "movie",
@@ -158,6 +170,7 @@ export function initialState(): AppState {
     home: emptyHome(),
     myGames: emptyMyGames(),
     create: emptyCreate(),
+    myBooks: emptyMyBooks(),
     searches: {
       status: "idle",
       entries: [],

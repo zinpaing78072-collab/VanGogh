@@ -11,13 +11,14 @@ status: current
 Current state only: which top-bar components render where. It records today's
 split, not a plan.
 
-There is one shared header, drawn at three widths. My Music and My Games are the
-only screens that replace it with a bar of their own.
+There is one shared header, drawn at three widths. My Music, My Games and My
+Books replace it with a bar of their own.
 
 ## The shared header
 
 `frontend/src/components/shell/Header.tsx`, mounted by `App.tsx` for every view
-except `mymusic` and `mygames`. Sticky (`top: 0`, `z-index: 100`), frosted through
+except `mymusic`, `mygames` and `mybooks`. Sticky (`top: 0`, `z-index: 100`), frosted
+through
 role tokens, so themes may offset it (`docs/themes.md`).
 
 What it renders is chosen from the view:
@@ -54,7 +55,7 @@ carries the brand.
 | View | What stands in for the header | Search box | Quick actions |
 |---|---|---|---|
 | `mymusic` | `.topbar` — brand only once the rail collapses, `.topnav` library tabs, `.topbar-actions` (add music, notification popover, account menu with Settings and Clear local library) | no | no; its own icons only |
-| `mygames` | `.mg-topbar` — kicker, title, sub, Add a folder | no | no |
+| `mygames`, `mybooks` | `.library-bar` (`LibraryNavBar`) — lane tabs with counts, add popover, notes, account menu; stays above an open item | no | no |
 
 ## Present on every screen
 
@@ -66,8 +67,8 @@ carries the brand.
 
 ## What that means today
 
-- The backdrop sun, notifications and Profile exist everywhere except My Music
-  and My Games, which carry their own top bars.
+- The backdrop sun, notifications and Profile exist everywhere except My Music,
+  My Games and My Books, which carry their own top bars.
 - Notifications exist twice with different status: an inert bell in the shared
   header, a working popover in My Music's top bar.
 - The shared header's box is the only app-wide query and the only route to
@@ -79,14 +80,15 @@ carries the brand.
 
 ## Source anchors
 
-- `frontend/src/app/App.tsx` — mounts the header everywhere except My Music and
-  My Games.
+- `frontend/src/app/App.tsx` — mounts the header everywhere except My Music,
+  My Games and My Books.
 - `frontend/src/components/shell/Header.tsx` — `searchMode` and the three widths.
 - `frontend/src/components/shell/BackdropControls.tsx` — the backdrop popover.
 - `frontend/src/styles/base.css` — `.app-header`, `.app-header.no-search`,
   `.search-bar`, `.profile-bar`, `.quick-actions`, `.backdrop-control`.
 - `frontend/src/components/mymusic/MyMusicView.tsx` — `.topbar`.
-- `frontend/src/components/mygames/MyGamesView.tsx` — `.mg-topbar`.
+- `frontend/src/components/shell/LibraryNavBar.tsx` — used by My Games and
+  My Books.
 - `frontend/src/components/searches/MySearchesView.tsx`,
   `SavedSearchView.tsx` — `.searches-head`.
 - `frontend/src/components/create/` — `cg-*` page chrome.

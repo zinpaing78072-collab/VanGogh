@@ -21,12 +21,16 @@ interface SidebarProps {
   onMyMusic: () => void;
   /** My Games: the local install library. */
   onMyGames: () => void;
+  /** My Books: the local PDF library. */
+  onMyBooks: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
   /** Create: the run sheet. */
   onCreate: () => void;
   /** Projects: concepts grouped by project folder. */
   onProjects: () => void;
+  /** The Zzz button: park the whole app until Stop hiatus. */
+  onHiatus: () => void;
   searchesCount: number;
 }
 
@@ -63,6 +67,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M16 10.5h.01M18.5 13.5h.01" />
     </>
   ),
+  mybooks: (
+    <>
+      <path d="M12 6.5C10.5 5.2 8.3 4.5 5.5 4.5H3v13h2.5c2.8 0 5 .7 6.5 2 1.5-1.3 3.7-2 6.5-2H21v-13h-2.5c-2.8 0-5 .7-6.5 2z" />
+      <path d="M12 6.5v13" />
+    </>
+  ),
   lists: (
     <>
       <path d="M8 6h13M8 12h13M8 18h13" />
@@ -96,6 +106,13 @@ const ICONS: Record<string, ReactNode> = {
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </>
+  ),
+  // Two z's, not three: a third stroke mushes into a smudge at 18px.
+  sleep: (
+    <>
+      <path d="M4 12h6l-6 8h6" />
+      <path d="M14 4h6l-6 8h6" />
     </>
   ),
 };
@@ -179,9 +196,11 @@ export function Sidebar({
   onFavorites,
   onMyMusic,
   onMyGames,
+  onMyBooks,
   onSearches,
   onCreate,
   onProjects,
+  onHiatus,
   searchesCount,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
@@ -190,6 +209,7 @@ export function Sidebar({
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
   const onMyGamesView = view === "mygames";
+  const onMyBooksView = view === "mybooks";
   const onSearchesView = view === "searches" || view === "searchset";
   const onCreateView = view === "create";
   const onProjectsView =
@@ -260,6 +280,7 @@ export function Sidebar({
               !onFavoritesView &&
               !onMyMusicView &&
               !onMyGamesView &&
+              !onMyBooksView &&
               !onSearchesView &&
               !onCreateView &&
               !onProjectsView &&
@@ -315,6 +336,14 @@ export function Sidebar({
           onClick={onMyGames}
         />
         <NavItem
+          icon="mybooks"
+          label="My Books"
+          collapsed={collapsed}
+          active={onMyBooksView}
+          dataNav="mybooks"
+          onClick={onMyBooks}
+        />
+        <NavItem
           icon="favorites"
           label="Favorites"
           collapsed={collapsed}
@@ -343,6 +372,17 @@ export function Sidebar({
           dataNav="settings"
           onClick={onSettings}
         />
+        <button
+          type="button"
+          className="icon-btn sidebar-sleep"
+          id="hiatusNav"
+          data-nav="hiatus"
+          aria-label="Enter hiatus"
+          title="Enter hiatus"
+          onClick={onHiatus}
+        >
+          <NavIcon name="sleep" />
+        </button>
       </div>
     </aside>
   );

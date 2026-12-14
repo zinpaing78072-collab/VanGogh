@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { openMyMusic } from "../../app/actions";
+import { useHiatusActive } from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { formatTime } from "../../lib/format";
@@ -46,6 +47,9 @@ export function FloatingPlayer() {
   const seconds = usePlayerValue((player) => player.seconds);
   const duration = usePlayerValue((player) => player.duration);
   const prefs = useMiniPlayer();
+  // Hiatus hides the window and, more importantly, unmounts the mini
+  // spectrum: its rAF loop must not run while a game has the machine.
+  const hiatus = useHiatusActive();
 
   const panelRef = useRef<HTMLElement>(null);
   const dragRef = useRef<{
@@ -86,7 +90,7 @@ export function FloatingPlayer() {
     return () => window.removeEventListener("resize", keepVisible);
   }, [prefs.x, prefs.y]);
 
-  if (view === "mymusic" || !track || prefs.dismissed) return null;
+  if (hiatus || view === "mymusic" || !track || prefs.dismissed) return null;
 
   const art = track.cover || coverSrc(track.album);
   const total = Math.max(0, duration);

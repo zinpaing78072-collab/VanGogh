@@ -94,10 +94,42 @@ contract.
   lost its folder or has no game file. Link/Re-link attaches a folder, and a
   launch-file picker lists every startable file detection found so Play starts
   the chosen one; drop a shortcut (or browse) to add another, and the extras
-  survive reloads. Play starts the file recorded in the database, and Remove
-  drops the row without touching the folder. One game runs at a time: a title
-  reads "Now playing" while live, Stop ends it, and the total playtime
-  accumulates on the row. See `architecture.md` (My Games - local installs).
+  survive reloads. Play starts the file recorded in the database — including a
+  batch or shortcut stub, which hands off to the game's own process so the row
+  stays "Now playing" until that game closes. Remove drops the row without
+  touching the folder. One game runs at a time: a title reads "Now playing"
+  while live, Stop ends it, and the total playtime accumulates on the row. While
+  a launch is live the app drops into **hiatus mode**: the shell, backdrop and
+  floating player stop painting and a flat Now playing panel takes over, with
+  Stop and Show Van Gogh (one game at a time; the switch and the music choice
+  live in Settings). The Zzz button beside Settings enters hiatus by hand with no game
+  running, and that panel offers just Stop hiatus. The nav bar follows My
+  Music's: the wordmark appears only when the sidebar is collapsed, the lanes
+  filter the shelf (Installed, Playing, Needs setup) and leave an open game, and
+  + carries the folder import, notifications and the account menu. See
+  `architecture.md` (My Games - local installs).
+- **My Books** — the local PDF library, separate from My Lists and from the
+  Open Library catalogue. Add a PDF or a folder through the native picker, or
+  press "Add to My Books" on a book detail to keep the catalogue title until a
+  file is linked. Paths are referenced in place and never copied; a folder row
+  lists every PDF inside it and a dropdown chooses the one the reader opens,
+  while a single-file row keeps just that file. Every row reports whether it is
+  ready, has no file, lost its folder or has no PDF. Read opens the stage: the
+  PDF sits in the middle column with the book's tiles in a rail beside it, page
+  and zoom controls in the toolbar and settings as an inline strip (never a
+  popover under the pane). The pane can take the whole column, hiding the rail,
+  or fold into a slim strip that keeps the page. Page fit is one page by width,
+  one whole page, or the long strip that stacks every page in one scroll; the
+  pane is one page tall, so a sheet is never cut by a fixed slice of the window.
+  Arrow keys turn pages. The paper keeps the skin's grade, goes light or shows the
+  PDF's original colours. Those choices persist across books.
+  Page turns and closing save the page, count and percent back onto the row, and
+  the shelf paints the progress. The reader fetches through a token-gated
+  loopback server with byte ranges. The nav bar follows My Music's: the wordmark
+  appears only when the sidebar is collapsed, the lanes filter the shelf (Shelf,
+  Reading, To read) and leave an open book, and + carries the PDF/folder
+  imports, notifications and the account menu. See `architecture.md` (My Books -
+  local PDFs).
 - **My Searches** — save a query's result set as it stands (all four shelves from
   Home, the active shelf from a form) and reopen it offline: cards and artwork
   are frozen together, a card still opens its live detail page, and **Update
@@ -121,7 +153,8 @@ contract.
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
 - **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
-  **Profile** keeps
+  The Game hiatus card turns hiatus mode off, or lets music keep playing while
+  it is on. **Profile** keeps
   its identity in the session store and ships the hand-drawn page with Edit
   Profile and Change Password dialogs; password verification and OTP delivery are
   a clearly labelled local mock until accounts land. Notifications, `Menu` and

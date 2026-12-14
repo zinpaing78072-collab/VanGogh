@@ -8,6 +8,8 @@ import "./styles/settings.css";
 import "./styles/profile.css";
 import "./styles/library.css";
 import "./styles/mygames.css";
+import "./styles/mybooks.css";
+import "./styles/library-bar.css";
 import "./styles/searches.css";
 import "./styles/create.css";
 import "./styles/music-prototype.css";
