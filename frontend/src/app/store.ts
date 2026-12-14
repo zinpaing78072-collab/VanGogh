@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import type {
   AppState,
   BrowseState,
+  CreateState,
   DomainKey,
   HomeState,
   MyBooksState,
@@ -56,6 +57,51 @@ export function emptyHome(): HomeState {
     detailScrollY: 0,
     detail: null,
     detailForm: null,
+  };
+}
+
+/** No artifact open: the fields the artifact view reads before a load. */
+export function emptyArtifact(): CreateState["artifact"] {
+  return {
+    status: "idle",
+    path: "",
+    concept: null,
+    dirty: false,
+    conflict: false,
+    adjustBusy: false,
+    adjustGeneration: 0,
+    adjustNote: "",
+    error: null,
+    notice: "",
+  };
+}
+
+export function emptyCreate(): CreateState {
+  return {
+    status: "idle",
+    projects: [],
+    root: "",
+    defaultRoot: "",
+    rootConfirm: "",
+    rootError: "",
+    error: null,
+    seeds: [],
+    template: null,
+    angle: "",
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    lastUsed: "",
+    seedFilter: "all",
+    notice: "",
+    noticeKind: "",
+    generating: false,
+    generation: 0,
+    failure: null,
+    artifact: emptyArtifact(),
+    filterKind: "all",
+    projectName: "",
+    discardOpen: false,
   };
 }
 
@@ -123,6 +169,7 @@ export function initialState(): AppState {
     },
     home: emptyHome(),
     myGames: emptyMyGames(),
+    create: emptyCreate(),
     myBooks: emptyMyBooks(),
     searches: {
       status: "idle",

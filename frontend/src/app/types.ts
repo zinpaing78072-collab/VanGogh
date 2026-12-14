@@ -2,6 +2,11 @@ import type {
   Book,
   BookDetail,
   Collection,
+  ConceptField,
+  CreateConcept,
+  CreateConceptSummary,
+  CreateKind,
+  CreateProject,
   Game,
   GameDetail,
   HomeSeed,
@@ -33,6 +38,11 @@ export type {
   LocalGame,
   LocalGameLaunchFile,
   SavedSearch,
+  CreateConcept,
+  CreateConceptSummary,
+  CreateKind,
+  CreateProject,
+  ConceptField,
 };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
@@ -56,7 +66,11 @@ export type ViewKind =
   | "mygames"
   | "mybooks"
   | "searches"
-  | "searchset";
+  | "searchset"
+  | "create"
+  | "projects"
+  | "project"
+  | "artifact";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -254,6 +268,74 @@ export interface SearchesState {
   notice: string;
 }
 
+/** One picked seed; a saved work, a typed line, or a finished concept. */
+export interface CreateSeedRef {
+  id: string;
+  title: string;
+  /** movie | music | book | game | typed | concept */
+  form: string;
+  year: number;
+  meta: string;
+  overview: string;
+  fields: ConceptField[];
+  /** Set on a concept seed, so the page can preselect its project. */
+  conceptPath?: string;
+}
+
+/** The open artifact: one whole-file save unit with its conflict guard. */
+export interface CreateArtifactState {
+  status: Status | "vanished";
+  path: string;
+  concept: CreateConcept | null;
+  dirty: boolean;
+  conflict: boolean;
+  /** An Adjust request is in flight; every field is locked meanwhile. */
+  adjustBusy: boolean;
+  adjustGeneration: number;
+  adjustNote: string;
+  error: string | null;
+  notice: string;
+}
+
+/**
+ * Create and Projects. The run sheet keeps the picked seeds, template, angle
+ * and destination across navigation; the artifact slice carries the open file
+ * and the page's unsaved-changes state.
+ */
+export interface CreateState {
+  /** `unavailable` means the chosen concept folder is not on disk. */
+  status: Status | "unavailable";
+  projects: CreateProject[];
+  /** The folder concepts live in. */
+  root: string;
+  /** The folder used when nothing was chosen. */
+  defaultRoot: string;
+  /** A picked folder waiting for the confirm; empty when the dialog is closed. */
+  rootConfirm: string;
+  /** Why the last folder change was refused. */
+  rootError: string;
+  error: string | null;
+  seeds: CreateSeedRef[];
+  template: CreateKind | null;
+  angle: string;
+  /** An existing project folder, or the name of one the first concept makes. */
+  destination: string;
+  existingProject: boolean;
+  newProjectName: string;
+  lastUsed: string;
+  seedFilter: "all" | LibraryForm;
+  notice: string;
+  noticeKind: string;
+  generating: boolean;
+  generation: number;
+  failure: string | null;
+  artifact: CreateArtifactState;
+  filterKind: "all" | CreateKind;
+  /** The project screen currently open; empty when none. */
+  projectName: string;
+  discardOpen: boolean;
+}
+
 export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
@@ -282,4 +364,5 @@ export interface AppState {
   myGames: MyGamesState;
   myBooks: MyBooksState;
   searches: SearchesState;
+  create: CreateState;
 }

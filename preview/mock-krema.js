@@ -42,6 +42,15 @@
  *   invoke("playLocalGame", { key })          → { status, error } (never launches)
  *   invoke("loadSavedSearches", {})           → { status, error, entries }
  *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
+ *   invoke("loadProjects", {})                 → { status, root, defaultRoot, projects }
+ *   invoke("requestCreate", { …draft })        → generation (kicks off a run)
+ *   invoke("pollCreate", { generation })       → { status, concept?, error? }
+ *   invoke("requestAdjust", { path, note })    → generation (rewrites in place)
+ *   invoke("pollAdjust", { generation })       → { status, concept?, error? }
+ *   invoke("loadConcept", { path })            → { status, concept?, error? }
+ *   invoke("saveConcept", { …draft })          → { status, concept?, error? }
+ *   invoke("deleteConcept", { path })          → { status, path }
+ *   invoke("revealConcept", { path })          → { status, path } (never reveals)
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
@@ -621,6 +630,294 @@
         }
         console.log("[preview] song lyrics " + detail.lyrics.status + " gen=" + detail.gen);
         return detail.lyrics;
+    }
+
+// ------------------------------------------------------------------ create
+    // Concepts live under <Documents>/VanGogh/<Project>/<kind-folder>/. The mock
+    // keeps the same shape in memory so the page can run its real save, delete
+    // and drain paths without touching a file.
+
+    var CREATE_FIELDS = {
+        world: ["Rule one", "Rule two", "Rule three", "Tension", "Key place"],
+        faction: ["Creed", "Method", "Leverage", "Weakness"],
+        character: ["Role", "Want", "Need", "Wound", "Voice"],
+        storyline: ["Premise", "Beat 1", "Beat 2", "Beat 3", "Beat 4", "Beat 5", "Turn"],
+        conflict: ["Sides", "Stakes", "Flashpoint"]
+    };
+    var CREATE_FOLDERS = {
+        world: "worlds", faction: "factions", character: "characters",
+        storyline: "storylines", conflict: "conflicts"
+    };
+    var createDefaultRoot = "~/Documents/VanGogh";
+    var createRoot = createDefaultRoot;
+    var createGeneration = 0;
+    var createSlot = null;
+    var adjustGeneration = 0;
+    var adjustSlot = null;
+
+    function createSlug(text) {
+        return String(text || "untitled").toLowerCase()
+            .replace(/['\u2019]/g, "")
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "untitled";
+    }
+
+    function createSummary(concept) {
+        return {
+            path: concept.path,
+            kind: concept.kind,
+            title: concept.title,
+            excerpt: concept.prose[0] || "",
+            fieldCount: concept.fields.length,
+            created: concept.created,
+            modified: concept.modified
+        };
+    }
+
+    function makeCreateConcept(project, kind, title, fields, prose, seeds, angle) {
+        var folder = CREATE_FOLDERS[kind] || "concepts";
+        var slug = createSlug(title);
+        var now = new Date().toISOString();
+        return {
+            path: project + "/" + folder + "/" + slug + ".md",
+            project: project,
+            kind: kind,
+            title: title,
+            fields: fields,
+            prose: prose,
+            raw: "",
+            seeds: seeds || [],
+            angle: angle || "",
+            created: now,
+            modified: Date.now()
+        };
+    }
+
+    var createProjects = [
+        {
+            name: "Field Notes",
+            modified: Date.now() - 3600000,
+            concepts: [
+                makeCreateConcept("Field Notes", "character", "Mira Voss, the Water Auditor",
+                    [
+                        { label: "Role", value: "Keeper of the city's ration ledger." },
+                        { label: "Want", value: "To keep the numbers honest." },
+                        { label: "Need", value: "To admit the ledger is a lie." },
+                        { label: "Wound", value: "Her mother's name was struck from it." },
+                        { label: "Voice", value: "Precise, dry, apologises for arithmetic." }
+                    ],
+                    ["Mira has spent nineteen years checking a river against a book.",
+                        "She keeps her mother's page folded inside the cover."],
+                    ["Dune"], "Keep it dry"),
+                makeCreateConcept("Field Notes", "world", "The Receipt River",
+                    [
+                        { label: "Rule one", value: "Water is currency." },
+                        { label: "Rule two", value: "Every drop is signed for." },
+                        { label: "Rule three", value: "The archive is underwater." },
+                        { label: "Tension", value: "The pumps are failing." },
+                        { label: "Key place", value: "A drowned station." }
+                    ],
+                    ["The city floats on a river of receipts.",
+                        "Nobody remembers who signed the first one."],
+                    ["Inception"], "")
+            ]
+        }
+    ];
+
+    function conceptRootReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot
+        };
+    }
+
+    function createFind(path) {
+        for (var i = 0; i < createProjects.length; i++) {
+            var project = createProjects[i];
+            for (var j = 0; j < project.concepts.length; j++) {
+                if (project.concepts[j].path === path) {
+                    return { project: project, concept: project.concepts[j] };
+                }
+            }
+        }
+        return null;
+    }
+
+    function cloneCreateConcept(concept) {
+        return JSON.parse(JSON.stringify(concept));
+    }
+
+    function projectsReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot,
+            projects: createProjects.map(function (project) {
+                return {
+                    name: project.name,
+                    modified: project.modified,
+                    concepts: project.concepts.map(createSummary)
+                };
+            })
+        };
+    }
+
+    function createProjectFor(destination, existing) {
+        var name = String(destination || "").trim() || "Untitled Project";
+        if (existing) {
+            for (var i = 0; i < createProjects.length; i++) {
+                if (createProjects[i].name === name) return createProjects[i];
+            }
+        }
+        var base = name;
+        var candidate = base;
+        var n = 2;
+        while (createProjects.some(function (project) { return project.name === candidate; })) {
+            candidate = base + " (" + n + ")";
+            n += 1;
+        }
+        var project = { name: candidate, modified: Date.now(), concepts: [] };
+        createProjects.push(project);
+        return project;
+    }
+
+    function requestCreateMock(args) {
+        createGeneration += 1;
+        createSlot = {
+            generation: createGeneration,
+            polls: 0,
+            draft: args || {},
+            concept: null
+        };
+        console.log("[preview] create request gen=" + createGeneration);
+        return createGeneration;
+    }
+
+    function pollCreateMock(args) {
+        var generation = args && args.generation;
+        if (!createSlot || generation !== createSlot.generation) {
+            if (generation !== createGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        createSlot.polls += 1;
+        if (createSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        if (!createSlot.concept) {
+            var draft = createSlot.draft;
+            var kind = draft.kind || "character";
+            var labels = CREATE_FIELDS[kind] || CREATE_FIELDS.character;
+            var seed = (draft.seeds && draft.seeds[0] && draft.seeds[0].title) || "the seed";
+            var title = "Untitled " + kind.charAt(0).toUpperCase() + kind.slice(1);
+            var project = createProjectFor(draft.destination, draft.existingProject);
+            var fields = labels.map(function (label) {
+                return { label: label, value: label + " drawn from " + seed + "." };
+            });
+            var concept = makeCreateConcept(project.name, kind, title, fields,
+                ["A first paragraph shaped by " + seed + ".",
+                    "A second paragraph that turns the tension once."],
+                (draft.seeds || []).map(function (entry) { return entry.title; }),
+                draft.angle || "");
+            project.concepts.unshift(concept);
+            project.modified = concept.modified;
+            createSlot.concept = concept;
+        }
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(createSlot.concept)
+        };
+    }
+
+    function requestAdjustMock(args) {
+        adjustGeneration += 1;
+        adjustSlot = {
+            generation: adjustGeneration,
+            polls: 0,
+            path: args && args.path,
+            note: args && args.note
+        };
+        console.log("[preview] adjust request gen=" + adjustGeneration);
+        return adjustGeneration;
+    }
+
+    function pollAdjustMock(args) {
+        var generation = args && args.generation;
+        if (!adjustSlot || generation !== adjustSlot.generation) {
+            if (generation !== adjustGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        adjustSlot.polls += 1;
+        if (adjustSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        var found = createFind(adjustSlot.path);
+        if (!found) {
+            return { generation: generation, status: "error", error: "That file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.prose = concept.prose.length ? concept.prose.slice() : [""];
+        concept.prose[0] = concept.prose[0] + " (" + adjustSlot.note + ")";
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(concept)
+        };
+    }
+
+    function loadConceptMock(args) {
+        var found = createFind(args && args.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        return { status: "ok", error: null, concept: cloneCreateConcept(found.concept) };
+    }
+
+    function saveConceptMock(args) {
+        var draft = args || {};
+        var found = createFind(draft.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.title = String(draft.title || concept.title);
+        concept.fields = (draft.fields || []).map(function (field) {
+            return { label: field.label, value: field.value };
+        });
+        concept.prose = (draft.prose || []).slice();
+        concept.raw = String(draft.raw || "");
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return { status: "ok", error: null, concept: cloneCreateConcept(concept) };
+    }
+
+    function deleteConceptMock(args) {
+        var path = args && args.path;
+        var found = createFind(path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", path: path };
+        }
+        found.project.concepts = found.project.concepts.filter(function (concept) {
+            return concept.path !== path;
+        });
+        found.project.modified = Date.now();
+        if (found.project.concepts.length === 0) {
+            createProjects = createProjects.filter(function (project) {
+                return project.name !== found.project.name;
+            });
+        }
+        return { status: "ok", error: null, path: path };
     }
 
     // ----------------------------------------------------------- movie detail
@@ -2604,6 +2901,12 @@
             if (command === "resolveLocalGameDrop") {
                 return Promise.resolve(resolveLocalGameDropMock(args));
             }
+            if (command === "dialog:selectFolder" && args
+                && /concept folder/i.test(args.title || "")) {
+                // A real folder so the confirm dialog and the header can be walked
+                // in preview; every other folder picker cancels.
+                return Promise.resolve("~/Writing/Concepts");
+            }
             if (command === "loadLocalBooks") {
                 return Promise.resolve(loadLocalBooksMock());
             }
@@ -2675,6 +2978,48 @@
             }
             if (command === "saveSavedSearch") {
                 return Promise.resolve(saveSavedSearchMock(args));
+            }
+            if (command === "loadProjects") {
+                return Promise.resolve(projectsReply());
+            }
+            if (command === "chooseConceptRoot") {
+                // The canned library stays; only the folder label changes, so the
+                // header, the confirm and the caption can all be seen in preview.
+                if (!args || typeof args.path !== "string" || !args.path) {
+                    return Promise.resolve({
+                        status: "invalid", error: "no folder was picked", root: "", defaultRoot: ""
+                    });
+                }
+                createRoot = args.path.replace(/[\/]+$/, "");
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "useDefaultConceptRoot") {
+                createRoot = createDefaultRoot;
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "requestCreate") {
+                return Promise.resolve(requestCreateMock(args));
+            }
+            if (command === "pollCreate") {
+                return Promise.resolve(pollCreateMock(args));
+            }
+            if (command === "requestAdjust") {
+                return Promise.resolve(requestAdjustMock(args));
+            }
+            if (command === "pollAdjust") {
+                return Promise.resolve(pollAdjustMock(args));
+            }
+            if (command === "loadConcept") {
+                return Promise.resolve(loadConceptMock(args));
+            }
+            if (command === "saveConcept") {
+                return Promise.resolve(saveConceptMock(args));
+            }
+            if (command === "deleteConcept") {
+                return Promise.resolve(deleteConceptMock(args));
+            }
+            if (command === "revealConcept") {
+                return Promise.resolve({ status: "ok", error: null, path: args && args.path });
             }
 
             console.warn("[preview] unmocked command: " + command);

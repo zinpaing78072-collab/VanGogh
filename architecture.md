@@ -354,8 +354,9 @@ PDF.
 - Writes are synchronous SQLite calls on the UI thread and answer with the whole
   reloaded library, so there is no generation or drain. A failed link or read
   keeps the rows and reports one line.
-- `local_book` schema changes go through a new migration; V7 creates the table
-  with the reading-progress columns.
+- `local_book` schema changes go through a new migration; V8 creates the table
+  with the reading-progress columns. (V7 is Create's `create_root`, so the
+  My Books table lands beside it rather than sharing the number.)
 - My Books and My Lists are separate memberships: the pill adds only to My
   Books, and neither library mirrors the other.
 
@@ -384,5 +385,5 @@ then the book detail, then the destination back to the browse grid.
 - `src/main/resources/db/migration/V4__local_game.sql` — local install rows
 - `src/main/resources/db/migration/V5__local_game_playtime.sql` — playtime column
 - `src/main/resources/db/migration/V6__local_game_launch.sql` — saved launch files
-- `src/main/resources/db/migration/V7__local_book.sql` — local PDF rows and reading progress
+- `src/main/resources/db/migration/V8__local_book.sql` — local PDF rows and reading progress
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

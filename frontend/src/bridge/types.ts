@@ -628,6 +628,134 @@ export interface LocalGameDropReply {
   path: string | null;
 }
 
+// --------------------------------------------------------------------- create
+
+/** The five fixed templates; mirrors vangogh/create/ConceptKind.java. */
+export type CreateKind = "world" | "faction" | "character" | "storyline" | "conflict";
+
+/** vangogh/create/ConceptField.java */
+export interface ConceptField {
+  label: string;
+  value: string;
+}
+
+/**
+ * One seed sent with a run. Saved works carry the catalogue fields the app
+ * already stores; a typed seed carries only its text; a concept seed carries
+ * its fields.
+ */
+export interface CreateSeed {
+  title: string;
+  form: string;
+  year: number;
+  meta: string;
+  overview: string;
+  fields: ConceptField[];
+}
+
+/** vangogh/create/Concept.java */
+export interface CreateConcept {
+  /** Relative to the VanGogh root, forward slashes. */
+  path: string;
+  project: string;
+  kind: CreateKind;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  /** Non-empty only when no template label was recognised: raw Markdown. */
+  raw: string;
+  seeds: string[];
+  angle: string;
+  created: string;
+  /** Epoch millis, the save conflict guard. */
+  modified: number;
+}
+
+/** vangogh/create/ConceptSummary.java */
+export interface CreateConceptSummary {
+  path: string;
+  kind: CreateKind;
+  title: string;
+  excerpt: string;
+  fieldCount: number;
+  created: string;
+  modified: number;
+}
+
+/** vangogh/create/Project.java */
+export interface CreateProject {
+  name: string;
+  modified: number;
+  concepts: CreateConceptSummary[];
+}
+
+/** vangogh/create/ProjectsReply.java */
+export interface ProjectsReply {
+  status: string;
+  error: string | null;
+  /** The folder concepts live in; empty when it could not be read. */
+  root: string;
+  /** The folder used when nothing was chosen, for the "use the default" reset. */
+  defaultRoot: string;
+  projects: CreateProject[];
+}
+
+/** vangogh/create/RootReply.java */
+export interface RootReply {
+  status: string;
+  error: string | null;
+  root: string;
+  defaultRoot: string;
+}
+
+/** vangogh/create/CreateReply.java */
+export interface CreateReply {
+  generation: number;
+  status: DrainStatus;
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ConceptReply.java */
+export interface ConceptReply {
+  status: "ok" | "conflict" | "vanished" | "error";
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ActionReply.java */
+export interface ActionReply {
+  status: string;
+  error: string | null;
+  path: string;
+}
+
+/** vangogh/create/CreateDraft.java */
+export interface CreateDraft {
+  kind: CreateKind;
+  seeds: CreateSeed[];
+  angle: string;
+  destination: string;
+  existingProject: boolean;
+}
+
+/** vangogh/create/AdjustDraft.java */
+export interface AdjustDraft {
+  path: string;
+  note: string;
+}
+
+/** vangogh/create/SaveDraft.java */
+export interface SaveDraft {
+  path: string;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  raw: string;
+  expectedModified: number;
+  force: boolean;
+}
+
 // ------------------------------------------------------------------ local books
 
 /**
@@ -868,6 +996,19 @@ export interface CommandMap {
   // my searches
   loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
   saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
+
+  // create + projects
+  loadProjects: { args: Record<string, never>; reply: ProjectsReply };
+  chooseConceptRoot: { args: { path: string }; reply: RootReply };
+  useDefaultConceptRoot: { args: Record<string, never>; reply: RootReply };
+  requestCreate: { args: CreateDraft; reply: number };
+  pollCreate: { args: { generation: number }; reply: CreateReply };
+  requestAdjust: { args: AdjustDraft; reply: number };
+  pollAdjust: { args: { generation: number }; reply: CreateReply };
+  loadConcept: { args: { path: string }; reply: ConceptReply };
+  saveConcept: { args: SaveDraft; reply: ConceptReply };
+  deleteConcept: { args: { path: string }; reply: ActionReply };
+  revealConcept: { args: { path: string }; reply: ActionReply };
 }
 
 export type CommandName = keyof CommandMap;

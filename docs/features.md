@@ -135,6 +135,20 @@ contract.
   are frozen together, a card still opens its live detail page, and **Update
   results** re-runs the query in place behind a confirmation. Names are unique;
   a duplicate offers Replace or Rename. See `docs/my-searches.md`.
+- **Create and Projects** — one run sheet turns saved works, typed seeds or
+  finished concepts into an original character, world, storyline, faction or
+  conflict. Five fixed templates, up to five seeds, one optional angle, one
+  destination; each run writes one 250–350-word concept as a Markdown file under
+  `<root>/<Project>/<kind>/<slug>.md`, where the root is
+  `<Documents>/VanGogh` until the Projects header points it at any other
+  writable folder (one `create_root` row; the old folder keeps its files). There
+  is no canon and no
+  project-fed generation: concepts are standalone files, and a project is just
+  the folder that holds them. Fields and prose edit in place behind one Save
+  (`⌘S`), with a dirty prompt, an mtime conflict banner, in-place Adjust with no
+  history, delete confirmation and a vanished-file state. Projects lists only
+  folders that hold a concept; Favorites can start a run from up to five of a
+  collection's works. See `docs/create.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
