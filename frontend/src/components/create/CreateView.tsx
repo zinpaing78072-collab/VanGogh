@@ -22,7 +22,13 @@ import type { CreateKind, CreateSeedRef, LibraryForm } from "../../app/types";
 import { requestCreate } from "../../bridge/commands";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
-import { CREATE_KINDS, SEED_FILTERS, kindMeta, seedMeta } from "../../lib/create";
+import {
+  CREATE_KINDS,
+  SEED_FILTERS,
+  folderName,
+  kindMeta,
+  seedMeta,
+} from "../../lib/create";
 import { CreateIcon } from "./CreateIcon";
 
 /**
@@ -61,10 +67,18 @@ export function CreateView({ hidden }: { hidden: boolean }) {
       ? `${destinationProject.concepts.length} ${destinationProject.concepts.length === 1 ? "concept" : "concepts"}`
       : "Choose a project";
   const hasDestination = pendingName !== "" || create.destination !== "";
+  const folderMissing = create.status === "unavailable";
   const canGenerate =
-    picked > 0 && template !== null && hasDestination && !create.generating && !create.failure;
+    picked > 0 &&
+    template !== null &&
+    hasDestination &&
+    !create.generating &&
+    !create.failure &&
+    !folderMissing;
 
-  const runReason = create.generating
+  const runReason = folderMissing
+    ? "Concept folder unavailable"
+    : create.generating
     ? "Working…"
     : create.failure
       ? "Retry or change the run"
@@ -430,6 +444,23 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                         No folder is made yet. The first concept creates it.
                       </p>
                     </>
+                  ) : null}
+                  {create.root ? (
+                    <span className="cg-dest-root" title={create.root}>
+                      Saving to {folderName(create.root)}
+                    </span>
+                  ) : null}
+                  {folderMissing ? (
+                    <p className="cg-root-error" role="alert">
+                      Your concept folder isn’t available.{" "}
+                      <button
+                        type="button"
+                        className="cg-link"
+                        onClick={() => openProjects()}
+                      >
+                        Change it in Projects
+                      </button>
+                    </p>
                   ) : null}
                 </div>
               </section>

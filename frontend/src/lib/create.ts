@@ -116,6 +116,18 @@ export function saveDraftFrom(concept: CreateConcept, force = false): SaveDraft 
   };
 }
 
+/**
+ * The last segment of a folder path, for a header that has to stay one line.
+ * Both separators are accepted so a Windows path reads the same as a POSIX one;
+ * the full path still travels in the element's tooltip.
+ */
+export function folderName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  if (!trimmed) return path;
+  const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+}
+
 export const SEED_FILTERS: { id: "all" | "movie" | "music" | "book" | "game"; label: string }[] = [
   { id: "all", label: "All" },
   { id: "movie", label: "Movies" },

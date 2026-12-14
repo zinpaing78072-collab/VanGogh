@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CreateConcept, CreateSeedRef } from "../app/types";
 import {
   CREATE_KINDS,
+  folderName,
   kindMeta,
   seedMeta,
   dateLabel,
@@ -129,5 +130,28 @@ describe("saveDraftFrom", () => {
     const draft = saveDraftFrom(concept(), true);
     expect(draft.expectedModified).toBe(0);
     expect(draft.force).toBe(true);
+  });
+});
+
+describe("folderName", () => {
+  it("keeps the last segment of a POSIX path", () => {
+    expect(folderName("/Users/me/Writing/Concepts")).toBe("Concepts");
+  });
+
+  it("reads a Windows path the same way", () => {
+    expect(folderName("C:\\Users\\me\\Documents\\Vault\\Concepts")).toBe("Concepts");
+  });
+
+  it("ignores a trailing separator", () => {
+    expect(folderName("/Users/me/Writing/Concepts/")).toBe("Concepts");
+    expect(folderName("C:\\Vault\\Concepts\\")).toBe("Concepts");
+  });
+
+  it("keeps a root-only path readable", () => {
+    expect(folderName("/")).toBe("/");
+  });
+
+  it("returns a bare name unchanged", () => {
+    expect(folderName("Concepts")).toBe("Concepts");
   });
 });

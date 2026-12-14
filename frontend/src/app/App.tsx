@@ -48,6 +48,7 @@ import { CreateView } from "../components/create/CreateView";
 import { ProjectsView } from "../components/create/ProjectsView";
 import { ProjectView } from "../components/create/ProjectView";
 import { ArtifactView } from "../components/create/ArtifactView";
+import { ConceptFolderDialog } from "../components/create/ConceptFolderDialog";
 import { CreateDiscardDialog } from "../components/create/CreateDiscardDialog";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
@@ -208,6 +209,7 @@ export function App() {
 
       <FloatingPlayer />
       <CreateDiscardDialog />
+      <ConceptFolderDialog />
     </>
   );
 }

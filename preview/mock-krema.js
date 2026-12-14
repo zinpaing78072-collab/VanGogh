@@ -42,7 +42,7 @@
  *   invoke("playLocalGame", { key })          → { status, error } (never launches)
  *   invoke("loadSavedSearches", {})           → { status, error, entries }
  *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
- *   invoke("loadProjects", {})                 → { status, root, projects }
+ *   invoke("loadProjects", {})                 → { status, root, defaultRoot, projects }
  *   invoke("requestCreate", { …draft })        → generation (kicks off a run)
  *   invoke("pollCreate", { generation })       → { status, concept?, error? }
  *   invoke("requestAdjust", { path, note })    → generation (rewrites in place)
@@ -648,7 +648,8 @@
         world: "worlds", faction: "factions", character: "characters",
         storyline: "storylines", conflict: "conflicts"
     };
-    var createRoot = "~/Documents/VanGogh";
+    var createDefaultRoot = "~/Documents/VanGogh";
+    var createRoot = createDefaultRoot;
     var createGeneration = 0;
     var createSlot = null;
     var adjustGeneration = 0;
@@ -723,6 +724,15 @@
         }
     ];
 
+    function conceptRootReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot
+        };
+    }
+
     function createFind(path) {
         for (var i = 0; i < createProjects.length; i++) {
             var project = createProjects[i];
@@ -744,6 +754,7 @@
             status: "ok",
             error: null,
             root: createRoot,
+            defaultRoot: createDefaultRoot,
             projects: createProjects.map(function (project) {
                 return {
                     name: project.name,
@@ -2561,6 +2572,12 @@
             if (command === "resolveLocalGameDrop") {
                 return Promise.resolve(resolveLocalGameDropMock(args));
             }
+            if (command === "dialog:selectFolder" && args
+                && /concept folder/i.test(args.title || "")) {
+                // A real folder so the confirm dialog and the header can be walked
+                // in preview; every other folder picker cancels.
+                return Promise.resolve("~/Writing/Concepts");
+            }
             if (command === "dialog:openFile"
                 || command === "dialog:openFiles"
                 || command === "dialog:selectFolder") {
@@ -2608,6 +2625,21 @@
             }
             if (command === "loadProjects") {
                 return Promise.resolve(projectsReply());
+            }
+            if (command === "chooseConceptRoot") {
+                // The canned library stays; only the folder label changes, so the
+                // header, the confirm and the caption can all be seen in preview.
+                if (!args || typeof args.path !== "string" || !args.path) {
+                    return Promise.resolve({
+                        status: "invalid", error: "no folder was picked", root: "", defaultRoot: ""
+                    });
+                }
+                createRoot = args.path.replace(/[\/]+$/, "");
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "useDefaultConceptRoot") {
+                createRoot = createDefaultRoot;
+                return Promise.resolve(conceptRootReply());
             }
             if (command === "requestCreate") {
                 return Promise.resolve(requestCreateMock(args));

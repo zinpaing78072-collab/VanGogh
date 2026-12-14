@@ -1,18 +1,29 @@
 import { beginNewCreateProject, openCreate, openProject } from "../../app/actions";
 import { useStore } from "../../app/store";
-import { useProjectsLoad } from "../../hooks/useCreate";
-import { relativeTime } from "../../lib/create";
+import {
+  pickConceptFolder,
+  restoreDefaultConceptRoot,
+  useProjectsLoad,
+} from "../../hooks/useCreate";
+import { folderName, relativeTime } from "../../lib/create";
 import { CreateIcon } from "./CreateIcon";
 
 /**
  * Projects: only folders with at least one concept are listed, newest first.
  * An empty folder is the user's to remove in Finder; the app never deletes it.
+ *
+ * The header owns the concept folder — one control, and the states below explain
+ * what it holds. A chosen folder that is gone is its own state, never an empty
+ * list: showing a different library in its place would look like data loss.
  */
 export function ProjectsView({ hidden }: { hidden: boolean }) {
   const create = useStore((state) => state.create);
   useProjectsLoad(!hidden);
   const projects = create.projects;
   const total = projects.reduce((sum, project) => sum + project.concepts.length, 0);
+  const missing = create.status === "unavailable";
+  const failed = create.status === "error";
+  const folder = create.root ? folderName(create.root) : "your concept folder";
 
   if (hidden) return null;
 
@@ -28,7 +39,49 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
         ) : null}
       </div>
 
-      {create.status === "error" ? (
+      <div className="cg-rootbar">
+        <button
+          type="button"
+          className="cg-root-btn"
+          onClick={() => void pickConceptFolder()}
+          title={create.root || "Choose where concepts live"}
+        >
+          <CreateIcon name="folder" />
+          <span className="cg-root-name">{create.root ? folder : "Concept folder"}</span>
+          <span className="cg-root-action">Change</span>
+        </button>
+        {create.root && create.defaultRoot && create.root !== create.defaultRoot ? (
+          <button
+            type="button"
+            className="cg-link"
+            onClick={() => void restoreDefaultConceptRoot()}
+          >
+            Use the default
+          </button>
+        ) : null}
+      </div>
+
+      {create.rootError ? (
+        <p className="cg-root-error" role="alert">
+          {create.rootError}
+        </p>
+      ) : null}
+
+      {missing ? (
+        <div className="cg-failure cg-root-missing" role="alert">
+          <CreateIcon name="alert" />
+          <div>
+            <strong>Your concept folder isn’t available.</strong>
+            <span className="cg-root-path">{create.root}</span>
+            <span>
+              {create.error ||
+                "It may have been moved, renamed, or on a drive that isn’t connected."}
+            </span>
+          </div>
+        </div>
+      ) : null}
+
+      {failed ? (
         <div className="cg-failure" role="alert">
           <CreateIcon name="alert" />
           <div>
@@ -49,13 +102,13 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
         </div>
       ) : null}
 
-      {projects.length === 0 ? (
+      {projects.length === 0 && !missing && !failed ? (
         <div className="cg-empty cg-empty-projects">
           <span className="cg-empty-icon">
             <CreateIcon name="folder" />
           </span>
           <h2>No projects yet.</h2>
-          <p>Your first creation makes one.</p>
+          <p>Concepts you create land in {folder}.</p>
           <button type="button" className="cg-btn primary" onClick={beginNewCreateProject}>
             <CreateIcon name="spark" /> Start a creation
           </button>
@@ -63,7 +116,9 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
             Or open Create with the run sheet
           </button>
         </div>
-      ) : (
+      ) : null}
+
+      {projects.length > 0 ? (
         <div className="cg-project-list">
           {projects.map((project) => (
             <button
@@ -89,12 +144,6 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
             </button>
           ))}
         </div>
-      )}
-
-      {create.root ? (
-        <p className="cg-hint" style={{ marginTop: 18 }}>
-          Files live in {create.root}
-        </p>
       ) : null}
     </div>
   );
