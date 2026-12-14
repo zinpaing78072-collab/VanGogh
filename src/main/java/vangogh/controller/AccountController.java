@@ -2,7 +2,7 @@ package vangogh.controller;
 
 import build.krema.core.KremaCommand;
 import vangogh.account.AccountService;
-import vangogh.account.HttpEmailSender;
+import vangogh.account.EmailSenders;
 import vangogh.account.MailConfig;
 import vangogh.controller.AccountReply.AccountView;
 import vangogh.error.FetchError;
@@ -51,7 +51,7 @@ public class AccountController {
      */
     public AccountController(Database database) {
         this(new AccountService(database,
-                        new HttpEmailSender(MailConfig.read(MailConfig.CONFIG_PATH)
+                        EmailSenders.of(MailConfig.read(MailConfig.CONFIG_PATH)
                                 .getOrElse(new MailConfig(null, MailConfig.DEFAULT_FROM))),
                         Clock.systemUTC()),
                 accountIo());

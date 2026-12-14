@@ -90,6 +90,93 @@ class MailConfigTest {
     }
 
     @Test
+    void anSmtpHostSelectsTheSmtpProvider() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, """
+                smtpHost = 127.0.0.1
+                smtpPort = 1025
+                smtpTls = none
+                from = hello@example.com
+                """);
+
+        MailConfig config = MailConfig.read(file).get().normalized();
+
+        assertTrue(config.isSmtp());
+        assertTrue(config.isConfigured());
+        assertNull(config.apiKey());
+        assertEquals("127.0.0.1", config.smtp().host());
+        assertEquals(1025, config.smtp().port());
+        assertEquals(MailConfig.Smtp.Tls.NONE, config.smtp().tls());
+        assertFalse(config.smtp().hasCredentials());
+    }
+
+    @Test
+    void smtpDefaultsAreSubmissionPortAndStartTls() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, """
+                smtpHost = smtp.example.com
+                """);
+
+        MailConfig.Smtp smtp = MailConfig.read(file).get().smtp();
+
+        assertEquals(MailConfig.DEFAULT_SMTP_PORT, smtp.port());
+        assertEquals(MailConfig.Smtp.Tls.STARTTLS, smtp.tls());
+    }
+
+    @Test
+    void aProviderLineCanForceSmtpWithNoHost() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, """
+                provider = smtp
+                apiKey = re_test_key
+                """);
+
+        MailConfig config = MailConfig.read(file).get();
+
+        assertTrue(config.isSmtp());
+        assertFalse(config.isConfigured());
+    }
+
+    @Test
+    void aProviderLineCanForceResendPastAnSmtpHost() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, """
+                provider = resend
+                smtpHost = 127.0.0.1
+                apiKey = re_test_key
+                """);
+
+        MailConfig config = MailConfig.read(file).get();
+
+        assertFalse(config.isSmtp());
+        assertTrue(config.isConfigured());
+    }
+
+    @Test
+    void anUnparseablePortFallsBackToTheSubmissionPort() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, """
+                smtpHost = 127.0.0.1
+                smtpPort = not-a-port
+                """);
+
+        assertEquals(MailConfig.DEFAULT_SMTP_PORT, MailConfig.read(file).get().smtp().port());
+    }
+
+    @Test
+    void normalizedTrimsTheSmtpSettings() {
+        MailConfig config = new MailConfig(null, "hello@example.com",
+                new MailConfig.Smtp("  127.0.0.1  ", 1025, "  me  ", "  pw  ", null))
+                .normalized();
+
+        assertEquals("127.0.0.1", config.smtp().host());
+        assertEquals("me", config.smtp().user());
+        assertEquals("pw", config.smtp().password());
+        assertEquals(MailConfig.Smtp.Tls.STARTTLS, config.smtp().tls());
+        assertTrue(config.smtp().hasCredentials());
+    }
+
+    @Test
     void onlyANonBlankKeyCountsAsConfigured() {
         assertTrue(new MailConfig("re_test_key", MailConfig.DEFAULT_FROM).isConfigured());
         assertFalse(new MailConfig(null, MailConfig.DEFAULT_FROM).isConfigured());

@@ -43,8 +43,13 @@ file is a normal state, not an error: the config simply has no key.
 
 | File key | Default | Meaning |
 |---|---|---|
-| `apiKey` | — | Required; a non-blank value is the one thing sending needs |
+| `provider` | inferred | `resend` or `smtp`; with no line, a `smtpHost` selects SMTP and anything else is Resend |
+| `apiKey` | — | Resend's send-only key |
 | `from` | `onboarding@resend.dev` | The sender address; a blank value falls back to the default |
+| `smtpHost` | — | SMTP server host; naming one selects the SMTP sender |
+| `smtpPort` | `587` | SMTP port (Mailpit's default is 1025) |
+| `smtpUser` / `smtpPassword` | — | Optional; when present, SMTP authentication is used |
+| `smtpTls` | `starttls` | `starttls`, `ssl` or `none` (a local sink wants `none`) |
 
 ## The `onboarding@resend.dev` limit
 
@@ -154,6 +159,67 @@ Slice 3 replaces resume-on-launch with ask-on-launch plus an `autoResume` opt-in
 (`account.conf`), and adds login, logout, change-password and the rest of the
 account-aware profile (email and logout in the editor). Slice 4 adds password reset. Treat the rule above as slice-2 behaviour,
 not a promise about the shipped app.
+
+## Testing without an outside provider
+
+Mailpit is a local SMTP server with a web inbox: the signup code is real, but it
+never leaves the machine. This is the way to demo or develop on a network where
+Resend is blocked.
+
+1. Install and run it. It is one static binary, so the release archive is the
+   quickest way; on an older macOS `brew` tries to build it from source (Go,
+   LLVM, Rust) and can upgrade unrelated packages on the way.
+
+   ```bash
+   mkdir -p ~/.van-gogh/bin
+   curl -sSL https://github.com/axllent/mailpit/releases/latest/download/mailpit-darwin-amd64.tar.gz \
+     | tar -xz -C ~/.van-gogh/bin mailpit
+   ~/.van-gogh/bin/mailpit          # SMTP on :1025, web inbox on :8025
+   ```
+
+   On Apple silicon use `mailpit-darwin-arm64`. `brew install mailpit` works too
+   where a bottle exists. The defaults are already 1025 and 8025, so no flags
+   are needed.
+
+2. Point `mail.conf` at it. The key can go away entirely:
+
+   ```ini
+   # ~/.van-gogh/mail.conf
+   provider = smtp
+   smtpHost = 127.0.0.1
+   smtpPort = 1025
+   smtpTls = none
+   from = onboarding@resend.dev
+   ```
+
+3. Restart the app, sign up, and open <http://localhost:8025>. The mail with the
+   six-digit code is in the inbox.
+
+The flow is unchanged: the same `OtpCode` row, the same 10-minute expiry, the
+same five guesses and 60 s cooldown. Only `EmailSenders` chose a different
+implementation.
+
+The same settings reach a real SMTP provider — for example Gmail with an app
+password:
+
+```ini
+provider = smtp
+smtpHost = smtp.gmail.com
+smtpPort = 587
+smtpUser = you@gmail.com
+smtpPassword = your-app-password
+smtpTls = starttls
+from = you@gmail.com
+```
+
+A failed SMTP send renders as `mail send failed: …` with the library's message
+(connection refused, authentication rejected, and so on). Missing settings still
+answer `email is not configured` — a `provider = smtp` line with no
+`smtpHost` does not silently fall back to Resend.
+
+**Demo only:** a local sink prints the code in plain text on your machine. Keep
+Resend as the real configuration and do not ship a `mail.conf` that points at a
+sink.
 
 ## Proof
 
