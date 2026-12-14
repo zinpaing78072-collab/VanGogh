@@ -872,6 +872,120 @@ export interface LocalBookFilesReply {
   books: LocalBook[];
 }
 
+// ----------------------------------------------------------------- local movies
+
+/**
+ * How a My Movies row's video reads on disk:
+ * `ready` — the recorded video exists; `unlinked` — no folder or file chosen;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but no
+ * playable video is recorded.
+ */
+export type LocalMovieState = "ready" | "unlinked" | "missing" | "nofile";
+
+/**
+ * The shelf layout of a row: `movie` is one video with its picker, `series`
+ * paints the watch page and treats the folder's videos as episodes.
+ */
+export type LocalMovieKind = "movie" | "series";
+
+/** vangogh/storage/model/LocalMovie.java View — one row plus its video state. */
+export interface LocalMovie {
+  /** `file:<path>` or `folder:<path>`. */
+  key: string;
+  title: string;
+  /** Absolute folder for a folder import; null for a single-file row. */
+  folder: string | null;
+  /** Absolute video the player opens; null until a file is linked. */
+  file: string | null;
+  kind: LocalMovieKind;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastWatchedAt: number;
+  positionSeconds: number;
+  durationSeconds: number;
+  /** Position / duration in 0..1; 0 means never watched. */
+  progress: number;
+  state: LocalMovieState;
+}
+
+/** The page's "Add to My Movies" payload; mirrors LocalMovieDraft.java. */
+export interface LocalMovieDraft {
+  key: string;
+  title: string;
+}
+
+/** vangogh/controller/LocalMovieController.java LocalMoviesReply */
+export interface LocalMoviesReply {
+  status: string;
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the player server failed. */
+  baseUrl: string;
+  movies: LocalMovie[];
+}
+
+/** vangogh/localmovies/LocalMovieFile.java — one entry in the video picker. */
+export interface LocalMovieFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or the bare name for a single file. */
+  relative: string;
+  /** True when the row is a single picked file, not a folder. */
+  custom: boolean;
+  /** True when the player opens this video. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalMovieController.java LocalMovieFilesReply */
+export interface LocalMovieFilesReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalMovieFile[];
+  movies: LocalMovie[];
+}
+
+/** vangogh/storage/model/LocalMovieEpisode.java View — one rail entry. */
+export interface LocalMovieEpisode {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** Display title from the file name. */
+  title: string;
+  /** 1-based display order after the natural sort. */
+  ordinal: number;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastWatchedAt: number;
+  positionSeconds: number;
+  durationSeconds: number;
+  /** Position / duration in 0..1; 0 means never watched. */
+  progress: number;
+  /** True when the player currently opens this episode. */
+  selected: boolean;
+  /** Read from disk, one episode at a time. */
+  state: "ready" | "missing";
+}
+
+/** vangogh/controller/LocalMovieController.java LocalMovieEpisodesReply */
+export interface LocalMovieEpisodesReply {
+  status: string;
+  error: string | null;
+  key: string;
+  episodes: LocalMovieEpisode[];
+  movies: LocalMovie[];
+}
+
+/** vangogh/controller/LocalMovieController.java LocalMovieDropReply */
+export interface LocalMovieDropReply {
+  status: string;
+  error: string | null;
+  /** Absolute path, or null when the page should fall back to the picker. */
+  path: string | null;
+}
+
 // --------------------------------------------------------------------- events
 
 /** Artwork drain events (browse grids and the detail streams). */
@@ -1002,6 +1116,54 @@ export interface CommandMap {
     reply: LocalBooksReply;
   };
 
+  // local movies
+  loadLocalMovies: { args: Record<string, never>; reply: LocalMoviesReply };
+  addLocalMovie: { args: LocalMovieDraft; reply: LocalMoviesReply };
+  addLocalMovieFile: { args: { path: string }; reply: LocalMoviesReply };
+  addLocalMovieFolder: {
+    args: { path: string; kind: LocalMovieKind };
+    reply: LocalMoviesReply;
+  };
+  linkLocalMovie: {
+    args: { key: string; path: string; kind?: LocalMovieKind };
+    reply: LocalMoviesReply;
+  };
+  removeLocalMovie: { args: { key: string }; reply: LocalMoviesReply };
+  loadLocalMovieFiles: { args: { key: string }; reply: LocalMovieFilesReply };
+  selectLocalMovieFile: { args: { key: string; path: string }; reply: LocalMovieFilesReply };
+  saveLocalMovieProgress: {
+    args: { key: string; position: number; duration: number };
+    reply: LocalMoviesReply;
+  };
+  /** Starts a shelf-poster stream; -1 when there is nothing to resolve. */
+  refreshLocalMoviePosters: { args: Record<string, never>; reply: number };
+  /** One poster drain step; -1 when the stream is complete. */
+  pollLocalMoviePosters: { args: Record<string, never>; reply: number };
+  loadLocalMovieEpisodes: {
+    args: { key: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  setLocalMovieKind: {
+    args: { key: string; kind: LocalMovieKind; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  addLocalMovieEpisodes: {
+    args: { key: string; paths: string[] };
+    reply: LocalMovieEpisodesReply;
+  };
+  selectLocalMovieEpisode: {
+    args: { key: string; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  saveLocalMovieEpisodeProgress: {
+    args: { key: string; path: string; position: number; duration: number };
+    reply: LocalMovieEpisodesReply;
+  };
+  resolveLocalMovieDrop: {
+    args: { key: string; name: string };
+    reply: LocalMovieDropReply;
+  };
+
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
     args: { title?: string; defaultPath?: string };
@@ -1080,6 +1242,8 @@ export interface EventMap {
   libraryArt: ArtworkPayload;
   /** Home rail artwork; `id` is `form:sourceId`. */
   homeArt: ArtworkPayload;
+  /** My Movies shelf poster; `id` is the row key. */
+  localMoviePoster: ArtworkPayload;
 }
 
 export type EventName = keyof EventMap;

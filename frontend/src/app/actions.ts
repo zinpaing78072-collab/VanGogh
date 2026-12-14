@@ -20,6 +20,7 @@ import type {
   LibraryStatusFilter,
   LocalBook,
   LocalGame,
+  LocalMovie,
   ProfileFields,
   ProfileState,
   QueryKind,
@@ -606,6 +607,115 @@ export function selectMyBook(key: string | null): void {
     state.myBooks.selectedKey === key
       ? state
       : { ...state, myBooks: { ...state.myBooks, selectedKey: key } }
+  );
+}
+
+// ----------------------------------------------------------------- my movies
+
+/**
+ * My Movies is its own destination, like My Books: the local video index and
+ * its player live in their own slice, so opening it never touches a content
+ * form's session.
+ */
+export function openMyMovies(): void {
+  setState((state) => (state.view === "mymovies" ? state : { ...state, view: "mymovies" }));
+}
+
+/**
+ * Escape steps out of one level: an open movie detail closes back to the grid,
+ * and the grid itself leaves for the browse view. The player marks itself open,
+ * so the first press stops the film and the second leaves the detail.
+ */
+export function escapeMyMovies(): void {
+  const state = getState();
+  if (state.view !== "mymovies") return;
+  if (document.querySelector('[data-player-open="true"]')) return;
+  if (state.myMovies.selectedKey) {
+    selectMyMovie(null);
+    return;
+  }
+  closeMyMovies();
+}
+
+/** Escape leaves My Movies for the browse grid. */
+export function closeMyMovies(): void {
+  setState((state) => (state.view !== "mymovies" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyMoviesLoad(): void {
+  setState((state) => ({
+    ...state,
+    myMovies: { ...state.myMovies, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale and carries the
+ * player server's base URL. The open detail is kept only while its row still
+ * exists; a first load stays on the library grid.
+ */
+export function finishMyMovies(rows: LocalMovie[], baseUrl?: string): void {
+  setState((state) => {
+    const selected =
+      state.myMovies.selectedKey &&
+      rows.some((row) => row.key === state.myMovies.selectedKey)
+        ? state.myMovies.selectedKey
+        : null;
+    return {
+      ...state,
+      myMovies: {
+        ...state.myMovies,
+        status: "ready",
+        rows,
+        baseUrl: baseUrl ?? state.myMovies.baseUrl,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyMovies(error: string): void {
+  setState((state) => ({
+    ...state,
+    myMovies: { ...state.myMovies, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or write: the rows stay, one line reports the reason. */
+export function noticeMyMovies(error: string): void {
+  setState((state) => ({ ...state, myMovies: { ...state.myMovies, notice: error } }));
+}
+
+export function clearMyMoviesNotice(): void {
+  setState((state) =>
+    state.myMovies.notice === ""
+      ? state
+      : { ...state, myMovies: { ...state.myMovies, notice: "" } }
+  );
+}
+
+export function selectMyMovie(key: string | null): void {
+  setState((state) =>
+    state.myMovies.selectedKey === key
+      ? state
+      : { ...state, myMovies: { ...state.myMovies, selectedKey: key } }
+  );
+}
+
+/** One poster from the localMoviePoster drain; same URI is a no-op. */
+export function setMyMovieArt(key: string, dataUri: string): void {
+  setState((state) =>
+    state.myMovies.art[key] === dataUri
+      ? state
+      : {
+          ...state,
+          myMovies: {
+            ...state.myMovies,
+            art: { ...state.myMovies.art, [key]: dataUri },
+          },
+        }
   );
 }
 

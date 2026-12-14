@@ -24,6 +24,12 @@ import type {
   LocalGameDropReply,
   LocalGameLaunchReply,
   LocalGamesReply,
+  LocalMovieDropReply,
+  LocalMovieDraft,
+  LocalMovieEpisodesReply,
+  LocalMovieFilesReply,
+  LocalMovieKind,
+  LocalMoviesReply,
   LocalMusicReply,
   LocalScanReply,
   LocalSongTag,
@@ -422,6 +428,175 @@ export function saveLocalBookProgress(
   pageCount: number
 ): Promise<LocalBooksReply> {
   return invoke("saveLocalBookProgress", { key, page, pageCount });
+}
+
+// ---------------------------------------------------------------- local movies
+
+/**
+ * Video containers the picker offers. The Java side keeps the same list; a
+ * file the player cannot decode still imports, and the player reports it.
+ */
+export const VIDEO_EXTENSIONS = [
+  "mp4",
+  "m4v",
+  "mov",
+  "webm",
+  "ogv",
+  "mkv",
+  "avi",
+  "wmv",
+  "mpg",
+  "mpeg",
+  "m2ts",
+  "ts",
+] as const;
+
+/** The native single-file picker for a video; null when cancelled. */
+export function chooseMovieFile(defaultPath?: string): Promise<string | null> {
+  return invoke("dialog:openFile", {
+    title: "Add a movie file",
+    defaultPath,
+    filters: [
+      { name: "Video", extensions: [...VIDEO_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+}
+
+/** The native folder picker for a folder of videos; null when cancelled. */
+export function chooseMovieFolder(): Promise<string | null> {
+  return invoke("dialog:selectFolder", { title: "Choose a movie folder" });
+}
+
+/** The native multi-file picker for episodes; null when cancelled. */
+export function chooseMovieFiles(defaultPath?: string): Promise<string[] | null> {
+  return invoke("dialog:openFiles", {
+    title: "Add episodes",
+    defaultPath,
+    filters: [
+      { name: "Video", extensions: [...VIDEO_EXTENSIONS] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
+}
+
+/** Every My Movies row, newest first, with its video state and player base URL. */
+export function loadLocalMovies(): Promise<LocalMoviesReply> {
+  return invoke("loadLocalMovies", {});
+}
+
+/** Adds a catalogue film as an unlinked row; a video or folder links later. */
+export function addLocalMovie(draft: LocalMovieDraft): Promise<LocalMoviesReply> {
+  return invoke("addLocalMovie", draft);
+}
+
+/** Adds one picked video as a single-file row. */
+export function addLocalMovieFile(path: string): Promise<LocalMoviesReply> {
+  return invoke("addLocalMovieFile", { path });
+}
+
+/** Picks a folder and adds it as one already-linked row of that kind. */
+export function addLocalMovieFolder(
+  path: string,
+  kind: LocalMovieKind
+): Promise<LocalMoviesReply> {
+  return invoke("addLocalMovieFolder", { path, kind });
+}
+
+/**
+ * Links (or re-links) an existing row to a video or a folder of videos. A
+ * supplied kind switches the row's layout in the same round-trip.
+ */
+export function linkLocalMovie(
+  key: string,
+  path: string,
+  kind?: LocalMovieKind
+): Promise<LocalMoviesReply> {
+  return invoke("linkLocalMovie", { key, path, kind });
+}
+
+export function removeLocalMovie(key: string): Promise<LocalMoviesReply> {
+  return invoke("removeLocalMovie", { key });
+}
+
+/** Every video a row's detail can offer, plus the reloaded library. */
+export function loadLocalMovieFiles(key: string): Promise<LocalMovieFilesReply> {
+  return invoke("loadLocalMovieFiles", { key });
+}
+
+/** Switches the player to another video from the picker. */
+export function selectLocalMovieFile(key: string, path: string): Promise<LocalMovieFilesReply> {
+  return invoke("selectLocalMovieFile", { key, path });
+}
+
+/** Records the position the player last showed. */
+export function saveLocalMovieProgress(
+  key: string,
+  position: number,
+  duration: number
+): Promise<LocalMoviesReply> {
+  return invoke("saveLocalMovieProgress", { key, position, duration });
+}
+
+/** Starts the shelf's poster stream; -1 when there is nothing to resolve. */
+export function refreshLocalMoviePosters(): Promise<number> {
+  return invoke("refreshLocalMoviePosters", {});
+}
+
+/** One poster drain step; -1 when the stream is complete. */
+export function pollLocalMoviePosters(): Promise<number> {
+  return invoke("pollLocalMoviePosters", {});
+}
+
+/** The episode rail in display order, with the current one flagged. */
+export function loadLocalMovieEpisodes(key: string): Promise<LocalMovieEpisodesReply> {
+  return invoke("loadLocalMovieEpisodes", { key });
+}
+
+/**
+ * Switches a row between a film and a series. When it becomes a film, `path`
+ * is the episode that stays as its video; blank keeps the current one.
+ */
+export function setLocalMovieKind(
+  key: string,
+  kind: LocalMovieKind,
+  path = ""
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("setLocalMovieKind", { key, kind, path });
+}
+
+/** Adds dropped or picked videos to a series and renumbers the rail. */
+export function addLocalMovieEpisodes(
+  key: string,
+  paths: string[]
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("addLocalMovieEpisodes", { key, paths });
+}
+
+/** Opens one episode and mirrors its stored position onto the row. */
+export function selectLocalMovieEpisode(
+  key: string,
+  path: string
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("selectLocalMovieEpisode", { key, path });
+}
+
+/** Records an episode's position; the rail and the row both update. */
+export function saveLocalMovieEpisodeProgress(
+  key: string,
+  path: string,
+  position: number,
+  duration: number
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("saveLocalMovieEpisodeProgress", { key, path, position, duration });
+}
+
+/** A dropped file's bare name → the path inside the series folder, or null. */
+export function resolveLocalMovieDrop(
+  key: string,
+  name: string
+): Promise<LocalMovieDropReply> {
+  return invoke("resolveLocalMovieDrop", { key, name });
 }
 
 // ----------------------------------------------------------------- local games

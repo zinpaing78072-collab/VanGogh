@@ -121,7 +121,7 @@ contract.
   or fold into a slim strip that keeps the page. Page fit is one page by width,
   one whole page, or the long strip that stacks every page in one scroll; the
   pane is one page tall, so a sheet is never cut by a fixed slice of the window.
-  Arrow keys turn pages. The paper keeps the skin's grade, goes light or shows the
+  Arrow keys turn pages. The paper keeps the skin's grade, goes dark or shows the
   PDF's original colours. Those choices persist across books.
   Page turns and closing save the page, count and percent back onto the row, and
   the shelf paints the progress. The reader fetches through a token-gated
@@ -130,6 +130,52 @@ contract.
   Reading, To read) and leave an open book, and + carries the PDF/folder
   imports, notifications and the account menu. See `architecture.md` (My Books -
   local PDFs).
+- **My Movies** — the local video library, separate from My Lists and from the
+  TMDB catalogue. Add a video or a folder through the native picker; a TMDB film
+  can also enter with its detail's Add to My Movies pill as an unlinked row whose
+  video or folder is linked later. Paths are referenced in
+  place and never copied; a folder import asks whether the folder is a movie or a
+  TV series. A movie folder lists every video inside it and a dropdown chooses the
+  one the player opens, while a single-file row keeps just that file. A series
+  folder indexes its videos as episodes on a watch page: the player is open from
+  the first paint, the episode rail sits beside it, and the details follow below.
+  Episodes sort naturally (`Episode 2` before `Episode 10`) and each keeps its own
+  resume point; drop more videos on the rail or use Add episodes, and the rail
+  re-sorts and renumbers around them. The rail is exactly as tall as the video
+  and its list scrolls inside that frame, so a long folder never stretches the
+  page even though the series' title box continues below the player. The series'
+  title, cover and actions share a panel tile like the records below, and an
+  episode that ends rolls into the next one when auto-play next is on.
+  The Movie / TV series toggle switches a row
+  between the two layouts: turning a series into a movie asks which episode stays
+  as its video, and every episode keeps its progress for a switch back.
+  Every row reports whether it is ready, has no file, lost its folder or has no
+  playable video. Watch opens the film stage: the film plays in the main column
+  with the movie's tiles in a rail beside it, and below 1181px the rail stacks
+  under the player. The film's cover, title and actions share one boxed hero
+  tile: the cover is the same cached 2:3 poster as the card and stays a compact
+  portrait thumbnail when the player is open. The
+  player is Video.js over a token-gated loopback server with
+  byte ranges, so seeking starts without fetching the whole file, and its chrome
+  takes the active skin's colours. Position, duration and percent are written
+  every five seconds and on close, the shelf paints the progress, and reopening
+  resumes where the film stopped; a film watched to the end starts over. A skip
+  strip under the player steps back and forward by a chosen 5, 10 or 30 seconds
+  and sets the default volume, both remembered for every later film and episode,
+  and the resume second stays frozen per file so a skip never recreates the
+  running player. Arrow keys skip by the
+  same step, up and down nudge the volume, and F toggles full screen. The shelf
+  uses the movie catalogue's tall 2:3 poster card: each row's title is matched
+  on TMDB once and the first film-or-show result with a poster is fetched and
+  cached as bytes in `local_movie_poster`, so a re-open costs no network; an
+  unmatched title keeps the monogram placeholder. Cards pack
+  from 176px (140px below 720px), so more film frames fit across a wide shelf.
+  Escape
+  closes the film player first, then the detail. The nav bar follows My Music's:
+  the wordmark appears only when the sidebar is collapsed, the lanes filter the
+  shelf (Shelf, Watching, Unwatched) and leave an open movie, and + carries the
+  video/folder imports, notifications and the account menu. See `architecture.md`
+  (My Movies - local videos).
 - **My Searches** — save a query's result set as it stands (all four shelves from
   Home, the active shelf from a form) and reopen it offline: cards and artwork
   are frozen together, a card still opens its live detail page, and **Update

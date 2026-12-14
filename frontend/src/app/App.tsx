@@ -9,12 +9,14 @@ import {
   closeSettings,
   escapeMyBooks,
   escapeMyGames,
+  escapeMyMovies,
   escapeProfile,
   openCreate,
   openFavorites,
   openLibrary,
   openMyBooks,
   openMyGames,
+  openMyMovies,
   openMyMusic,
   openProjects,
   openSearches,
@@ -58,6 +60,7 @@ import { ArtifactView } from "../components/create/ArtifactView";
 import { ConceptFolderDialog } from "../components/create/ConceptFolderDialog";
 import { CreateDiscardDialog } from "../components/create/CreateDiscardDialog";
 import { MyBooksView } from "../components/mybooks/MyBooksView";
+import { MyMoviesView } from "../components/mymovies/MyMoviesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -141,6 +144,7 @@ function Shell() {
   useEscape(closeMyMusic, view === "mymusic");
   useEscape(escapeMyGames, view === "mygames");
   useEscape(escapeMyBooks, view === "mybooks");
+  useEscape(escapeMyMovies, view === "mymovies");
   // My Searches' list is one level; the set page stages its own Escape so the
   // confirm dialog gets the key first.
   useEscape(closeSearches, view === "searches");
@@ -184,6 +188,7 @@ function Shell() {
           onMyMusic={() => guardCreateExit(openMyMusic)}
           onMyGames={() => guardCreateExit(openMyGames)}
           onMyBooks={() => guardCreateExit(openMyBooks)}
+          onMyMovies={() => guardCreateExit(openMyMovies)}
           onSearches={() => guardCreateExit(openSearches)}
           onHiatus={() => guardCreateExit(enterHiatus)}
           onCreate={openCreate}
@@ -192,13 +197,14 @@ function Shell() {
         />
 
         <div className="main-column">
-          {/* My Music, My Games and My Books own the full column and their own
-              library bar. Every other view keeps the app header; the header
-              itself narrows to the search box on a library page and to the
-              quick actions on Settings and Create. */}
-          {view !== "mymusic" && view !== "mygames" && view !== "mybooks" && (
-            <Header domain={domain} />
-          )}
+          {/* My Music, My Games, My Books and My Movies own the full column and
+              their own library bar. Every other view keeps the app header; the
+              header itself narrows to the search box on a library page and to
+              the quick actions on Settings and Create. */}
+          {view !== "mymusic" &&
+            view !== "mygames" &&
+            view !== "mybooks" &&
+            view !== "mymovies" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 
@@ -215,6 +221,8 @@ function Shell() {
           <MyGamesView hidden={view !== "mygames"} collapsed={collapsed} />
 
           <MyBooksView hidden={view !== "mybooks"} collapsed={collapsed} />
+
+          <MyMoviesView hidden={view !== "mymovies"} collapsed={collapsed} />
 
           <MySearchesView hidden={view !== "searches"} />
 

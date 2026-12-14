@@ -23,6 +23,8 @@ interface SidebarProps {
   onMyGames: () => void;
   /** My Books: the local PDF library. */
   onMyBooks: () => void;
+  /** My Movies: the local video library. */
+  onMyMovies: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
   /** Create: the run sheet. */
@@ -71,6 +73,12 @@ const ICONS: Record<string, ReactNode> = {
     <>
       <path d="M12 6.5C10.5 5.2 8.3 4.5 5.5 4.5H3v13h2.5c2.8 0 5 .7 6.5 2 1.5-1.3 3.7-2 6.5-2H21v-13h-2.5c-2.8 0-5 .7-6.5 2z" />
       <path d="M12 6.5v13" />
+    </>
+  ),
+  mymovies: (
+    <>
+      <rect x="2" y="5" width="20" height="14" rx="2" />
+      <path d="M10 9.2v5.6l4.6-2.8z" />
     </>
   ),
   lists: (
@@ -197,6 +205,7 @@ export function Sidebar({
   onMyMusic,
   onMyGames,
   onMyBooks,
+  onMyMovies,
   onSearches,
   onCreate,
   onProjects,
@@ -210,6 +219,7 @@ export function Sidebar({
   const onMyMusicView = view === "mymusic";
   const onMyGamesView = view === "mygames";
   const onMyBooksView = view === "mybooks";
+  const onMyMoviesView = view === "mymovies";
   const onSearchesView = view === "searches" || view === "searchset";
   const onCreateView = view === "create";
   const onProjectsView =
@@ -281,6 +291,7 @@ export function Sidebar({
               !onMyMusicView &&
               !onMyGamesView &&
               !onMyBooksView &&
+              !onMyMoviesView &&
               !onSearchesView &&
               !onCreateView &&
               !onProjectsView &&
@@ -342,6 +353,14 @@ export function Sidebar({
           active={onMyBooksView}
           dataNav="mybooks"
           onClick={onMyBooks}
+        />
+        <NavItem
+          icon="mymovies"
+          label="My Movies"
+          collapsed={collapsed}
+          active={onMyMoviesView}
+          dataNav="mymovies"
+          onClick={onMyMovies}
         />
         <NavItem
           icon="favorites"

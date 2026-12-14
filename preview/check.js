@@ -2469,6 +2469,8 @@ const TESTS = [
                 broken: [...document.querySelectorAll("#movieView img")]
                     .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length,
                 trailerButton: !!document.querySelector('#movieView [data-action="trailer"]'),
+                myMoviesButton: !!document.querySelector('#movieView [data-action="my-movies"]'),
+                myMoviesPressed: document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed"),
                 collectionsActive: !!document.querySelector('#movieView [data-action="collections"].active'),
                 tmdb: [...document.querySelectorAll("#movieView a.movie-action")]
                     .map(a => a.href).filter(h => h.indexOf("themoviedb.org") !== -1).length,
@@ -2498,6 +2500,16 @@ const TESTS = [
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
                 text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
+            })`));
+
+            // My Movies is a second, independent library: the pill writes an
+            // unlinked catalogue row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#movieView [data-action="my-movies"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed") === "true"`);
+            const myMovies = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#movieView [data-action="my-movies"]').textContent.trim(),
+                disabled: document.querySelector('#movieView [data-action="my-movies"]').disabled
             })`));
 
             // The trailer plays in-page: the button opens an embedded YouTube
@@ -2547,6 +2559,20 @@ const TESTS = [
                 title: document.getElementById("sectionTitle").textContent
             })`));
 
+            // The pill wrote a real row: My Movies paints it as a title waiting
+            // for a video, so the link actions are the next step.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="mymovies"]').click(); true`);
+            await page.waitFor(`!document.getElementById("myMoviesView").classList.contains("hidden")
+                && !!document.querySelector('#myMoviesView .mm-card[data-movie="tmdb:27205"]')`);
+            const shelf = JSON.parse(await page.evaluate(`JSON.stringify((function () {
+                var card = document.querySelector('#myMoviesView .mm-card[data-movie="tmdb:27205"]');
+                return {
+                    title: (card.querySelector(".mm-card-title") || {}).textContent.trim(),
+                    state: card.dataset.state,
+                    meta: (card.querySelector(".mm-card-meta") || {}).textContent.trim()
+                };
+            })())`));
+
             return [
                 check("clicking a movie card opens the detail view",
                     d.browseHidden && d.movieVisible, d.browseHidden + "/" + d.movieVisible),
@@ -2579,9 +2605,13 @@ const TESTS = [
                     d.visiblePlaceholders + " placeholders / " + d.broken + " broken"),
                 check("every queued image was emitted", stats.movieDetailArtEmitted === 17,
                     stats.movieDetailArtEmitted),
-                check("identity carries trailer, save, favorite, collections and TMDB actions",
-                    d.trailerButton && d.tmdb === 1 && d.actions === 5,
-                    d.trailerButton + " / " + d.tmdb + " / " + d.actions),
+                check("identity carries trailer, my-movies, save, favorite, collections and TMDB actions",
+                    d.trailerButton && d.myMoviesButton && d.tmdb === 1 && d.actions === 6,
+                    d.trailerButton + " / " + d.myMoviesButton + " / " + d.actions),
+                check("the my-movies pill adds an unlinked row and locks itself",
+                    myMovies.pressed === "true" && myMovies.text.indexOf("In My Movies") !== -1
+                        && myMovies.disabled,
+                    myMovies.pressed + " / " + myMovies.text + " / disabled " + myMovies.disabled),
                 check("the trailer opens an in-page YouTube embed",
                     trailer.overlay && trailer.dialog === "dialog" && trailer.lightbox === "true"
                         && trailer.src.indexOf("youtube.com/embed/preview") !== -1
@@ -2610,7 +2640,11 @@ const TESTS = [
                     related.title + " / gen " + related.generation),
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Movies",
-                    back.cards + " / " + back.title)
+                    back.cards + " / " + back.title),
+                check("the catalogue row opens My Movies waiting for a video",
+                    shelf.title === "Inception" && shelf.state === "unlinked"
+                        && shelf.meta.indexOf("Not linked") !== -1,
+                    shelf.title + " / " + shelf.state + " / " + shelf.meta)
             ].concat(shapes);
         }
     },
@@ -5774,7 +5808,352 @@ const TESTS = [
             ].concat(heroShape);
         }
     },
-    myMusicSkinTest("starry"),    myMusicSkinTest("liquidneon"),
+    {
+        name: "my movies: a card opens its local detail, the video picker switches files",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            await click('#sidebarNav [data-nav="mymovies"]');
+            await page.waitFor(
+                '!document.getElementById("myMoviesView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length === 4');
+            // The shelf streams each row's poster the way the window does; the
+            // preview paints a 2:3 fixture in place of the TMDB image.
+            await page.waitFor(
+                'document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img").length === 4');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myMoviesView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myMoviesView .library-bar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mymovies"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myMoviesView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("movies-add-toggle"),
+                cards: document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length,
+                states: [...document.querySelectorAll("#myMoviesView .mm-card[data-movie]")]
+                    .map((card) => card.dataset.state).join(","),
+                frames: [...document.querySelectorAll("#myMoviesView .mm-card-art")]
+                    .map((art) => Math.round(art.getBoundingClientRect().height))
+                    .filter((height) => height > 0).length,
+                art: (() => {
+                    const box = document.querySelector("#myMoviesView .mm-card-art")
+                        .getBoundingClientRect();
+                    return Math.round((box.height / box.width) * 100) / 100;
+                })(),
+                covers: [...document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img")]
+                    .filter((img) => img.src.startsWith("data:image")).length,
+                coverFit: getComputedStyle(
+                    document.querySelector("#myMoviesView .mm-card img.mm-card-img")).objectFit,
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // Both import routes live behind +, like My Music's add popover.
+            await click('#movies-add-toggle');
+            await page.waitFor(
+                '!!document.getElementById("addMovieFile") && !!document.getElementById("addMovieFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("movies-add-toggle").getAttribute("aria-expanded"),
+                file: !!document.getElementById("addMovieFile"),
+                folder: !!document.getElementById("addMovieFolder")
+            })`));
+            await click('#movies-add-toggle');
+
+            // The folder row is the one with more than one video to pick from.
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Metropolis"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            const heroShape = await shapeInvariants(page, "#myMovieDetail .mm-hero");
+            const detail = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: (document.querySelector("#mmDetailTitle") || {}).textContent.trim(),
+                state: document.querySelector("#myMovieDetail").dataset.state,
+                kind: document.querySelector("#myMovieDetail").dataset.kind,
+                watchDisabled: document.querySelector('#myMovieDetail [data-action="watch"]').disabled,
+                options: [...document.querySelectorAll("#mmFileSelect option")].map((o) => o.value),
+                selected: document.querySelector("#mmFileSelect").value,
+                current: document.querySelectorAll("#myMovieDetail .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim(),
+                progress: (document.querySelector("#myMovieDetail .mm-stat-value") || {})
+                    .textContent.trim(),
+                heroCover: !!document.querySelector("#myMovieDetail .mm-hero .mm-hero-cover"),
+                heroPoster: document.querySelectorAll("#myMovieDetail .mm-hero-cover img").length,
+                heroCoverFit: (() => {
+                    const img = document.querySelector("#myMovieDetail .mm-hero-cover img");
+                    return img ? getComputedStyle(img).objectFit : "";
+                })(),
+                heroTitle: !!document.querySelector("#myMovieDetail .mm-hero #mmDetailTitle"),
+                heroWatch: !!document.querySelector('#myMovieDetail .mm-hero [data-action="watch"]'),
+                heroTiles: document.querySelectorAll("#myMovieDetail .mm-bento > .mm-hero").length
+            })`));
+
+            // Switching the picker writes the chosen video onto the row.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mmFileSelect");
+                select.value = "C:/Films/Metropolis/extras/restoration.mp4";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(`(() => {
+                const paths = document.querySelectorAll("#myMovieDetail .mm-paths");
+                return paths.length > 0
+                    && paths[0].querySelectorAll("dd")[1].textContent.trim()
+                        === "restoration.mp4";
+            })()`);
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.querySelector("#mmFileSelect").value,
+                current: document.querySelectorAll("#myMovieDetail .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail beside an open player is a plain flow column, the same
+            // shape the book reader needed: a sticky box let one tile paint
+            // over the next.
+            await page.resize(1280, 900);
+            const rail = JSON.parse(await page.evaluate(`(() => {
+                const stage = document.querySelector("#myMovieDetail .mm-stage");
+                const before = stage.dataset.player;
+                stage.dataset.player = "open";
+                const bento = document.querySelector("#myMovieDetail .mm-bento");
+                const style = getComputedStyle(bento);
+                const shape = {
+                    display: style.display,
+                    position: style.position,
+                    overflow: style.overflowY
+                };
+                const boxes = [...document.querySelectorAll("#myMovieDetail .mm-tile")]
+                    .map((tile) => tile.getBoundingClientRect())
+                    .filter((box) => box.height > 0);
+                stage.dataset.player = before;
+                const overlaps = boxes.some((box, index) =>
+                    boxes.slice(index + 1).some((other) =>
+                        box.bottom > other.top + 1 && other.bottom > box.top + 1
+                        && box.right > other.left + 1 && other.right > box.left + 1));
+                return JSON.stringify({
+                    display: shape.display,
+                    position: shape.position,
+                    overflow: shape.overflow,
+                    overlaps,
+                    boxes: boxes.length
+                });
+            })()`));
+            await page.resetViewport();
+
+            // The series row is a watch page: the player slot is there on the
+            // first paint, the rail lists episodes in natural order, and the
+            // rail switches the episode the player points at.
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Andor"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await page.waitFor(
+                'document.querySelectorAll("#mmEpisodeList .mm-episode").length === 3');
+            const series = JSON.parse(await page.evaluate(`JSON.stringify({
+                kind: document.querySelector("#myMovieDetail").dataset.kind,
+                player: !!document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap"),
+                playerState: document.querySelector("#myMovieDetail .mm-series-stage")
+                    .dataset.player,
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.dataset.episode),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                toggle: [...document.querySelectorAll("#myMovieDetail .mm-kind-option")]
+                    .map((button) => button.getAttribute("aria-pressed")).join(","),
+                facts: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-tile").length
+            })`));
+
+            await click(
+                '#mmEpisodeList .mm-episode[data-episode="C:/Films/Andor/Episode 2.mp4"]');
+            await page.waitFor(`(() => {
+                const current = document.querySelector("#mmEpisodeList .mm-episode.is-selected");
+                return current
+                    && current.dataset.episode === "C:/Films/Andor/Episode 2.mp4";
+            })()`);
+            const episode = JSON.parse(await page.evaluate(`JSON.stringify({
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                current: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[0].textContent.trim(),
+                order: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail is exactly the player's height; the title box may run
+            // past it, but the rail never grows to the whole column.
+            await page.resize(1280, 900);
+            await page.waitFor(`(() => {
+                const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
+                const player = document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
+                return !!rail && !!player
+                    && Math.abs(rail.getBoundingClientRect().height
+                        - player.getBoundingClientRect().height) <= 1;
+            })()`);
+            const seriesFrame = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const wrap = document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
+                const frame = wrap.querySelector(".mm-video");
+                const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
+                const column = document.querySelector("#myMovieDetail .mm-series-main");
+                const list = document.querySelector("#mmEpisodeList");
+                const head = document.querySelector("#myMovieDetail .mm-series-head");
+                return {
+                    player: Math.round(frame.getBoundingClientRect().height),
+                    wrap: Math.round(wrap.getBoundingClientRect().height),
+                    column: Math.round(column.getBoundingClientRect().height),
+                    rail: Math.round(rail.getBoundingClientRect().height),
+                    railVar: rail.style.getPropertyValue("--mm-rail-height"),
+                    list: getComputedStyle(list).overflowY,
+                    railBox: getComputedStyle(rail).overflow,
+                    header: head.classList.contains("mm-tile"),
+                    headerBox: Math.round(head.getBoundingClientRect().width) > 0
+                };
+            })())`));
+            await page.resetViewport();
+
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+
+            // The nav lanes filter the shelf, so they leave an open movie too.
+            await click('#myMoviesView .library-bar-item:nth-child(2)');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mmLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myMoviesView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                cards: [...document.querySelectorAll("#myMoviesView .mm-card[data-movie]")]
+                    .map((card) => card.dataset.movie).join(",")
+            })`));
+
+            // Re-open the movie, walk the detail's own back button to the shelf,
+            // then remove a row and leave the view with Escape.
+            await click('#myMoviesView .library-bar-item:nth-child(1)');
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Metropolis"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            await click('#myMoviesView .mm-card[data-movie="file:C:/Films/short-film.mp4"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await click('#myMovieDetail [data-action="remove"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            const removed = await page.evaluate(
+                'document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length');
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myMoviesView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Movies opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden
+                        && !opened.appHeader && opened.topbar,
+                    opened.visible + " / browse hidden " + opened.browseHidden
+                        + " / header " + opened.appHeader + " / topbar " + opened.topbar),
+                check("the destination has its own heading and no form reads active",
+                    opened.navActive && opened.formActive === 0,
+                    opened.navActive + " / forms " + opened.formActive),
+                check("the shelf offers both import routes",
+                    add.open === "true" && add.file && add.folder,
+                    add.open + " / " + add.file + " / " + add.folder),
+                check("the nav bar carries the three watch lanes",
+                    opened.lanes === "Shelf,Watching,Unwatched" && opened.addToggle,
+                    opened.lanes + " / + " + opened.addToggle),
+                check("every indexed row paints the movie grid's tall poster card",
+                    opened.cards === 4 && opened.states === "ready,ready,ready,missing"
+                        && opened.frames === 4 && Math.abs(opened.art - 1.5) <= 0.02,
+                    opened.cards + " / " + opened.states + " / " + opened.frames
+                        + " frames / ratio " + opened.art),
+                check("each shelf card shows its cached poster as a cover",
+                    opened.covers === 4 && opened.coverFit === "cover",
+                    opened.covers + " covers / fit " + opened.coverFit),
+                check("a card opens My Movies' own detail, not the TMDB page",
+                    detail.title === "Metropolis" && detail.state === "ready"
+                        && detail.kind === "movie",
+                    detail.title + " / " + detail.state + " / " + detail.kind),
+                check("the film's cover, title and actions share one boxed hero tile",
+                    detail.heroCover && detail.heroTitle && detail.heroWatch
+                        && detail.heroTiles === 1,
+                    detail.heroCover + " / " + detail.heroTitle + " / "
+                        + detail.heroWatch + " / " + detail.heroTiles + " tile"),
+                check("the detail hero paints the row's cached poster, not a monogram",
+                    detail.heroPoster === 1 && detail.heroCoverFit === "cover",
+                    detail.heroPoster + " poster / fit " + detail.heroCoverFit),
+                check("the detail lists every video in the folder and starts on the recorded one",
+                    detail.options.length === 2
+                        && detail.selected === "C:/Films/Metropolis/metropolis.mkv"
+                        && detail.current === "metropolis.mkv"
+                        && detail.progress === "31:00 of 2:33:00",
+                    detail.options.join(", ") + " / " + detail.current
+                        + " / " + detail.progress),
+                check("the player waits for the local server in the preview",
+                    detail.watchDisabled === true, detail.watchDisabled),
+                check("picking another video points the player at it",
+                    picked.value === "C:/Films/Metropolis/extras/restoration.mp4"
+                        && picked.current === "restoration.mp4",
+                    picked.value + " / " + picked.current),
+                check("the watch rail flows beside the player, not inside a sticky scroller",
+                    rail.display === "flex" && rail.position === "static"
+                        && rail.overflow === "visible" && rail.boxes === 4,
+                    rail.display + " / " + rail.position + " / " + rail.overflow
+                        + " / " + rail.boxes + " tiles"),
+                check("rail tiles keep their own height and never overlap",
+                    rail.overlaps === false, rail.overlaps),
+                check("a series opens as a watch page with its player already in place",
+                    series.kind === "series" && series.player === true
+                        && series.playerState === "open",
+                    series.kind + " / player " + series.player
+                        + " / state " + series.playerState),
+                check("the episode rail lists the folder in natural order",
+                    series.episodes.join("|")
+                        === "C:/Films/Andor/Episode 1.mp4|C:/Films/Andor/Episode 2.mp4"
+                            + "|C:/Films/Andor/Episode 10.mp4"
+                        && series.selected === "Episode 1",
+                    series.episodes.join(", ") + " / " + series.selected),
+                check("the movie / TV series toggle reads the row's layout",
+                    series.toggle === "false,true", series.toggle),
+                check("a series keeps its records below the rail",
+                    series.facts === 3, series.facts),
+                check("the episode rail matches the player's height, not the whole column",
+                    seriesFrame.rail === seriesFrame.wrap
+                        && seriesFrame.column > seriesFrame.wrap,
+                    seriesFrame.rail + " / player " + seriesFrame.wrap
+                        + " / column " + seriesFrame.column
+                        + " / var '" + seriesFrame.railVar + "'"),
+                check("the episode list scrolls inside the fixed rail",
+                    seriesFrame.list === "auto" && seriesFrame.railBox === "hidden",
+                    seriesFrame.list + " / " + seriesFrame.railBox),
+                check("the series header sits in a panel tile like the records",
+                    seriesFrame.header && seriesFrame.headerBox,
+                    seriesFrame.header + " / " + seriesFrame.headerBox),
+                check("picking an episode points the player and the records at it",
+                    episode.selected === "Episode 2" && episode.current === "Episode 2"
+                        && episode.order === "Episode 2 of 3",
+                    episode.selected + " / " + episode.current + " / " + episode.order),
+                check("a nav lane leaves the open movie and shows its shelf",
+                    lane.heading === "Watching now" && lane.active === "Watching"
+                        && lane.cards === "folder:C:/Films/Metropolis",
+                    lane.heading + " / " + lane.active + " / " + lane.cards),
+                check("removing a row drops it from the index", removed === 3, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Movies adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
+    myMusicSkinTest("starry"),
+    myMusicSkinTest("liquidneon"),
     myMusicSkinTest("darkplatinum"),
     altSkinTest("starryalt", "Starry Night Alt", "starry-alt.svg"),
     altSkinTest("liquidneonalt", "Liquid Neon Alt", "liquidneon-alt.svg"),

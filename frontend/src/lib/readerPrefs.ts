@@ -8,7 +8,7 @@
  * configured.
  */
 
-export type ReaderPaper = "theme" | "light" | "original";
+export type ReaderPaper = "theme" | "dark" | "original";
 /** `width` and `page` show one page; `strip` stacks every page in one long scroll. */
 export type ReaderLayout = "width" | "page" | "strip";
 
@@ -29,7 +29,8 @@ export const READER_DEFAULTS: ReaderPrefs = {
 
 const STORAGE_KEY = "vangogh.pdf-reader";
 
-const PAPERS: readonly ReaderPaper[] = ["theme", "light", "original"];
+/** The grades the reader offers: the skin's, a dark sheet, or the PDF's own colours. */
+const PAPERS: readonly ReaderPaper[] = ["theme", "dark", "original"];
 const LAYOUTS: readonly ReaderLayout[] = ["width", "page", "strip"];
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {

@@ -54,7 +54,7 @@ const KEEP_RADIUS = 6;
 
 const PAPERS: { id: ReaderPaper; label: string }[] = [
   { id: "theme", label: "Theme" },
-  { id: "light", label: "Light" },
+  { id: "dark", label: "Dark" },
   { id: "original", label: "Original" },
 ];
 
@@ -759,8 +759,8 @@ export function PdfReader({
 
           <p className="mb-reader-setting-note">
             Long strip stacks every page in one scroll. Arrow keys turn pages. Theme
-            follows the active skin, Light keeps the paper bright, and Original shows the
-            PDF's own colours. These choices are remembered for the next book.
+            follows the active skin, Dark inverts the sheet for night reading, and Original
+            shows the PDF&apos;s own colours. These choices are remembered for the next book.
           </p>
         </div>
       ) : null}
