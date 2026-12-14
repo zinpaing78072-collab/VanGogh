@@ -22,6 +22,7 @@ public record Concept(
         List<String> seeds,
         String angle,
         String created,
+        String language,
         long modified) {
 
     public Concept {
@@ -35,6 +36,7 @@ public record Concept(
         seeds = seeds == null ? List.of() : List.copyOf(seeds);
         angle = angle == null ? "" : angle;
         created = created == null ? "" : created;
+        language = ConceptLanguage.fromId(language).id();
     }
 
     public boolean rawMode() {

@@ -633,6 +633,12 @@ export interface LocalGameDropReply {
 /** The five fixed templates; mirrors vangogh/create/ConceptKind.java. */
 export type CreateKind = "world" | "faction" | "character" | "storyline" | "conflict";
 
+/**
+ * The language a concept's prose is written in; mirrors
+ * vangogh/create/ConceptLanguage.java. Labels and titles stay English.
+ */
+export type CreateLanguage = "en" | "my";
+
 /** vangogh/create/ConceptField.java */
 export interface ConceptField {
   label: string;
@@ -667,6 +673,8 @@ export interface CreateConcept {
   seeds: string[];
   angle: string;
   created: string;
+  /** The prose language; English when the file predates the key. */
+  language: CreateLanguage;
   /** Epoch millis, the save conflict guard. */
   modified: number;
 }
@@ -735,6 +743,7 @@ export interface CreateDraft {
   kind: CreateKind;
   seeds: CreateSeed[];
   angle: string;
+  language: CreateLanguage;
   destination: string;
   existingProject: boolean;
 }

@@ -11,6 +11,7 @@ public record CreateDraft(
         String kind,
         List<ConceptSeed> seeds,
         String angle,
+        String language,
         String destination,
         boolean existingProject) {
 
@@ -18,6 +19,7 @@ public record CreateDraft(
         kind = kind == null ? "" : kind.trim();
         seeds = seeds == null ? List.of() : List.copyOf(seeds);
         angle = angle == null ? "" : angle.trim();
+        language = ConceptLanguage.fromId(language).id();
         destination = destination == null ? "" : destination.trim();
     }
 }

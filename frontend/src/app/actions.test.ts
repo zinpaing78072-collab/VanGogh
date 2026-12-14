@@ -518,6 +518,7 @@ describe("the artifact's unsaved-changes guard", () => {
       seeds: [],
       angle: "",
       created: "2026-12-09T14:32:00Z",
+      language: "en",
       modified: 1_766_000_000_000,
     });
     markArtifactDirty();
@@ -536,6 +537,7 @@ describe("the artifact's unsaved-changes guard", () => {
       seeds: [],
       angle: "",
       created: "2026-12-09T14:32:00Z",
+      language: "en",
       modified: 1_766_000_000_000,
     });
     guardCreateExit(openProjects);
@@ -601,6 +603,7 @@ describe("the concept folder", () => {
       seeds: [],
       angle: "",
       created: "2026-12-09T14:32:00Z",
+      language: "en",
       modified: 1_766_000_000_000,
     });
     markArtifactDirty();

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { CreateConcept, CreateSeedRef } from "../app/types";
 import {
   CREATE_KINDS,
+  CREATE_LANGUAGES,
   folderName,
+  languageLabel,
   kindMeta,
   seedMeta,
   dateLabel,
@@ -23,10 +25,23 @@ function concept(patch: Partial<CreateConcept> = {}): CreateConcept {
     seeds: [],
     angle: "",
     created: "2026-12-09T14:32:00Z",
+    language: "en",
     modified: 1_766_000_000_000,
     ...patch,
   };
 }
+
+describe("concept languages", () => {
+  it("offers English and Burmese, each labelled in its own script", () => {
+    expect(CREATE_LANGUAGES.map((language) => language.id)).toEqual(["en", "my"]);
+    expect(languageLabel("my")).toBe("မြန်မာ");
+  });
+
+  it("falls back to English for an unknown id", () => {
+    expect(languageLabel("")).toBe("English");
+    expect(languageLabel("fr")).toBe("English");
+  });
+});
 
 function seed(patch: Partial<CreateSeedRef> = {}): CreateSeedRef {
   return {

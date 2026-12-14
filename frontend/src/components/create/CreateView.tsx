@@ -10,6 +10,7 @@ import {
   setCreateAngle,
   setCreateDestination,
   setCreateGeneration,
+  setCreateLanguage,
   setCreateNewProject,
   setCreateSeedFilter,
   setCreateTemplate,
@@ -24,9 +25,11 @@ import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
 import {
   CREATE_KINDS,
+  CREATE_LANGUAGES,
   SEED_FILTERS,
   folderName,
   kindMeta,
+  languageLabel,
   seedMeta,
 } from "../../lib/create";
 import { CreateIcon } from "./CreateIcon";
@@ -106,6 +109,7 @@ export function CreateView({ hidden }: { hidden: boolean }) {
           fields: seed.fields,
         })),
         angle: create.angle.trim(),
+        language: create.language,
         destination,
         existingProject: pendingName === "",
       });
@@ -350,6 +354,27 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                     onChange={(event) => setCreateAngle(event.target.value)}
                   />
                 </div>
+                <div className="cg-formfield">
+                  <span className="cg-label">
+                    Language <span className="cg-label-soft">prose only</span>
+                  </span>
+                  <div className="cg-filters" role="group" aria-label="Concept language">
+                    {CREATE_LANGUAGES.map((language) => (
+                      <button
+                        key={language.id}
+                        type="button"
+                        className={cn("cg-chip", create.language === language.id && "is-on")}
+                        aria-pressed={create.language === language.id}
+                        onClick={() => setCreateLanguage(language.id)}
+                      >
+                        {language.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="cg-hint">
+                    Labels and names stay English; values and prose follow this.
+                  </p>
+                </div>
                 <div className="cg-dest-wrap">
                   <span className="cg-label">Destination</span>
                   <div className="cg-dest">
@@ -520,6 +545,10 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                   <span className="cg-rail-empty">None</span>
                 )}
               </dd>
+            </div>
+            <div>
+              <dt>Language</dt>
+              <dd>{languageLabel(create.language)}</dd>
             </div>
             <div>
               <dt>Destination</dt>

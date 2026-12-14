@@ -86,7 +86,7 @@ class CreateControllerTest {
 
         CreateDraft draft = new CreateDraft("character",
                 java.util.List.of(ConceptSeed.typed("A flooded archive")),
-                "Keep it dry", "Field Notes", false);
+                "Keep it dry", "en", "Field Notes", false);
 
         int generation = controller.requestCreate(draft);
         CreateReply reply = awaitCreate(controller, generation);
@@ -107,7 +107,7 @@ class CreateControllerTest {
 
         CreateDraft draft = new CreateDraft("character",
                 java.util.List.of(ConceptSeed.typed("A flooded archive")),
-                "", "Field Notes", false);
+                "", "en", "Field Notes", false);
 
         CreateReply reply = awaitCreate(controller, controller.requestCreate(draft));
 
@@ -123,7 +123,7 @@ class CreateControllerTest {
 
         CreateDraft draft = new CreateDraft("character",
                 java.util.List.of(ConceptSeed.typed("A flooded archive")),
-                "Keep it dry", "Field Notes", false);
+                "Keep it dry", "en", "Field Notes", false);
         CreateReply created = awaitCreate(controller, controller.requestCreate(draft));
         String path = created.concept().path();
 
@@ -137,6 +137,45 @@ class CreateControllerTest {
         assertTrue(markdown.contains("very tired"));
         assertTrue(markdown.contains("seeds: [A flooded archive]"));
         assertTrue(markdown.contains("angle: Keep it dry"));
+    }
+
+    @Test
+    void aBurmeseRunAsksForEnglishNamesAndLabelsAndRecordsTheLanguage() throws Exception {
+        AtomicReference<String> system = new AtomicReference<>();
+        CreateController controller = controller((config, sys, user) -> Either.right(REPLY), system);
+
+        CreateDraft draft = new CreateDraft("character",
+                java.util.List.of(ConceptSeed.typed("A flooded archive")),
+                "", "my", "Field Notes", false);
+
+        CreateReply reply = awaitCreate(controller, controller.requestCreate(draft));
+
+        assertEquals("done", reply.status());
+        assertEquals("my", reply.concept().language());
+        assertTrue(system.get().contains("Myanmar script"));
+        assertTrue(system.get().contains("Latin script"));
+        assertTrue(system.get().contains("- Role"));
+        String markdown = Files.readString(root.resolve(reply.concept().path()));
+        assertTrue(markdown.contains("lang: my"));
+    }
+
+    @Test
+    void adjustFollowsTheLanguageTheFileRecords() throws Exception {
+        CreateController creator = controller((config, sys, user) -> Either.right(REPLY), null);
+        CreateDraft draft = new CreateDraft("character",
+                java.util.List.of(ConceptSeed.typed("A flooded archive")),
+                "", "my", "Field Notes", false);
+        String path = awaitCreate(creator, creator.requestCreate(draft)).concept().path();
+
+        AtomicReference<String> system = new AtomicReference<>();
+        CreateController adjuster = controller((config, sys, user) -> Either.right(REPLY), system);
+        CreateReply reply = awaitAdjust(adjuster, adjuster.requestAdjust(
+                new vangogh.create.AdjustDraft(path, "Make the voice more tired.")));
+
+        assertEquals("done", reply.status());
+        assertEquals("my", reply.concept().language());
+        assertTrue(system.get().contains("Myanmar script"));
+        assertTrue(system.get().contains("adjustment"));
     }
 
     @Test
