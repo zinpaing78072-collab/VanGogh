@@ -79,7 +79,7 @@ contract.
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
 - **Accounts, first-run signup.** One profile per machine: name, email and
-  password, confirmed by a six-digit code mailed through Resend. A code lasts
+  password, confirmed by a six-digit code mailed over SMTP. A code lasts
   ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
   five per hour. A relaunch resumes the stored session; Settings → Account signs
   out, and the gate then asks for the email and password. See `docs/account.md`.

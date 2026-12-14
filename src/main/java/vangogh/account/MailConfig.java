@@ -12,28 +12,23 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * The mail settings: the sender address plus either a Resend API key or an SMTP
- * server.
+ * The SMTP settings: the server, optional credentials and the sender address.
  *
  * <p>One source of truth: {@code ~/.van-gogh/mail.conf} ({@code key=value}
  * lines, {@code #}/{@code ;} comments). Environment variables are deliberately
- * not consulted, for the same reason as {@link vangogh.llm.LlmConfig}: the key
- * typed into the file must be the key the sender uses. A missing file is a
- * normal state, not an exception — callers get a config with no sender and the
- * flow answers "email is not configured".
+ * not consulted, for the same reason as {@link vangogh.llm.LlmConfig}: the
+ * values typed into the file must be the values the sender uses. A missing file
+ * is a normal state, not an exception — callers get a config that reports
+ * itself unconfigured and the gate answers "email is not configured".
  *
- * <p>Provider choice: an explicit {@code provider = resend | smtp} wins. With
- * no provider line, a {@code smtpHost} selects SMTP and anything else stays on
- * Resend, so an existing key-only file keeps working unchanged and a local sink
- * (Mailpit) needs only a host and port.
+ * <p>SMTP is the only transport. A local sink (Mailpit), a consumer mailbox
+ * with an app password and a relay all speak it, so one sender covers every
+ * case without an API key to hold.
  *
- * <p>The record holds secrets and prints every component through the default
- * {@code toString}; never log a {@code MailConfig}.
+ * <p>The record holds a password and prints every component through the
+ * default {@code toString}; never log a {@code MailConfig}.
  */
-public record MailConfig(String apiKey, String from, Smtp smtp) {
-
-    /** Resend's shared test sender; works without a verified domain. */
-    public static final String DEFAULT_FROM = "onboarding@resend.dev";
+public record MailConfig(String from, Smtp smtp) {
 
     /** The submission port every provider offers; Mailpit's default is 1025. */
     public static final int DEFAULT_SMTP_PORT = 587;
@@ -41,63 +36,59 @@ public record MailConfig(String apiKey, String from, Smtp smtp) {
     public static final Path CONFIG_PATH =
             Path.of(System.getProperty("user.home"), ".van-gogh", "mail.conf");
 
-    /** A key-only config: Resend, no SMTP server. */
-    public MailConfig(String apiKey, String from) {
-        this(apiKey, from, null);
+    /** A config with no server: the sender answers {@code EMAIL_NOT_CONFIGURED}. */
+    public static MailConfig none() {
+        return new MailConfig(null, null);
     }
 
-    /** True when this config talks SMTP instead of Resend's HTTP API. */
-    public boolean isSmtp() {
-        return smtp != null;
-    }
-
-    /** A non-blank key, or an SMTP host, is the one requirement for sending. */
+    /** A server host and a sender address are the two things sending needs. */
     public boolean isConfigured() {
-        return isSmtp()
-                ? smtp.host() != null && !smtp.host().isBlank()
-                : apiKey != null && !apiKey.isBlank();
+        MailConfig clean = normalized();
+        return clean.from() != null && clean.host() != null;
     }
 
-    /** Trimmed values, with the defaults when the file leaves them blank. */
-    public MailConfig normalized() {
-        return new MailConfig(
-                apiKey == null ? null : apiKey.trim(),
-                from == null || from.isBlank() ? DEFAULT_FROM : from.trim(),
-                smtp == null ? null : smtp.normalized());
+    /** The server host, or null when the file names none. */
+    public String host() {
+        if (smtp == null || smtp.host() == null || smtp.host().isBlank()) {
+            return null;
+        }
+        return smtp.host().trim();
     }
 
     /**
-     * The file's values; a missing file is a right with no provider and the
-     * default sender. An unreadable file is a {@link FetchError.Transport}
-     * value.
+     * Trimmed values with the defaults filled in. A blank {@code from} falls
+     * back to the SMTP user, which is what Gmail and most providers rewrite the
+     * sender to anyway.
+     */
+    public MailConfig normalized() {
+        Smtp clean = smtp == null ? null : smtp.normalized();
+        return new MailConfig(
+                firstNonBlank(from, clean == null ? null : clean.user()),
+                clean);
+    }
+
+    /**
+     * The file's values; a missing file is a right with no server. An
+     * unreadable file is a {@link FetchError.Transport} value.
      */
     public static Either<FetchError, MailConfig> read(Path file) {
         return Try.of(() -> readValues(file))
                 .toEither()
                 .mapLeft(cause -> (FetchError) new FetchError.Transport("mail.conf", cause))
-                .map(values -> {
-                    String provider = firstNonBlank(values.get("provider"));
-                    String host = firstNonBlank(values.get("smtpHost"));
-                    boolean wantsSmtp = provider == null
-                            ? host != null
-                            : provider.equalsIgnoreCase("smtp");
-                    return new MailConfig(
-                            firstNonBlank(values.get("apiKey")),
-                            firstNonBlank(values.get("from"), DEFAULT_FROM),
-                            wantsSmtp
-                                    ? new Smtp(host,
-                                    port(values.get("smtpPort")),
-                                    firstNonBlank(values.get("smtpUser")),
-                                    values.get("smtpPassword"),
-                                    tls(values.get("smtpTls")))
-                                    : null);
-                });
+                .map(values -> new MailConfig(
+                        firstNonBlank(values.get("from")),
+                        new Smtp(
+                                firstNonBlank(values.get("smtpHost")),
+                                port(values.get("smtpPort")),
+                                firstNonBlank(values.get("smtpUser")),
+                                values.get("smtpPassword"),
+                                tls(values.get("smtpTls")))));
     }
 
     /**
      * The SMTP half of the file. A blank host is a configured-but-unusable
-     * sender, so the page still answers with the setup message instead of
-     * silently falling back to Resend.
+     * sender, so the gate answers with the setup message instead of pretending
+     * a mail went out.
      */
     public record Smtp(String host, int port, String user, String password, Tls tls) {
 

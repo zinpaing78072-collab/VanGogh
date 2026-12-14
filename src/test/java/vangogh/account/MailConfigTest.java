@@ -15,10 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code ~/.van-gogh/mail.conf} has one job: supply the Resend key and the
- * sender address. A missing file is a normal state (no key, default from), not
- * an exception, so the signup flow can answer "email is not configured"
- * instead of failing with a stack trace.
+ * {@code ~/.van-gogh/mail.conf} has one job: name the SMTP server and the
+ * sender address. A missing file is a normal state (no server, so the gate says
+ * "email is not configured"), not an exception.
  */
 class MailConfigTest {
 
@@ -26,130 +25,98 @@ class MailConfigTest {
     Path temp;
 
     @Test
-    void aMissingFileHasNoKeyAndTheDefaultFrom() {
+    void aMissingFileHasNoServerAndNoSender() {
         Either<FetchError, MailConfig> result = MailConfig.read(temp.resolve("absent.conf"));
 
         assertTrue(result.isRight(), () -> String.valueOf(result.getLeft()));
         MailConfig config = result.get();
-        assertNull(config.apiKey());
+        assertNull(config.host());
+        assertNull(config.from());
         assertFalse(config.isConfigured());
-        assertEquals(MailConfig.DEFAULT_FROM, config.from());
     }
 
     @Test
-    void aCommentedFileWithABomParsesTheTwoKeys() throws Exception {
+    void aCommentedFileWithABomParsesTheSmtpKeys() throws Exception {
         Path file = temp.resolve("mail.conf");
         Files.write(file, ("""
-                \uFEFF# Resend sender settings
+                \uFEFF# SMTP sender settings
                 ; written by hand, so both comment markers are honoured
-                apiKey = re_test_key
+                smtpHost = smtp.example.com
+                smtpPort = 2465
+                smtpUser = me@example.com
+                smtpPassword = abcd efgh ijkl mnop
                 from = hello@example.com
                 """).getBytes(StandardCharsets.UTF_8));
 
-        MailConfig config = MailConfig.read(file).get();
+        MailConfig config = MailConfig.read(file).get().normalized();
 
         assertTrue(config.isConfigured());
-        assertEquals("re_test_key", config.apiKey());
+        assertEquals("smtp.example.com", config.host());
+        assertEquals(2465, config.smtp().port());
+        assertEquals("me@example.com", config.smtp().user());
+        assertEquals("abcdefghijklmnop", config.smtp().password());
         assertEquals("hello@example.com", config.from());
     }
 
     @Test
-    void unknownKeysAreIgnored() throws Exception {
+    void anApiKeyAloneNoLongerConfiguresAnything() throws Exception {
         Path file = temp.resolve("mail.conf");
-        Files.writeString(file, "endpoint = somewhere-else\napiKey = re_test_key\n");
+        Files.writeString(file, "provider = resend\napiKey = re_test_key\n");
 
-        MailConfig config = MailConfig.read(file).get();
+        MailConfig config = MailConfig.read(file).get().normalized();
 
-        assertTrue(config.isConfigured());
-        assertEquals("re_test_key", config.apiKey());
-        assertEquals(MailConfig.DEFAULT_FROM, config.from());
+        assertFalse(config.isConfigured(), "there is no HTTP sender to feed");
+        assertNull(config.host());
     }
 
     @Test
-    void aBlankFromInTheFileFallsBackToTheDefault() throws Exception {
-        Path file = temp.resolve("mail.conf");
-        Files.writeString(file, "apiKey = re_test_key\nfrom =    \n");
-
-        MailConfig config = MailConfig.read(file).get();
-
-        assertEquals(MailConfig.DEFAULT_FROM, config.from());
-    }
-
-    @Test
-    void normalizedTrimsBothValues() {
-        MailConfig config = new MailConfig("  re_test_key  ", "  hello@example.com  ").normalized();
-
-        assertEquals("re_test_key", config.apiKey());
-        assertEquals("hello@example.com", config.from());
-    }
-
-    @Test
-    void normalizedFallsBackToTheDefaultFromWhenBlank() {
-        assertEquals(MailConfig.DEFAULT_FROM, new MailConfig("re_test_key", "   ").normalized().from());
-        assertEquals(MailConfig.DEFAULT_FROM, new MailConfig("re_test_key", null).normalized().from());
-    }
-
-    @Test
-    void anSmtpHostSelectsTheSmtpProvider() throws Exception {
+    void aBlankFromFallsBackToTheSmtpUser() throws Exception {
         Path file = temp.resolve("mail.conf");
         Files.writeString(file, """
-                smtpHost = 127.0.0.1
-                smtpPort = 1025
-                smtpTls = none
-                from = hello@example.com
+                smtpHost = smtp.example.com
+                smtpUser = me@example.com
+                from =
                 """);
 
         MailConfig config = MailConfig.read(file).get().normalized();
 
-        assertTrue(config.isSmtp());
-        assertTrue(config.isConfigured());
-        assertNull(config.apiKey());
-        assertEquals("127.0.0.1", config.smtp().host());
-        assertEquals(1025, config.smtp().port());
-        assertEquals(MailConfig.Smtp.Tls.NONE, config.smtp().tls());
-        assertFalse(config.smtp().hasCredentials());
+        assertEquals("me@example.com", config.from());
     }
 
     @Test
-    void smtpDefaultsAreSubmissionPortAndStartTls() throws Exception {
+    void aHostWithoutASenderOrUserIsNotConfigured() throws Exception {
         Path file = temp.resolve("mail.conf");
-        Files.writeString(file, """
-                smtpHost = smtp.example.com
-                """);
+        Files.writeString(file, "smtpHost = smtp.example.com\n");
+
+        MailConfig config = MailConfig.read(file).get().normalized();
+
+        assertNull(config.from(), "no from and no user leaves no sender");
+        assertFalse(config.isConfigured());
+    }
+
+    @Test
+    void normalizedTrimsHostUserAndSender() {
+        MailConfig config = new MailConfig("  hello@example.com  ",
+                new MailConfig.Smtp("  smtp.example.com  ", 587, "  me  ", "  pw  ", null))
+                .normalized();
+
+        assertEquals("smtp.example.com", config.host());
+        assertEquals("me", config.smtp().user());
+        assertEquals("pw", config.smtp().password());
+        assertEquals("hello@example.com", config.from());
+        assertEquals(MailConfig.Smtp.Tls.STARTTLS, config.smtp().tls());
+        assertTrue(config.smtp().hasCredentials());
+    }
+
+    @Test
+    void smtpDefaultsAreTheSubmissionPortAndStartTls() throws Exception {
+        Path file = temp.resolve("mail.conf");
+        Files.writeString(file, "smtpHost = smtp.example.com\nfrom = hello@example.com\n");
 
         MailConfig.Smtp smtp = MailConfig.read(file).get().smtp();
 
         assertEquals(MailConfig.DEFAULT_SMTP_PORT, smtp.port());
         assertEquals(MailConfig.Smtp.Tls.STARTTLS, smtp.tls());
-    }
-
-    @Test
-    void aProviderLineCanForceSmtpWithNoHost() throws Exception {
-        Path file = temp.resolve("mail.conf");
-        Files.writeString(file, """
-                provider = smtp
-                apiKey = re_test_key
-                """);
-
-        MailConfig config = MailConfig.read(file).get();
-
-        assertTrue(config.isSmtp());
-        assertFalse(config.isConfigured());
-    }
-
-    @Test
-    void aProviderLineCanForceResendPastAnSmtpHost() throws Exception {
-        Path file = temp.resolve("mail.conf");
-        Files.writeString(file, """
-                provider = resend
-                smtpHost = 127.0.0.1
-                apiKey = re_test_key
-                """);
-
-        MailConfig config = MailConfig.read(file).get();
-
-        assertFalse(config.isSmtp());
-        assertTrue(config.isConfigured());
     }
 
     @Test
@@ -164,10 +131,20 @@ class MailConfigTest {
     }
 
     @Test
+    void everyTlsSpellingSelectsTheRightMode() throws Exception {
+        assertEquals(MailConfig.Smtp.Tls.NONE, tls("none"));
+        assertEquals(MailConfig.Smtp.Tls.NONE, tls("off"));
+        assertEquals(MailConfig.Smtp.Tls.SSL, tls("ssl"));
+        assertEquals(MailConfig.Smtp.Tls.SSL, tls("smtps"));
+        assertEquals(MailConfig.Smtp.Tls.STARTTLS, tls("starttls"));
+        assertEquals(MailConfig.Smtp.Tls.STARTTLS, tls("whatever"));
+    }
+
+    @Test
     void aPasswordPastedWithSpacesKeepsWorking() {
         // Gmail shows an app password as "abcd efgh ijkl mnop"; pasting that
         // display form must still authenticate.
-        MailConfig config = new MailConfig(null, "hello@example.com",
+        MailConfig config = new MailConfig(null,
                 new MailConfig.Smtp("smtp.gmail.com", 587, "me@gmail.com",
                         "abcd efgh ijkl mnop", MailConfig.Smtp.Tls.STARTTLS))
                 .normalized();
@@ -176,22 +153,18 @@ class MailConfigTest {
     }
 
     @Test
-    void normalizedTrimsTheSmtpSettings() {
-        MailConfig config = new MailConfig(null, "hello@example.com",
-                new MailConfig.Smtp("  127.0.0.1  ", 1025, "  me  ", "  pw  ", null))
-                .normalized();
+    void noneReportsItselfUnconfigured() {
+        MailConfig config = MailConfig.none();
 
-        assertEquals("127.0.0.1", config.smtp().host());
-        assertEquals("me", config.smtp().user());
-        assertEquals("pw", config.smtp().password());
-        assertEquals(MailConfig.Smtp.Tls.STARTTLS, config.smtp().tls());
-        assertTrue(config.smtp().hasCredentials());
+        assertNull(config.host());
+        assertNull(config.from());
+        assertNull(config.smtp());
+        assertFalse(config.isConfigured());
     }
 
-    @Test
-    void onlyANonBlankKeyCountsAsConfigured() {
-        assertTrue(new MailConfig("re_test_key", MailConfig.DEFAULT_FROM).isConfigured());
-        assertFalse(new MailConfig(null, MailConfig.DEFAULT_FROM).isConfigured());
-        assertFalse(new MailConfig("   ", MailConfig.DEFAULT_FROM).isConfigured());
+    private MailConfig.Smtp.Tls tls(String value) throws Exception {
+        Path file = temp.resolve("tls-" + value + ".conf");
+        Files.writeString(file, "smtpHost = 127.0.0.1\nsmtpTls = " + value + "\n");
+        return MailConfig.read(file).get().smtp().tls();
     }
 }

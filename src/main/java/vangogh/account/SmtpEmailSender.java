@@ -18,10 +18,11 @@ import java.util.Properties;
  * Mailpit, or any provider that offers SMTP. The signup flow only knows
  * {@link EmailSender}; this is one implementation behind that seam.
  *
- * <p>Every expected failure is a value: no host is the same
- * {@code EMAIL_NOT_CONFIGURED} answer the HTTP sender gives, and a refused
+ * <p>Every expected failure is a value: a missing host or sender is
+ * {@code EMAIL_NOT_CONFIGURED} (the gate renders the setup line), and a refused
  * connection, bad credentials or a rejected recipient is a
- * {@link FetchError.Transport} carrying the mail library's message.
+ * {@link FetchError.Transport} carrying the mail library's own reply — Gmail's
+ * `535 5.7.8 Username and Password not accepted` arrives here intact.
  *
  * <p>{@link Transport#send} blocks, so callers must run it on the account IO
  * thread; the controller already does.

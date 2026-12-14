@@ -2,8 +2,8 @@ package vangogh.controller;
 
 import build.krema.core.KremaCommand;
 import vangogh.account.AccountService;
-import vangogh.account.EmailSenders;
 import vangogh.account.MailConfig;
+import vangogh.account.SmtpEmailSender;
 import vangogh.controller.AccountReply.AccountView;
 import vangogh.error.FetchError;
 import vangogh.storage.Database;
@@ -47,13 +47,13 @@ public class AccountController {
 
     /**
      * The app's wiring: the shared database (never a second connection) and the
-     * sender {@code mail.conf} asks for. A missing or unreadable file is a
-     * sender with no key, so the flow answers "email is not configured".
+     * SMTP sender from {@code mail.conf}. A missing or unreadable file is a
+     * config with no server, so the flow answers "email is not configured".
      */
     public AccountController(Database database) {
         this(new AccountService(database,
-                        EmailSenders.of(MailConfig.read(MailConfig.CONFIG_PATH)
-                                .getOrElse(new MailConfig(null, MailConfig.DEFAULT_FROM))),
+                        new SmtpEmailSender(MailConfig.read(MailConfig.CONFIG_PATH)
+                                .getOrElse(MailConfig.none())),
                         Clock.systemUTC()),
                 accountIo());
     }

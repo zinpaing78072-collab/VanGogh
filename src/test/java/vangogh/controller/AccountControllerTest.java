@@ -100,8 +100,8 @@ class AccountControllerTest {
 
     @Test
     void aSenderThatThrowsStillDrainsAnError() throws Exception {
-        // HttpEmailSender has a path that throws before returning a value; a
-        // drain that is never parked would leave the page spinning forever.
+        // A sender that throws instead of returning a value must still park an
+        // answer; a drain that is never parked would leave the page spinning.
         AccountController controller = controller((to, subject, body) -> {
             throw new IllegalStateException("the key has a control character");
         });

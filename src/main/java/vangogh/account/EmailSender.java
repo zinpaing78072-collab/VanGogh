@@ -5,7 +5,8 @@ import vangogh.error.FetchError;
 
 /**
  * Delivers one plain-text email. The signup flow depends on this seam, not on
- * Resend, so tests and later providers do not need a live key.
+ * any one provider, so a test can hand it a recorder and a later transport can
+ * slot in without touching the ceremony.
  *
  * <p>The result is {@code Boolean} because vavr 1.0.1 has no {@code Unit}: a
  * {@code Right(true)} is the only success there is.

@@ -64,9 +64,8 @@
             <artifactId>password4j</artifactId>
             <version>1.8.4</version>
         </dependency>
-        <!-- Mail: Resend over HTTP by default, or any SMTP server when
-             mail.conf names one (a local Mailpit sink, or a provider that only
-             offers SMTP). Angus is the Jakarta Mail implementation. -->
+        <!-- Mail: SMTP only, so a local Mailpit sink and a real provider share
+             one sender. Angus is the Jakarta Mail implementation. -->
         <dependency>
             <groupId>org.eclipse.angus</groupId>
             <artifactId>angus-mail</artifactId>

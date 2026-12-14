@@ -36,8 +36,8 @@ class SmtpEmailSenderTest {
     }
 
     @Test
-    void aMissingHostIsTheSameSetupErrorAsTheHttpSender() {
-        MailConfig config = new MailConfig(null, MailConfig.DEFAULT_FROM,
+    void aMissingHostIsTheSetupErrorTheGateRenders() {
+        MailConfig config = new MailConfig("hello@example.com",
                 new MailConfig.Smtp("   ", 1025, null, null, MailConfig.Smtp.Tls.NONE));
 
         Either<FetchError, Boolean> result = new SmtpEmailSender(config)
@@ -62,7 +62,7 @@ class SmtpEmailSenderTest {
     }
 
     private static MailConfig config(String host, int port) {
-        return new MailConfig(null, "hello@example.com",
+        return new MailConfig("hello@example.com",
                 new MailConfig.Smtp(host, port, null, null, MailConfig.Smtp.Tls.NONE));
     }
 }
