@@ -138,8 +138,9 @@ contract.
 - **Create and Projects** — one run sheet turns saved works, typed seeds or
   finished concepts into an original character, world, storyline, faction or
   conflict. Five fixed templates, up to five seeds, one optional angle, one
-  destination; each run writes one 250–350-word concept as a Markdown file under
-  `<root>/<Project>/<kind>/<slug>.md`, where the root is
+  prose language (English, or Burmese with English labels, titles and names),
+  one destination; each run writes one 250–350-word concept as a Markdown
+  file under `<root>/<Project>/<kind>/<slug>.md`, where the root is
   `<Documents>/VanGogh` until the Projects header points it at any other
   writable folder (one `create_root` row; the old folder keeps its files). There
   is no canon and no

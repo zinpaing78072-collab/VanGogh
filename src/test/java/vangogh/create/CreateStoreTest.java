@@ -36,7 +36,7 @@ class CreateStoreTest {
 
     private Concept create(String destination, boolean existing, String title) {
         return store().createConcept(ConceptKind.CHARACTER, destination, existing,
-                character(title), List.of("Dune"), "Keep it dry").get();
+                character(title), List.of("Dune"), "Keep it dry", "en").get();
     }
 
     @Test

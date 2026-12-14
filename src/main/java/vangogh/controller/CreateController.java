@@ -192,7 +192,7 @@ public class CreateController {
         }
 
         return config.get().flatMap(settings ->
-                engine.complete(settings, CreatePrompts.system(kind.get()),
+                engine.complete(settings, CreatePrompts.system(kind.get(), draft.language()),
                                 CreatePrompts.user(draft, kind.get()))
                         .flatMap(reply -> ConceptParser.parse(reply, kind.get())
                                 .mapLeft(error -> error))
@@ -200,7 +200,7 @@ public class CreateController {
                                 kind.get(), draft.destination(), draft.existingProject(),
                                 parsed,
                                 draft.seeds().stream().map(seed -> seed.provenance()).toList(),
-                                draft.angle())
+                                draft.angle(), draft.language())
                                 .mapLeft(CreateController::asFetchError)));
     }
 
@@ -251,7 +251,8 @@ public class CreateController {
                                 "concept", "the file has no known template"));
                     }
                     return config.get().flatMap(settings ->
-                            engine.complete(settings, CreatePrompts.adjustSystem(kind.get()),
+                            engine.complete(settings,
+                                            CreatePrompts.adjustSystem(kind.get(), concept.language()),
                                             CreatePrompts.adjustUser(concept, draft.note()))
                                     .flatMap(reply -> ConceptParser.parse(reply, kind.get())
                                             .mapLeft(error -> error))

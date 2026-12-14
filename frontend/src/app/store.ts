@@ -88,6 +88,7 @@ export function emptyCreate(): CreateState {
     seeds: [],
     template: null,
     angle: "",
+    language: "en",
     destination: "",
     existingProject: false,
     newProjectName: "",

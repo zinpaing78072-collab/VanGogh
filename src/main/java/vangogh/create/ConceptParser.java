@@ -191,11 +191,13 @@ public final class ConceptParser {
 
     // ----------------------------------------------------------- frontmatter
 
-    private record Frontmatter(List<String> seeds, String angle, String created, String body) {
+    record Frontmatter(List<String> seeds, String angle, String created, String language,
+                       String body) {
         Frontmatter {
             seeds = seeds == null ? List.of() : List.copyOf(seeds);
             angle = angle == null ? "" : angle;
             created = created == null ? "" : created;
+            language = language == null ? "" : language;
             body = body == null ? "" : body;
         }
     }
@@ -203,7 +205,7 @@ public final class ConceptParser {
     static Frontmatter frontmatter(String text) {
         String[] lines = text.split("\n", -1);
         if (lines.length < 2 || !lines[0].trim().equals("---")) {
-            return new Frontmatter(List.of(), "", "", text);
+            return new Frontmatter(List.of(), "", "", "", text);
         }
         int end = -1;
         for (int i = 1; i < lines.length; i++) {
@@ -213,12 +215,13 @@ public final class ConceptParser {
             }
         }
         if (end < 0) {
-            return new Frontmatter(List.of(), "", "", text);
+            return new Frontmatter(List.of(), "", "", "", text);
         }
 
         List<String> seeds = List.of();
         String angle = "";
         String created = "";
+        String language = "";
         for (int i = 1; i < end; i++) {
             String line = lines[i].trim();
             int colon = line.indexOf(':');
@@ -231,6 +234,7 @@ public final class ConceptParser {
                 case "seeds" -> seeds = parseSeeds(value);
                 case "angle" -> angle = unquote(value);
                 case "created" -> created = unquote(value);
+                case "lang", "language" -> language = unquote(value);
                 default -> {
                     // Unknown frontmatter keys are tolerated and dropped.
                 }
@@ -244,7 +248,7 @@ public final class ConceptParser {
             }
             body.append(lines[i]);
         }
-        return new Frontmatter(seeds, angle, created, body.toString());
+        return new Frontmatter(seeds, angle, created, language, body.toString());
     }
 
     private static List<String> parseSeeds(String value) {

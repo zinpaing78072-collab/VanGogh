@@ -89,6 +89,25 @@ ignored. A reply with no recognised label but a non-empty body becomes editable
 raw Markdown. Only a file with neither a recognised field nor a body is an
 error. A duplicate title is suffixed at creation time; saves keep the file path.
 
+## Language
+
+A run writes in English unless the run sheet's Language control says Burmese
+(`မြန်မာ`). The choice is per run and lives in Create only; the rest of the app
+stays English.
+
+The labels, the title and the proper nouns stay English whatever the language.
+`ConceptParser` matches the labels and `ConceptMarkdown.slug` keeps only
+`[a-z0-9]`, so a Burmese title would save as `untitled.md` and a Burmese label
+would silently drop the field. Only field values and prose change language.
+
+`CreatePrompts` therefore has a separate Burmese prompt, not a translated
+suffix: it asks for modern written Burmese prose, keeps every name in Latin
+script, and states the length as a character count because Burmese has no
+spaces to count words by. A Burmese file records `lang: my` in its
+frontmatter; Adjust reads it back and rewrites in the same language. English
+files carry no `lang` — it is the default, so concepts written before the key
+read as English.
+
 ## Templates
 
 | Template | Fields |
@@ -135,8 +154,9 @@ drain.
 - Up to five seeds: saved works from My Lists, typed seeds, or finished
   concepts. A concept seed preselects its project; it donates its title and
   fields. Saved works donate title, year, metadata and overview where present.
-- Five fixed templates. One optional angle. One destination: an existing
-  project or a new name that becomes a folder with the first concept.
+- Five fixed templates. One optional angle. One language (English or Burmese
+  prose). One destination: an existing project or a new name that becomes a
+  folder with the first concept.
 - Generate is enabled with at least one seed and a template. One model request
   returns one concept of 250–350 words; the screen paints an artifact skeleton
   while it runs. A failure stays inline with the inputs intact and a Retry.

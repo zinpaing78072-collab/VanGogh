@@ -1643,6 +1643,14 @@ export function setCreateAngle(angle: string): void {
   );
 }
 
+export function setCreateLanguage(language: AppState["create"]["language"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.language === language ? create : { ...create, language }
+    )
+  );
+}
+
 export function setCreateSeedFilter(filter: AppState["create"]["seedFilter"]): void {
   setState((state) =>
     patchCreate(state, (create) =>

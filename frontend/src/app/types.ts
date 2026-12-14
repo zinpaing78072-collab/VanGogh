@@ -6,6 +6,7 @@ import type {
   CreateConcept,
   CreateConceptSummary,
   CreateKind,
+  CreateLanguage,
   CreateProject,
   Game,
   GameDetail,
@@ -41,6 +42,7 @@ export type {
   CreateConcept,
   CreateConceptSummary,
   CreateKind,
+  CreateLanguage,
   CreateProject,
   ConceptField,
 };
@@ -318,6 +320,8 @@ export interface CreateState {
   seeds: CreateSeedRef[];
   template: CreateKind | null;
   angle: string;
+  /** The prose language for the next run; `my` writes Burmese. */
+  language: CreateLanguage;
   /** An existing project folder, or the name of one the first concept makes. */
   destination: string;
   existingProject: boolean;

@@ -8,6 +8,10 @@ import java.util.Locale;
  * The on-disk shape of a concept. Markdown is the truth: one file per concept,
  * grouped by kind under the project folder, and this writer is the only place
  * that decides how it looks.
+ *
+ * <p>A Burmese concept records `lang: my` so Adjust rewrites it in Burmese
+ * after a reload. English writes no key: it is the default, and files made
+ * before the key existed keep their shape.
  */
 public final class ConceptMarkdown {
 
@@ -16,10 +20,15 @@ public final class ConceptMarkdown {
 
     public static String render(ConceptKind kind, String title, List<ConceptField> fields,
                                 List<String> prose, String raw, List<String> seeds,
-                                String angle, String created) {
+                                String angle, String language, String created) {
         StringBuilder out = new StringBuilder();
         out.append("---\n");
         out.append("type: ").append(kind.id()).append('\n');
+        ConceptLanguage spoken = ConceptLanguage.fromId(language);
+        if (spoken.burmese()) {
+            // English is the default, so an English file keeps its old shape.
+            out.append("lang: ").append(spoken.id()).append('\n');
+        }
         out.append("seeds: [").append(String.join(", ", seeds.stream().map(ConceptMarkdown::quote).toList()))
                 .append("]\n");
         out.append("angle: ").append(quote(angle == null ? "" : angle)).append('\n');

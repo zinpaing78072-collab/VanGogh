@@ -1,4 +1,9 @@
-import type { CreateConcept, CreateKind, CreateSeedRef } from "../app/types";
+import type {
+  CreateConcept,
+  CreateKind,
+  CreateLanguage,
+  CreateSeedRef,
+} from "../app/types";
 import type { SaveDraft } from "../bridge/types";
 
 /** The five fixed templates, in shelf order. Mirrors vangogh/create/ConceptKind.java. */
@@ -53,6 +58,21 @@ export const CREATE_KINDS: CreateKindMeta[] = [
     icon: "bolt",
   },
 ];
+
+/**
+ * The concept languages, in the order the run sheet offers them; mirrors
+ * vangogh/create/ConceptLanguage.java. Labels and titles stay English either
+ * way — only the prose and the field values follow this.
+ */
+export const CREATE_LANGUAGES: { id: CreateLanguage; label: string }[] = [
+  { id: "en", label: "English" },
+  { id: "my", label: "မြန်မာ" },
+];
+
+/** The label for a concept's prose language; unknown falls back to English. */
+export function languageLabel(id: string): string {
+  return CREATE_LANGUAGES.find((language) => language.id === id)?.label ?? "English";
+}
 
 const BY_ID = new Map(CREATE_KINDS.map((kind) => [kind.id, kind]));
 

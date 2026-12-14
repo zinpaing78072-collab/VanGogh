@@ -171,6 +171,8 @@ public final class CreateStore {
         }
         ParsedConcept concept = parsed.get();
         String title = concept.title().isBlank() ? stem(target) : concept.title();
+        String language = ConceptLanguage.fromId(
+                ConceptParser.frontmatter(text).language()).id();
         return Either.right(new Concept(
                 relative(target),
                 project.getFileName().toString(),
@@ -182,6 +184,7 @@ public final class CreateStore {
                 concept.seeds(),
                 concept.angle(),
                 concept.created(),
+                language,
                 Files.getLastModifiedTime(target).toMillis()));
     }
 
@@ -199,7 +202,8 @@ public final class CreateStore {
             boolean existingProject,
             ParsedConcept parsed,
             List<String> seeds,
-            String angle) {
+            String angle,
+            String language) {
         return Try.of(() -> {
             if (!Files.isDirectory(root)) {
                 throw new IllegalArgumentException("your concept folder is not available");
@@ -216,12 +220,12 @@ public final class CreateStore {
             Path file = freeFile(kindFolder, ConceptMarkdown.slug(title));
             String created = Instant.now().toString();
             String markdown = ConceptMarkdown.render(kind, title, parsed.fields(), parsed.prose(),
-                    parsed.raw(), seeds, angle, created);
+                    parsed.raw(), seeds, angle, language, created);
             atomicWrite(file, markdown);
 
             return new Concept(relative(file), folder.getFileName().toString(), kind.id(), title,
                     parsed.fields(), parsed.prose(), parsed.raw(), seeds, angle, created,
-                    Files.getLastModifiedTime(file).toMillis());
+                    language, Files.getLastModifiedTime(file).toMillis());
         }).toEither().mapLeft(error -> error instanceof IllegalArgumentException bad
                 ? StoreFailure.badInput(bad.getMessage())
                 : StoreFailure.error(error));
@@ -267,9 +271,11 @@ public final class CreateStore {
         String created = existing.created().isBlank()
                 ? Instant.now().toString()
                 : existing.created();
+        String language = ConceptLanguage.fromId(
+                ConceptParser.frontmatter(text).language()).id();
 
         String markdown = ConceptMarkdown.render(kind, title, draft.fields(), draft.prose(),
-                draft.raw(), existing.seeds(), existing.angle(), created);
+                draft.raw(), existing.seeds(), existing.angle(), language, created);
         atomicWrite(file, markdown);
 
         return read(draft.path());
