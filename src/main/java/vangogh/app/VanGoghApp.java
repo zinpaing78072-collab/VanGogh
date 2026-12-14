@@ -8,6 +8,7 @@ import vangogh.controller.HomeController;
 import vangogh.controller.LibraryController;
 import vangogh.controller.LocalBookController;
 import vangogh.controller.LocalGameController;
+import vangogh.controller.LocalMovieController;
 import vangogh.controller.LocalMusicController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
@@ -17,6 +18,7 @@ import vangogh.controller.ThemeController;
 import vangogh.library.LibraryService;
 import vangogh.localbooks.LocalBookService;
 import vangogh.localgames.LocalGameService;
+import vangogh.localmovies.LocalMovieService;
 import vangogh.localmusic.LocalMusicService;
 import build.krema.core.Krema;
 
@@ -69,6 +71,8 @@ public class VanGoghApp {
         LocalGameController localGameController = new LocalGameController(localGameService);
         LocalBookService localBookService = new LocalBookService(libraryService.database());
         LocalBookController localBookController = new LocalBookController(localBookService);
+        LocalMovieService localMovieService = new LocalMovieService(libraryService.database());
+        LocalMovieController localMovieController = new LocalMovieController(localMovieService);
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -87,7 +91,7 @@ public class VanGoghApp {
                 .commands(controller, gameController, musicController, geniusController, bookController,
                         settingsController, themeController, libraryController, homeController,
                         savedSearchController, localMusicController, localGameController,
-                        localBookController)
+                        localBookController, localMovieController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal
@@ -99,6 +103,7 @@ public class VanGoghApp {
 
         localMusicService.close();
         localBookService.close();
+        localMovieService.close();
         // Closing the database checkpoints the WAL before the process exits.
         libraryService.close();
 

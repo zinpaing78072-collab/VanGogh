@@ -23,13 +23,21 @@ describe("reader preferences", () => {
   });
 
   it("round-trips the chosen display settings", () => {
-    writeReaderPrefs({ fullWidth: true, paper: "light", layout: "page" });
-    expect(readReaderPrefs()).toEqual({ fullWidth: true, paper: "light", layout: "page" });
+    writeReaderPrefs({ fullWidth: true, paper: "dark", layout: "page" });
+    expect(readReaderPrefs()).toEqual({ fullWidth: true, paper: "dark", layout: "page" });
   });
 
   it("keeps the long strip as a layout", () => {
     writeReaderPrefs({ fullWidth: false, paper: "theme", layout: "strip" });
     expect(readReaderPrefs().layout).toBe("strip");
+  });
+
+  it("retires the old light grade back to the theme grade", () => {
+    window.localStorage.setItem(
+      KEY,
+      JSON.stringify({ fullWidth: false, paper: "light", layout: "strip" })
+    );
+    expect(readReaderPrefs().paper).toBe("theme");
   });
 
   it("keeps the defaults when the stored entry is not JSON", () => {

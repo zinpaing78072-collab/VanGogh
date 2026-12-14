@@ -1173,8 +1173,8 @@
 }
 
 /* The settings strip's paper choice overrides the skin's grade. */
-.mb-reader[data-paper="light"] .mb-reader-canvas {
-    filter: brightness(1.04) contrast(1.02);
+.mb-reader[data-paper="dark"] .mb-reader-canvas {
+    filter: invert(0.92) hue-rotate(180deg) saturate(0.8) contrast(0.95);
 }
 
 .mb-reader[data-paper="original"] .mb-reader-canvas {

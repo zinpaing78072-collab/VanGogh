@@ -12,6 +12,10 @@ import type {
   LocalBookFile,
   LocalGame,
   LocalGameLaunchFile,
+  LocalMovie,
+  LocalMovieEpisode,
+  LocalMovieFile,
+  LocalMovieKind,
   Movie,
   MovieDetail,
   SavedSearch,
@@ -32,6 +36,10 @@ export type {
   LocalBookFile,
   LocalGame,
   LocalGameLaunchFile,
+  LocalMovie,
+  LocalMovieEpisode,
+  LocalMovieFile,
+  LocalMovieKind,
   SavedSearch,
 };
 
@@ -55,6 +63,7 @@ export type ViewKind =
   | "mymusic"
   | "mygames"
   | "mybooks"
+  | "mymovies"
   | "searches"
   | "searchset";
 
@@ -237,6 +246,23 @@ export interface MyBooksState {
 }
 
 /**
+ * My Movies: the local video index. Rows are IPC-backed; the selected key is
+ * page state so reopening the destination restores the same movie detail, and
+ * the base URL is the loopback player server's tokenized prefix.
+ */
+export interface MyMoviesState {
+  status: Status;
+  rows: LocalMovie[];
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the player server failed. */
+  baseUrl: string;
+  /** The open detail's row key; null shows the library grid. */
+  selectedKey: string | null;
+  /** One line above the grid: a link/play failure that is not a load error. */
+  notice: string;
+}
+
+/**
  * My Searches: the saved result sets and the one set page.
  *
  * The list is read once at launch from `searches.json`; a save or an update
@@ -281,5 +307,6 @@ export interface AppState {
   home: HomeState;
   myGames: MyGamesState;
   myBooks: MyBooksState;
+  myMovies: MyMoviesState;
   searches: SearchesState;
 }

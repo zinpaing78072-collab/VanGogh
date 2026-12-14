@@ -9,11 +9,13 @@ import {
   closeSettings,
   escapeMyBooks,
   escapeMyGames,
+  escapeMyMovies,
   escapeProfile,
   openFavorites,
   openLibrary,
   openMyBooks,
   openMyGames,
+  openMyMovies,
   openMyMusic,
   openSearches,
   openSettings,
@@ -46,6 +48,7 @@ import { HiatusScreen } from "../components/hiatus/HiatusScreen";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MyGamesView } from "../components/mygames/MyGamesView";
 import { MyBooksView } from "../components/mybooks/MyBooksView";
+import { MyMoviesView } from "../components/mymovies/MyMoviesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
 import { SongDetailView } from "../components/detail/song/SongDetailView";
 import { BookDetailView } from "../components/detail/book/BookDetailView";
@@ -104,6 +107,7 @@ export function App() {
   useEscape(closeMyMusic, view === "mymusic");
   useEscape(escapeMyGames, view === "mygames");
   useEscape(escapeMyBooks, view === "mybooks");
+  useEscape(escapeMyMovies, view === "mymovies");
   // My Searches' list is one level; the set page stages its own Escape so the
   // confirm dialog gets the key first.
   useEscape(closeSearches, view === "searches");
@@ -147,18 +151,20 @@ export function App() {
           onMyMusic={openMyMusic}
           onMyGames={openMyGames}
           onMyBooks={openMyBooks}
+          onMyMovies={openMyMovies}
           onSearches={openSearches}
           onHiatus={enterHiatus}
           searchesCount={searchesCount}
         />
 
         <div className="main-column">
-          {/* My Music and My Games own the full column; My Searches is a
-              library destination too: the search box steps aside there.
-              Every other view keeps the app header. */}
+          {/* My Music, My Games, My Books and My Movies own the full column;
+              My Searches is a library destination too: the search box steps
+              aside there. Every other view keeps the app header. */}
           {view !== "mymusic" &&
             view !== "mygames" &&
             view !== "mybooks" &&
+            view !== "mymovies" &&
             view !== "searches" &&
             view !== "searchset" && <Header domain={domain} />}
 
@@ -177,6 +183,8 @@ export function App() {
           <MyGamesView hidden={view !== "mygames"} collapsed={collapsed} />
 
           <MyBooksView hidden={view !== "mybooks"} collapsed={collapsed} />
+
+          <MyMoviesView hidden={view !== "mymovies"} collapsed={collapsed} />
 
           <MySearchesView hidden={view !== "searches"} />
 

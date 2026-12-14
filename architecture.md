@@ -15,7 +15,8 @@ shapes rather than copying code from a doc.
 My Music is the one section that is not a remote form: it indexes and plays
 local files instead of calling an API, so it keeps its own layers. That slice is
 documented in "My Music - local songs" below. My Games follows the same pattern
-for installs, and My Books for PDFs; both are documented next to it.
+for installs, My Books for PDFs, and My Movies for videos; all are documented
+next to it.
 
 ## The pattern
 
@@ -367,6 +368,145 @@ The view owns the main column and paints its own top bar instead of the search
 header. Escape closes the reader first (the reader marks itself as a lightbox),
 then the book detail, then the destination back to the browse grid.
 
+## My Movies - local videos
+
+My Movies is the fourth local destination and the seventh Library entry. Open
+Library remains the remote catalogue; My Movies indexes the video files already
+on the machine and plays them in place. A row is a title plus an absolute folder
+and/or file reference, so nothing is copied and removing a row never moves or
+deletes the film. A row is a film or a TV series: the film layout keeps one video
+with a dropdown, the series layout paints a watch page with an episode rail.
+
+Like My Books, a TMDB film carries an "Add to My Movies" pill: it writes an
+unlinked `tmdb:<id>` row and the row's detail links a video or a folder later.
+Imports also stay library entries of their own, one file or one folder at a
+time, and a folder import first asks whether the folder is a film or a series.
+
+| Layer | File | Job |
+|---|---|---|
+| Index | `src/main/java/vangogh/storage/LocalMovieRepository` | `local_movie` rows: list, find, byFile, idempotent add, link, setFile, setKind, saveProgress, restoreProgress, remove, clear |
+| Episodes | `src/main/java/vangogh/storage/LocalMovieEpisodeRepository` | `local_movie_episode` rows: list in ordinal order, one-set saveAll with progress kept, episode progress, removeAll |
+| Files | `src/main/java/vangogh/localmovies/LocalMovieFiles` | bounded video walk, state calculation, path validation, title/relative labels, natural episode order |
+| Server | `src/main/java/vangogh/localmovies/LocalVideoServer` | loopback `/video` route with a per-launch token, allowlist, CORS and byte ranges |
+| Service | `src/main/java/vangogh/localmovies/LocalMovieService` | catalogue add, file/folder import, link/re-link, picker, selected video, progress, episode index, kind switch, dropped-name resolution |
+| Controller | `src/main/java/vangogh/controller/LocalMovieController` | synchronous `@KremaCommand` surface; a write returns the reloaded library and base URL |
+| Page store | `frontend/src/app/store.ts` (`myMovies` slice), `hooks/useMyMovies.ts`, `lib/myMovies.ts` | rows, selected row, base URL, writes, labels, player URL, resume second |
+| Player | `frontend/src/components/mymovies/VideoPlayer.tsx`, `PlayerControls.tsx`, `hooks/usePlayerPrefs.ts` | one Video.js instance per source, resume seek frozen per file, five-second progress writes, skip handle, ←/→ skip, ↑/↓ volume, F full screen, auto-next and default-volume preferences |
+| View | `frontend/src/components/mymovies/MyMoviesView.tsx`, `MyMovieDetail.tsx` and `MovieDialogs.tsx` | shelf grid, the film detail, the series watch page, folder-kind and keep-episode dialogs |
+
+### Keys and states
+
+- A row's key is its identity: `tmdb:<id>` for a catalogue film whose video is
+  linked later, `file:<absolute path>` for one picked video or
+  `folder:<absolute path>` for a folder import. `UNIQUE(user_id, movie_key)`
+  makes every add route idempotent; a partial unique index on `(user_id, file)`
+  stops two single-file rows claiming one video.
+- A folder row stores both `folder` and the selected `file`; a single-file row
+  stores `folder = null` and only `file`, so its picker cannot grow into every
+  video sitting beside it.
+- `kind` is the row's layout: `movie` keeps today's page, `series` paints the
+  watch rail. A series still stores `folder` and one selected `file`; the row's
+  watch columns mirror the episode the player currently opens.
+- An episode is one `local_movie_episode` row per video: absolute `path`, title,
+  a 1-based `ordinal`, and its own position/duration/progress/last-watched. The
+  composite key `(user_id, movie_key, path)` makes a re-index an upsert that
+  keeps progress, and the foreign key drops episodes with their row.
+- Episodes are ordered by the natural file-name sort, so `Episode 2` precedes
+  `Episode 10`; the full path breaks a same-name tie. Overlapping candidate sets
+  are de-duplicated before numbering, so the recorded file on its own never
+  shifts every ordinal.
+- The video state is read from disk on every list: `ready` when the recorded
+  video exists, `unlinked` when no file is chosen, `missing` when the linked
+  folder is gone, and `nofile` when the folder is there but the recorded video is
+  missing or is not a known container. An episode reports `ready` or `missing`.
+- Watch progress is part of the row: `position_seconds`, `duration_seconds`,
+  `progress` (0..1) and `last_watched_at`. The player writes them every five
+  seconds, on pause and on end, and once more when the pane closes; the reload
+  refreshes the shelf's progress bar. A series write lands on the episode row and
+  mirrors onto the series row in the same round-trip.
+- A duration of 0 means the webview never measured the file, so the write is
+  skipped in the page and again in the repository: the row keeps its last known
+  position instead of a meaningless 0/0 pair.
+- The resume second is frozen when the detail mounts. The five-second writes
+  reload the row, and a live resume value would recreate the player mid-film.
+  A film watched to within five seconds of the end starts over.
+- The seek step, auto-next and default volume are page preferences in
+  `vangogh.video-player`, not row state. Each field falls back on its own when
+  the stored entry is broken, and a live change follows the running player
+  without rebuilding it; every later film and episode opens with the same
+  values.
+- The film detail's picker lists every video in a folder row (or the one file a
+  single-file row carries). Picking one writes it to `local_movie.file`, so Watch
+  always opens the dropdown's entry; the page sends a key, never a path to read.
+- The series detail is the watch page: the player is open from the first paint,
+  the episode rail is the right column, and the row's records sit below the
+  stage. The rail is exactly as tall as the video and scrolls its list inside
+  that frame, so the title box below never stretches it. Picking an episode
+  writes `local_movie.file` and restores that episode's position onto the row;
+  the rail keeps every episode's own progress. When an episode ends and
+  auto-next is on, the next episode in natural order is selected and starts
+  playing from its own resume point.
+- The film detail's cover, title and actions share one boxed hero tile. The
+  cover is a 16:9 thumbnail beside the copy rather than a separate still, so
+  opening the player keeps it as a compact thumbnail in the rail instead of
+  hiding a duplicate frame.
+- The shelf grid packs cards from 176px (140px below 720px), so a wide window
+  fits more film frames per row without changing the 16:9 card shape.
+
+### Rules
+
+- A catalogue film arrives through the same `local_movie` insert with null
+  `folder`/`file`, so it reads `unlinked` until a video or folder is linked. The
+  same key added twice stays one row and the existing row's link is untouched.
+- Folder detection is the My Books walk with a video extension list: four levels,
+  a capped entry count and a candidate cap, skipping hidden and heavy
+  directories. The shallow, shortest path sorts first, so the film at the root is
+  recommended over a trailer buried in an "extras" subfolder.
+- A folder import records the best video it found; a re-link replaces the row's
+  paths without changing its key. A linked file must still exist, end in a known
+  container, and, when the row has a folder, sit inside that folder. A series
+  import records the naturally first episode instead of the shallowest file.
+- Re-indexing a folder is `saveAll`: every walked video, the recorded file and
+  every stored episode form the new set, so progress survives and a video
+  dropped from outside the folder is not lost by a re-link.
+- Toggling a series back to a film keeps its episode rows (and their progress)
+  and writes the chosen episode to `local_movie.file`; the page asks which one
+  stays. Only a series accepts added episodes, and the Java side refuses the
+  write on a film even if the page asked.
+- A dropped video whose path WebView2 hides is resolved by bare name inside the
+  series folder (`resolveLocalMovieDrop`); an empty answer falls back to the
+  native multi-file picker, so a drop is never silently ignored.
+- The video server is the reader server with range support as the main event:
+  `127.0.0.1` on a random port, a random per-launch token, and an allowlist of
+  paths already in `local_movie` or returned by its picker. It answers `GET` and
+  `HEAD` with `Accept-Ranges` and `206` responses, which the player needs to seek
+  and to start without fetching the whole film. Nothing outside the allowlist is
+  served.
+- Video.js runs in the page against the loopback URL. Its chrome is restyled
+  through the role tokens, so a skin repaints the player without the component
+  knowing which one is active. The pane carries `data-player-open`, so Escape
+  closes the player first, then the detail, then the destination.
+- Opening the player splits the stage at width: the video takes the main column
+  and the movie's tiles become a plain flow rail beside it, the My Books
+  arrangement. The hero cover stays as a compact thumbnail in the rail, and
+  below 1181px the rail stacks under the film.
+- Writes are synchronous SQLite calls on the UI thread and answer with the whole
+  reloaded library, so there is no generation or drain. A failed link or write
+  keeps the rows and reports one line. Episode commands answer with the library
+  and the rail in one reply.
+- `local_movie` schema changes go through a new migration; V8 creates the table
+  with the watch-progress columns, and V9 adds `kind` plus `local_movie_episode`.
+
+### Where the page lives
+
+`App.tsx` keeps `MyMoviesView` mounted with `hidden={view !== "mymovies"}`, so
+the index, the selected row and the player server's base URL survive navigation.
+The view owns the main column and paints its own top bar instead of the search
+header. Escape closes the film player first (the pane marks itself as a
+lightbox), then the movie detail, then the destination back to the browse grid. A
+series opens with its player already in the stage, so Escape goes straight to the
+detail and then the grid.
+
 ## Related files
 
 - `AGENTS.md` — commands, IPC constraints, frontend invariants, git workflow
@@ -376,13 +516,17 @@ then the book detail, then the destination back to the browse grid.
 - `src/main/java/vangogh/localmusic/` — local scan, index service, media server
 - `src/main/java/vangogh/localgames/` — install detection, launch files, guarded launch
 - `src/main/java/vangogh/localbooks/` — PDF detection, local book service, reader server
+- `src/main/java/vangogh/localmovies/` — video detection, local movie service, player server
 - `frontend/src/bridge/domains.ts` — the one-row-per-form IPC contract
 - `frontend/src/components/mymusic/` — local library, transport, dock, visuals
 - `frontend/src/components/mygames/` — the local install library and its pane
 - `frontend/src/components/mybooks/` — the PDF shelf, reading detail and reader
+- `frontend/src/components/mymovies/` — the video shelf, watch detail and Video.js player
 - `src/main/resources/db/migration/V3__local_song_metadata.sql` — tag columns
 - `src/main/resources/db/migration/V4__local_game.sql` — local install rows
 - `src/main/resources/db/migration/V5__local_game_playtime.sql` — playtime column
 - `src/main/resources/db/migration/V6__local_game_launch.sql` — saved launch files
 - `src/main/resources/db/migration/V7__local_book.sql` — local PDF rows and reading progress
+- `src/main/resources/db/migration/V8__local_movie.sql` — local video rows and watch progress
+- `src/main/resources/db/migration/V9__local_movie_series.sql` — film/series kind and the episode table
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

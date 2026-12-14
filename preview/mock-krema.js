@@ -40,6 +40,21 @@
  *   invoke("linkLocalGameFolder", { key, path }) → the whole local index
  *   invoke("removeLocalGame", { key })        → the whole local index
  *   invoke("playLocalGame", { key })          → { status, error } (never launches)
+ *   invoke("loadLocalMovies", {})             → { status, error, baseUrl, movies }
+ *   invoke("addLocalMovie", { key, title })   → the whole local index
+ *   invoke("addLocalMovieFile", { path })     → the whole local index
+ *   invoke("addLocalMovieFolder", { path, kind }) → the whole local index
+ *   invoke("linkLocalMovie", { key, path, kind }) → the whole local index
+ *   invoke("removeLocalMovie", { key })       → the whole local index
+ *   invoke("loadLocalMovieFiles", { key })    → { status, files, movies }
+ *   invoke("selectLocalMovieFile", { … })     → { status, files, movies }
+ *   invoke("saveLocalMovieProgress", { … })   → the whole local index
+ *   invoke("loadLocalMovieEpisodes", { key }) → { status, episodes, movies }
+ *   invoke("setLocalMovieKind", { … })        → { status, episodes, movies }
+ *   invoke("addLocalMovieEpisodes", { … })    → { status, episodes, movies }
+ *   invoke("selectLocalMovieEpisode", { … })  → { status, episodes, movies }
+ *   invoke("saveLocalMovieEpisodeProgress", { … }) → { status, episodes, movies }
+ *   invoke("resolveLocalMovieDrop", { … })    → { status, path }
  *   invoke("loadSavedSearches", {})           → { status, error, entries }
  *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
@@ -1920,6 +1935,594 @@
         return localBooksReply();
     }
 
+    // My Movies: a tiny in-memory index so the shelf paints real cards and the
+    // add/link/remove round-trips work. The preview has no loopback player
+    // server, so Watch shows its honest unavailable hint instead of loading a
+    // video that cannot exist here.
+    var localMoviesBaseUrl = "";
+    var localMovies = [
+        {
+            key: "folder:C:/Films/Metropolis",
+            title: "Metropolis",
+            folder: "C:/Films/Metropolis",
+            file: "C:/Films/Metropolis/metropolis.mkv",
+            kind: "movie",
+            addedAt: 1735776000,
+            lastWatchedAt: 1736294400,
+            positionSeconds: 1860,
+            durationSeconds: 9180,
+            progress: 0.2026,
+            state: "ready"
+        },
+        {
+            key: "file:C:/Films/short-film.mp4",
+            title: "short-film",
+            folder: null,
+            file: "C:/Films/short-film.mp4",
+            kind: "movie",
+            addedAt: 1735862400,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "ready"
+        },
+        {
+            key: "folder:C:/Films/Andor",
+            title: "Andor",
+            folder: "C:/Films/Andor",
+            file: "C:/Films/Andor/Episode 1.mp4",
+            kind: "series",
+            addedAt: 1735600000,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "ready"
+        },
+        {
+            key: "folder:C:/Films/Gone",
+            title: "Gone",
+            folder: "C:/Films/Gone",
+            file: null,
+            kind: "movie",
+            addedAt: 1735689600,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "missing"
+        }
+    ];
+    var localMovieFiles = {
+        "folder:C:/Films/Metropolis": [
+            {
+                path: "C:/Films/Metropolis/metropolis.mkv",
+                name: "metropolis.mkv",
+                relative: "metropolis.mkv",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Films/Metropolis/extras/restoration.mp4",
+                name: "restoration.mp4",
+                relative: "extras/restoration.mp4",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ],
+        "file:C:/Films/short-film.mp4": [
+            {
+                path: "C:/Films/short-film.mp4",
+                name: "short-film.mp4",
+                relative: "short-film.mp4",
+                custom: true,
+                selected: true,
+                recommended: false
+            }
+        ]
+    };
+    var localMovieProgressSaves = 0;
+    var localMovieEpisodes = {
+        "folder:C:/Films/Andor": [
+            {
+                path: "C:/Films/Andor/Episode 1.mp4",
+                title: "Episode 1",
+                ordinal: 1,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2940,
+                progress: 0,
+                selected: true,
+                state: "ready"
+            },
+            {
+                path: "C:/Films/Andor/Episode 2.mp4",
+                title: "Episode 2",
+                ordinal: 2,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2880,
+                progress: 0,
+                selected: false,
+                state: "ready"
+            },
+            {
+                path: "C:/Films/Andor/Episode 10.mp4",
+                title: "Episode 10",
+                ordinal: 3,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2760,
+                progress: 0,
+                selected: false,
+                state: "ready"
+            }
+        ]
+    };
+
+    function cloneLocalMovie(movie) {
+        return Object.assign({}, movie);
+    }
+
+    function localMoviesReply() {
+        return {
+            status: "ok",
+            error: null,
+            baseUrl: localMoviesBaseUrl,
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function localMovieFilesReply(key) {
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === key) found = movie;
+        });
+        if (!found) {
+            return {
+                status: "error",
+                error: "That movie is not in My Movies.",
+                key: key,
+                files: [],
+                movies: []
+            };
+        }
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localMovieFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function movieNameMock(path) {
+        return String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled movie";
+    }
+
+    function movieTitleMock(path) {
+        return movieNameMock(path).replace(/\.[^.]+$/, "").replace(/_/g, " ");
+    }
+
+    function loadLocalMoviesMock() {
+        return localMoviesReply();
+    }
+
+    function addLocalMovieMock(args) {
+        args = args || {};
+        var key = String(args.key || "");
+        if (!key) {
+            return { status: "error", error: "No movie to add.", baseUrl: "", movies: [] };
+        }
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            localMovies.push({
+                key: key,
+                title: String(args.title || "Untitled movie"),
+                folder: null,
+                file: null,
+                kind: "movie",
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "unlinked"
+            });
+        }
+        return localMoviesReply();
+    }
+
+    function addLocalMovieFileMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a video first.", baseUrl: "", movies: [] };
+        }
+        var key = "file:" + args.path;
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            localMovies.push({
+                key: key,
+                title: movieTitleMock(args.path),
+                folder: null,
+                file: String(args.path),
+                kind: "movie",
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localMovieFiles[key] = [
+                {
+                    path: String(args.path),
+                    name: movieNameMock(args.path),
+                    relative: movieNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        }
+        return localMoviesReply();
+    }
+
+    function addLocalMovieFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a movie folder first.", baseUrl: "", movies: [] };
+        }
+        var key = "folder:" + args.path;
+        var kind = args.kind === "series" ? "series" : "movie";
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            var first = String(args.path).replace(/[\\/]+$/, "") + "/movie.mp4";
+            localMovies.push({
+                key: key,
+                title: movieTitleMock(args.path),
+                folder: String(args.path),
+                file: first,
+                kind: kind,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localMovieFiles[key] = [
+                {
+                    path: first,
+                    name: "movie.mp4",
+                    relative: "movie.mp4",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+            if (kind === "series") {
+                localMovieEpisodes[key] = [
+                    {
+                        path: first,
+                        title: "movie",
+                        ordinal: 1,
+                        addedAt: Math.floor(Date.now() / 1000),
+                        lastWatchedAt: 0,
+                        positionSeconds: 0,
+                        durationSeconds: 0,
+                        progress: 0,
+                        selected: true,
+                        state: "ready"
+                    }
+                ];
+            }
+        }
+        return localMoviesReply();
+    }
+
+    function linkLocalMovieMock(args) {
+        args = args || {};
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!found) {
+            return { status: "error", error: "That movie is not in My Movies.", baseUrl: "", movies: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "Choose a video or folder first.", baseUrl: "", movies: [] };
+        }
+        var kind = args.kind === "series" || args.kind === "movie" ? args.kind : found.kind;
+        found.kind = kind;
+        var isFile = /\.(mp4|m4v|mov|webm|ogv|mkv|avi|wmv|mpg|mpeg|m2ts|ts)$/i.test(args.path);
+        if (isFile) {
+            found.file = String(args.path);
+            found.folder = null;
+            found.state = "ready";
+            localMovieFiles[found.key] = [
+                {
+                    path: String(args.path),
+                    name: movieNameMock(args.path),
+                    relative: movieNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        } else {
+            found.folder = String(args.path);
+            found.file = String(args.path).replace(/[\\/]+$/, "") + "/movie.mp4";
+            found.state = "ready";
+            localMovieFiles[found.key] = [
+                {
+                    path: found.file,
+                    name: "movie.mp4",
+                    relative: "movie.mp4",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        if (kind === "series") {
+            localMovieEpisodes[found.key] = mergeMovieEpisodes(
+                found.key, found.file ? [found.file] : []);
+        } else {
+            delete localMovieEpisodes[found.key];
+        }
+        return localMoviesReply();
+    }
+
+    function removeLocalMovieMock(args) {
+        args = args || {};
+        localMovies = localMovies.filter(function (movie) { return movie.key !== args.key; });
+        delete localMovieFiles[args.key];
+        delete localMovieEpisodes[args.key];
+        return localMoviesReply();
+    }
+
+    function loadLocalMovieFilesMock(args) {
+        args = args || {};
+        return localMovieFilesReply(args.key);
+    }
+
+    function selectLocalMovieFileMock(args) {
+        args = args || {};
+        var files = localMovieFiles[args.key] || [];
+        var chosen = null;
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+            if (file.selected) chosen = file;
+        });
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!chosen || !found) {
+            return {
+                status: "error",
+                error: "That video is not in this movie's folder.",
+                key: args.key,
+                files: [],
+                movies: []
+            };
+        }
+        found.file = chosen.path;
+        found.state = "ready";
+        return localMovieFilesReply(args.key);
+    }
+
+    function saveLocalMovieProgressMock(args) {
+        args = args || {};
+        localMovieProgressSaves += 1;
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!found) {
+            return { status: "error", error: "That movie is not in My Movies.", baseUrl: "", movies: [] };
+        }
+        var position = Math.max(0, Number(args.position) || 0);
+        var duration = Math.max(0, Number(args.duration) || 0);
+        var safe = duration > 0 ? Math.min(position, duration) : position;
+        found.positionSeconds = safe;
+        found.durationSeconds = duration;
+        found.progress = duration > 0 ? Math.min(1, safe / duration) : 0;
+        found.lastWatchedAt = Math.floor(Date.now() / 1000);
+        return localMoviesReply();
+    }
+
+    // A series: the rail is the episode set. The mock keeps the same shape the
+    // Java view has, so the detail paints exactly as it does in the window.
+    function localMovieByKey(key) {
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === key) found = movie;
+        });
+        return found;
+    }
+
+    function episodesError(key, message) {
+        return { status: "error", error: message, key: key, episodes: [], movies: [] };
+    }
+
+    function episodesReply(key) {
+        var found = localMovieByKey(key);
+        var episodes = (localMovieEpisodes[key] || []).map(function (episode) {
+            var copy = Object.assign({}, episode);
+            copy.selected = !!found && episode.path === found.file;
+            return copy;
+        });
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            episodes: episodes,
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function mergeMovieEpisodes(key, paths) {
+        var previous = {};
+        (localMovieEpisodes[key] || []).forEach(function (episode) {
+            previous[episode.path] = episode;
+        });
+        var unique = [];
+        paths.forEach(function (path) {
+            var text = String(path || "");
+            if (text && unique.indexOf(text) < 0) unique.push(text);
+        });
+        unique.sort(function (left, right) {
+            return movieNameMock(left).localeCompare(
+                movieNameMock(right), undefined, { numeric: true, sensitivity: "base" });
+        });
+        return unique.map(function (path, index) {
+            var old = previous[path] || {};
+            return {
+                path: path,
+                title: movieTitleMock(path),
+                ordinal: index + 1,
+                addedAt: old.addedAt || Math.floor(Date.now() / 1000),
+                lastWatchedAt: old.lastWatchedAt || 0,
+                positionSeconds: old.positionSeconds || 0,
+                durationSeconds: old.durationSeconds || 0,
+                progress: old.progress || 0,
+                selected: false,
+                state: old.state || "ready"
+            };
+        });
+    }
+
+    function loadLocalMovieEpisodesMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        if (found.kind === "series" && !localMovieEpisodes[args.key]) {
+            localMovieEpisodes[args.key] = mergeMovieEpisodes(
+                args.key, found.file ? [found.file] : []);
+        }
+        return episodesReply(args.key);
+    }
+
+    function setLocalMovieKindMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var kind = args.kind === "series" ? "series" : "movie";
+        found.kind = kind;
+        if (kind === "series") {
+            var paths = [found.file].concat(
+                (localMovieEpisodes[args.key] || []).map(function (episode) {
+                    return episode.path;
+                }));
+            localMovieEpisodes[args.key] = mergeMovieEpisodes(args.key, paths);
+        } else {
+            var chosen = args.path || found.file;
+            var kept = null;
+            (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+                if (episode.path === chosen) kept = episode;
+            });
+            found.file = chosen || null;
+            if (kept) {
+                found.positionSeconds = kept.positionSeconds;
+                found.durationSeconds = kept.durationSeconds;
+                found.progress = kept.progress;
+                found.lastWatchedAt = kept.lastWatchedAt;
+            }
+        }
+        return episodesReply(args.key);
+    }
+
+    function addLocalMovieEpisodesMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        if (found.kind !== "series") {
+            return episodesError(args.key, "movie: Switch this movie to a TV series first.");
+        }
+        var added = Array.isArray(args.paths) ? args.paths : [];
+        if (added.length === 0) {
+            return episodesError(args.key, "movie: Choose at least one video.");
+        }
+        var paths = (localMovieEpisodes[args.key] || [])
+            .map(function (episode) { return episode.path; })
+            .concat(found.file ? [found.file] : [])
+            .concat(added);
+        localMovieEpisodes[args.key] = mergeMovieEpisodes(args.key, paths);
+        if (!found.file && localMovieEpisodes[args.key].length > 0) {
+            found.file = localMovieEpisodes[args.key][0].path;
+        }
+        return episodesReply(args.key);
+    }
+
+    function selectLocalMovieEpisodeMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var chosen = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (episode.path === args.path) chosen = episode;
+        });
+        if (!chosen) {
+            return episodesError(args.key, "movie: That episode is not in this series.");
+        }
+        found.file = chosen.path;
+        found.positionSeconds = chosen.positionSeconds;
+        found.durationSeconds = chosen.durationSeconds;
+        found.progress = chosen.progress;
+        found.lastWatchedAt = chosen.lastWatchedAt;
+        return episodesReply(args.key);
+    }
+
+    function saveLocalMovieEpisodeProgressMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var chosen = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (episode.path === args.path) chosen = episode;
+        });
+        if (!chosen) {
+            return episodesError(args.key, "movie: That episode is not in this series.");
+        }
+        var position = Math.max(0, Number(args.position) || 0);
+        var duration = Math.max(0, Number(args.duration) || 0);
+        var safe = duration > 0 ? Math.min(position, duration) : position;
+        chosen.positionSeconds = safe;
+        chosen.durationSeconds = duration;
+        chosen.progress = duration > 0 ? Math.min(1, safe / duration) : 0;
+        chosen.lastWatchedAt = Math.floor(Date.now() / 1000);
+        found.file = chosen.path;
+        found.positionSeconds = chosen.positionSeconds;
+        found.durationSeconds = chosen.durationSeconds;
+        found.progress = chosen.progress;
+        found.lastWatchedAt = chosen.lastWatchedAt;
+        return episodesReply(args.key);
+    }
+
+    function resolveLocalMovieDropMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        var name = String(args.name || "");
+        if (!found || !name) return { status: "ok", error: null, path: null };
+        var matched = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (movieNameMock(episode.path).toLowerCase() === name.toLowerCase()) {
+                matched = episode.path;
+            }
+        });
+        if (!matched && found.folder) {
+            matched = found.folder.replace(/[\\/]+$/, "") + "/" + name;
+        }
+        return { status: "ok", error: null, path: matched };
+    }
+
     // My Games: a tiny in-memory index so the destination paints real cards and
     // the pill/removal round-trips work. Nothing is launched or written to disk.
     var localGames = [
@@ -2630,6 +3233,51 @@
             }
             if (command === "saveLocalBookProgress") {
                 return Promise.resolve(saveLocalBookProgressMock(args));
+            }
+            if (command === "loadLocalMovies") {
+                return Promise.resolve(loadLocalMoviesMock());
+            }
+            if (command === "addLocalMovie") {
+                return Promise.resolve(addLocalMovieMock(args));
+            }
+            if (command === "addLocalMovieFile") {
+                return Promise.resolve(addLocalMovieFileMock(args));
+            }
+            if (command === "addLocalMovieFolder") {
+                return Promise.resolve(addLocalMovieFolderMock(args));
+            }
+            if (command === "linkLocalMovie") {
+                return Promise.resolve(linkLocalMovieMock(args));
+            }
+            if (command === "removeLocalMovie") {
+                return Promise.resolve(removeLocalMovieMock(args));
+            }
+            if (command === "loadLocalMovieFiles") {
+                return Promise.resolve(loadLocalMovieFilesMock(args));
+            }
+            if (command === "selectLocalMovieFile") {
+                return Promise.resolve(selectLocalMovieFileMock(args));
+            }
+            if (command === "saveLocalMovieProgress") {
+                return Promise.resolve(saveLocalMovieProgressMock(args));
+            }
+            if (command === "loadLocalMovieEpisodes") {
+                return Promise.resolve(loadLocalMovieEpisodesMock(args));
+            }
+            if (command === "setLocalMovieKind") {
+                return Promise.resolve(setLocalMovieKindMock(args));
+            }
+            if (command === "addLocalMovieEpisodes") {
+                return Promise.resolve(addLocalMovieEpisodesMock(args));
+            }
+            if (command === "selectLocalMovieEpisode") {
+                return Promise.resolve(selectLocalMovieEpisodeMock(args));
+            }
+            if (command === "saveLocalMovieEpisodeProgress") {
+                return Promise.resolve(saveLocalMovieEpisodeProgressMock(args));
+            }
+            if (command === "resolveLocalMovieDrop") {
+                return Promise.resolve(resolveLocalMovieDropMock(args));
             }
             if (command === "dialog:openFile"
                 || command === "dialog:openFiles"

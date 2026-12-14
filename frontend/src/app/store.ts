@@ -6,6 +6,7 @@ import type {
   HomeState,
   MyBooksState,
   MyGamesState,
+  MyMoviesState,
   Session,
 } from "./types";
 import type { HomeSeed } from "../bridge/types";
@@ -80,6 +81,17 @@ export function emptyMyBooks(): MyBooksState {
   };
 }
 
+export function emptyMyMovies(): MyMoviesState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    baseUrl: "",
+    selectedKey: null,
+    notice: "",
+  };
+}
+
 export function initialState(): AppState {
   return {
     activeDomain: "movie",
@@ -124,6 +136,7 @@ export function initialState(): AppState {
     home: emptyHome(),
     myGames: emptyMyGames(),
     myBooks: emptyMyBooks(),
+    myMovies: emptyMyMovies(),
     searches: {
       status: "idle",
       entries: [],

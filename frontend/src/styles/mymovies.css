@@ -1,0 +1,1370 @@
+/* My Movies — the local video library.
+ *
+ * Structure only: every colour and radius is a role token from base.css, so a
+ * skin repaints the page without this sheet knowing which one is active. The
+ * video state is the one semantic colour exception: ready uses the success
+ * token, and the broken states use the danger token.
+ *
+ * The rack is 16:9 (a film frame), not the 3:4 book cover: the shelf reads as
+ * a wall of screens, and the inline player keeps the same shape so opening it
+ * never reflows the page.
+ */
+
+.mm-container {
+    padding-top: 20px;
+}
+
+.mm-shelf-head {
+    padding: 2px 2px 0;
+    margin-bottom: 18px;
+}
+
+.mm-kicker {
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-title {
+    margin: 4px 0 0;
+    font-size: clamp(24px, 3vw, 34px);
+    line-height: 1.1;
+    color: var(--text);
+}
+
+.mm-sub {
+    margin: 6px 0 0;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+/* ------------------------------------------------------------- actions */
+
+.mm-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-action svg {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+}
+
+.mm-action:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.mm-action:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.mm-action-primary {
+    color: var(--accent-ink);
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.mm-action-primary:hover:not(:disabled) {
+    color: var(--accent-ink);
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+}
+
+.mm-action-quiet {
+    color: var(--text-muted);
+    background: transparent;
+}
+
+.mm-action-quiet:hover:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+/* ------------------------------------------------------------ messages */
+
+.mm-message {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+}
+
+.mm-message-error {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    border-left-color: var(--danger);
+}
+
+.mm-message-error strong {
+    color: var(--text);
+}
+
+.mm-message-close {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-message-close:hover {
+    color: var(--text);
+}
+
+/* ------------------------------------------------------------- library */
+
+.mm-library-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0 0 12px;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--label-soft);
+}
+
+.mm-library-heading span {
+    font-size: 12px;
+    color: var(--text-muted);
+    letter-spacing: 0;
+}
+
+/* Grid, not flex: WebKit's button UA sheet would collapse an aspect-ratio
+ * frame, the trap the rail cards document. */
+.mm-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+    gap: 16px;
+}
+
+.mm-card {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    text-align: left;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.mm-card:hover {
+    border-color: var(--border-strong);
+    background: var(--panel-hover);
+}
+
+.mm-card-open {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    width: 100%;
+    padding: 0;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.mm-card-open:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+}
+
+.mm-card.is-ready {
+    border-color: var(--border-strong);
+}
+
+/* A film frame is 16:9, unlike the 3:4 book cover. */
+.mm-card-art {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--placeholder-from) 0%, var(--bg) 100%);
+}
+
+.mm-card-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 46px;
+    font-weight: 700;
+    color: var(--placeholder);
+    opacity: 0.55;
+}
+
+.mm-state {
+    position: absolute;
+    left: 8px;
+    bottom: 8px;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text);
+    background: var(--scrim);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+}
+
+.mm-state.state-ready {
+    color: var(--success);
+    border-color: var(--success);
+}
+
+.mm-state.state-missing,
+.mm-state.state-nofile {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.mm-card-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 12px 13px;
+    min-width: 0;
+}
+
+.mm-card-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mm-card-meta {
+    font-size: 12px;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mm-card-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 2px;
+}
+
+.mm-card-progress-text {
+    font-size: 11px;
+    color: var(--text-soft);
+}
+
+.mm-progress-track {
+    display: block;
+    width: 100%;
+    height: 4px;
+    overflow: hidden;
+    background: var(--panel-deep);
+    border-radius: 999px;
+}
+
+.mm-progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    border-radius: 999px;
+}
+
+.mm-card-skeleton {
+    cursor: default;
+    pointer-events: none;
+}
+
+.mm-card-skeleton .mm-card-art {
+    background: var(--panel-deep);
+}
+
+.mm-card-skeleton .mm-card-copy {
+    gap: 8px;
+    padding-top: 14px;
+}
+
+.mm-empty {
+    padding: 40px 24px;
+    text-align: center;
+    background: var(--panel);
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius);
+    color: var(--text-muted);
+}
+
+.mm-empty strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.mm-empty p {
+    margin: 0 auto;
+    max-width: 440px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+/* -------------------------------------------------------------- detail */
+
+.mm-detail-page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 32px;
+    animation: mmIn 0.35s cubic-bezier(0.2, 0.7, 0.25, 1) backwards;
+}
+
+@keyframes mmIn {
+    from { opacity: 0; transform: translateY(10px); }
+}
+
+.mm-detail-backrow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.mm-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-soft);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-back:hover {
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.mm-back:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.mm-detail-source {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+/* The same bento language as the catalogue detail pages: one hero tile holding
+ * the cover and the identity/actions, then the file and position records. */
+.mm-bento {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-areas:
+        "ident ident ident ident ident ident ident ident facts facts facts facts"
+        "file file file file file file progress progress progress progress progress progress";
+    gap: 14px;
+    align-items: stretch;
+}
+
+.mm-tile {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    min-height: 0;
+    padding: 18px 20px;
+    border-radius: 14px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.mm-tile-ident {
+    grid-area: ident;
+}
+
+.mm-tile-facts {
+    grid-area: facts;
+}
+
+.mm-tile-file {
+    grid-area: file;
+}
+
+.mm-tile-progress {
+    grid-area: progress;
+}
+
+/* One box for the cover, title and actions, as tall as its copy. The cover is
+ * a frame, not a full hero backdrop, so it keeps its 16:9 shape beside the
+ * copy at every width. */
+.mm-hero {
+    display: grid;
+    grid-template-columns: minmax(140px, 300px) minmax(0, 1fr);
+    gap: 16px;
+    align-items: center;
+    overflow: hidden;
+}
+
+.mm-hero-cover {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: linear-gradient(135deg, var(--placeholder-from) 0%, var(--bg) 100%);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+}
+
+.mm-hero-fallback {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(28px, 6vw, 54px);
+    font-weight: 700;
+    color: var(--placeholder);
+    opacity: 0.55;
+}
+
+.mm-hero-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.mm-detail-title {
+    margin: 4px 0 0;
+    font-size: clamp(26px, 3.6vw, 40px);
+    line-height: 1.08;
+    color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.mm-detail-meta {
+    margin: 0;
+    font-size: 14px;
+    color: var(--text-muted);
+}
+
+.mm-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.mm-state-pill {
+    padding: 4px 10px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--text);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+}
+
+.mm-state-pill.state-ready {
+    color: var(--success);
+    border-color: var(--success);
+}
+
+.mm-state-pill.state-missing,
+.mm-state-pill.state-nofile {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.mm-progress-pill {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.mm-watch {
+    padding: 11px 22px;
+    font-size: 14px;
+}
+
+.mm-watch-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.mm-stats {
+    display: flex;
+    flex-direction: column;
+}
+
+.mm-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 11px 0;
+}
+
+.mm-stat:first-child { padding-top: 0; }
+.mm-stat:last-child { padding-bottom: 0; }
+
+.mm-stat + .mm-stat {
+    border-top: 1px solid var(--border);
+}
+
+.mm-stat-label {
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-stat-value {
+    font-size: clamp(18px, 2.2vw, 24px);
+    line-height: 1.15;
+    color: var(--text);
+}
+
+.mm-stat-sub {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.mm-panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+
+.mm-panel-head h2 {
+    margin: 0;
+    font-size: 16px;
+    color: var(--text);
+}
+
+.mm-panel-head span {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-detail-state {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 10px 12px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius);
+}
+
+.mm-detail-state span {
+    font-weight: 400;
+    color: var(--text-muted);
+    line-height: 1.45;
+}
+
+.mm-detail-state.state-ready {
+    border-left-color: var(--success);
+}
+
+.mm-detail-state.state-missing,
+.mm-detail-state.state-nofile {
+    border-left-color: var(--danger);
+}
+
+.mm-paths {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+}
+
+.mm-paths dt {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-paths dd {
+    margin: 3px 0 0;
+    font-size: 13px;
+    color: var(--text-soft);
+    overflow-wrap: anywhere;
+}
+
+.mm-path {
+    font-family: var(--mono, ui-monospace, "SFMono-Regular", Menlo, monospace);
+    font-size: 12px;
+}
+
+.mm-path.empty {
+    font-family: inherit;
+    color: var(--text-muted);
+    font-style: italic;
+}
+
+/* The video picker: every video in the row's folder, or its one single file. */
+.mm-file {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mm-file-label {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-file-row {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.mm-file-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 11px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+}
+
+.mm-file-select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.mm-file-select:disabled {
+    color: var(--text-muted);
+    opacity: 0.75;
+}
+
+.mm-file-hint {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.mm-progress-large {
+    height: 6px;
+    margin: 6px 0;
+}
+
+.mm-progress-caption {
+    font-size: 12px;
+    color: var(--text-soft);
+}
+
+.mm-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+/* The back row carries the layout toggle next to the source note. */
+.mm-detail-controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.mm-kind {
+    display: inline-flex;
+    gap: 3px;
+    padding: 3px;
+    background: var(--panel-inset);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+}
+
+.mm-kind-option {
+    padding: 5px 12px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: transparent;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.mm-kind-option:hover:not(:disabled):not(.is-active) {
+    color: var(--text);
+}
+
+.mm-kind-option.is-active {
+    color: var(--accent-ink);
+    background: var(--accent);
+}
+
+.mm-kind-option:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* --------------------------------------------------------------- series */
+
+/* The watch page: the player and the episode rail beside it, records below. */
+.mm-series-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+    gap: 18px;
+    align-items: start;
+}
+
+.mm-series-main {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+/* The series head is the same cover + copy box as a film's hero; the grid and
+ * spacing come from `.mm-hero`, this only keeps it inside the left column. */
+.mm-series-head {
+    min-width: 0;
+}
+
+/* No loopback server in the preview: the frame keeps its 16:9 shape and says
+ * why, instead of collapsing to nothing. */
+.mm-video-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.mm-video-empty-mark {
+    font-size: 56px;
+    font-weight: 700;
+    color: var(--placeholder);
+    opacity: 0.55;
+}
+
+.mm-video-empty p {
+    margin: 0;
+    max-width: 420px;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.mm-episode-rail {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    max-height: calc(100vh - 140px);
+    padding: 14px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+}
+
+/* The rail is exactly as tall as the video, measured in the detail: the head
+ * and hint stay put and only the list scrolls, so a forty-episode folder never
+ * makes the page taller than the frame it watches. The title box extends below
+ * the video without stretching the rail. */
+@media (min-width: 981px) {
+    .mm-episode-rail {
+        height: var(--mm-rail-height, auto);
+        max-height: var(--mm-rail-height, calc(100vh - 140px));
+        overflow: hidden;
+    }
+
+    .mm-episode-list {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding-right: 2px;
+    }
+}
+
+.mm-episode-rail.is-hover {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.mm-episode-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mm-episode-head h2 {
+    margin: 0;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--label-soft);
+}
+
+.mm-episode-head h2 span {
+    margin-left: 6px;
+    font-size: 12px;
+    letter-spacing: 0;
+    color: var(--text-muted);
+}
+
+.mm-episode-add {
+    padding: 5px 9px;
+    font-size: 12px;
+}
+
+.mm-episode-hint {
+    margin: 0;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.mm-episode-empty {
+    margin: 0;
+    padding: 18px 10px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+}
+
+.mm-episode-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.mm-episode {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 10px;
+    width: 100%;
+    padding: 8px 9px;
+    text-align: left;
+    font: inherit;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-episode:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--border-strong);
+}
+
+.mm-episode.is-selected {
+    color: var(--text);
+    background: var(--panel-hover);
+    border-color: var(--accent);
+}
+
+.mm-episode.is-missing {
+    border-color: var(--danger);
+}
+
+.mm-episode:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.mm-episode-order {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: start;
+    width: 26px;
+    height: 26px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+    background: var(--panel-deep);
+    border-radius: 999px;
+}
+
+.mm-episode.is-selected .mm-episode-order {
+    color: var(--accent-ink);
+    background: var(--accent);
+}
+
+.mm-episode-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+.mm-episode-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mm-episode-meta {
+    font-size: 11px;
+    color: var(--text-muted);
+}
+
+/* The row's records sit below the stage, never beside the rail. */
+.mm-series-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 14px;
+    align-items: stretch;
+}
+
+/* --------------------------------------------------------------- dialogs */
+
+.mm-dialog-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--scrim);
+    backdrop-filter: blur(4px);
+}
+
+.mm-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    width: min(520px, 100%);
+    max-height: calc(100vh - 48px);
+    padding: 22px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: 0 30px 80px -30px rgba(4, 8, 18, 0.9);
+}
+
+.mm-dialog h2 {
+    margin: 4px 0 0;
+    font-size: 20px;
+    line-height: 1.2;
+    color: var(--text);
+}
+
+.mm-dialog-note {
+    margin: 6px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.mm-dialog-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.mm-dialog-option {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    text-align: left;
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-dialog-option:hover {
+    border-color: var(--accent);
+    background: var(--panel-hover);
+}
+
+.mm-dialog-option strong {
+    font-size: 14px;
+}
+
+.mm-dialog-option span {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+}
+
+.mm-dialog-cancel {
+    align-self: flex-start;
+    padding: 8px 14px;
+    font-size: 13px;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-dialog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.mm-dialog-choice {
+    display: grid;
+    grid-template-columns: auto 24px minmax(0, 1fr);
+    gap: 8px;
+    align-items: center;
+    padding: 8px 10px;
+    font-size: 13px;
+    color: var(--text-soft);
+    background: var(--panel-inset);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-dialog-choice.is-active {
+    color: var(--text);
+    border-color: var(--accent);
+}
+
+.mm-dialog-choice input {
+    accent-color: var(--accent);
+}
+
+.mm-dialog-choice-order {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.mm-dialog-choice-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mm-dialog-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.mm-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+/* --------------------------------------------------------- playing stage */
+
+/* Closed or open, the stage is a single column. Open at width, the player sits
+ * beside the movie's rail the way the PDF reader sits beside a book. */
+.mm-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.mm-player-wrap {
+    min-width: 0;
+    scroll-margin-top: 84px;
+}
+
+/* The skip strip under a player: two fixed steps and the step setting. The
+ * strip is outside the measured frame, so it never changes the rail's height. */
+.mm-player-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+}
+
+.mm-seek {
+    justify-content: center;
+    min-width: 68px;
+    font-variant-numeric: tabular-nums;
+}
+
+.mm-player-keys {
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+.mm-player-step {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-player-step-select {
+    padding: 6px 9px;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text);
+    background: var(--panel-inset);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+}
+
+.mm-player-step-select:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+/* The episode steps sit left of the skip pair; the settings cluster right. */
+.mm-player-episodes {
+    display: inline-flex;
+    gap: 4px;
+}
+
+.mm-episode-step {
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+.mm-player-volume,
+.mm-player-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--label);
+}
+
+.mm-player-volume input {
+    width: 84px;
+    accent-color: var(--accent);
+}
+
+.mm-player-check {
+    font-size: 12px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.mm-player-check input {
+    accent-color: var(--accent);
+}
+
+@media (min-width: 1181px) {
+    .mm-stage[data-player="open"] {
+        grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    }
+
+    /* The rail is a plain column beside the player, never a sticky scroller. */
+    .mm-stage[data-player="open"] .mm-bento {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        align-self: start;
+        min-width: 0;
+    }
+
+    .mm-stage[data-player="open"] .mm-tile {
+        flex: 0 0 auto;
+        padding: 14px 16px;
+        gap: 10px;
+    }
+
+    /* The player is open beside the tiles, so the hero cover is a compact
+     * thumbnail rather than the full still it used to shade the page with. */
+    .mm-stage[data-player="open"] .mm-hero {
+        grid-template-columns: minmax(96px, 130px) minmax(0, 1fr);
+    }
+
+    .mm-stage[data-player="open"] .mm-detail-title {
+        font-size: clamp(20px, 1.9vw, 27px);
+    }
+}
+
+/* ------------------------------------------------------------- player */
+
+.mm-video {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background: var(--panel-deep);
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    box-shadow: 0 26px 60px -32px rgba(4, 8, 18, 0.95);
+}
+
+/* Video.js fills the frame; the sheet only recolours its chrome so a skin
+ * repaints the controls through the same role tokens. */
+.mm-movie-player {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    font-family: inherit;
+}
+
+.mm-movie-player.video-js .vjs-control-bar {
+    background: var(--scrim);
+}
+
+.mm-movie-player.video-js .vjs-play-progress,
+.mm-movie-player.video-js .vjs-volume-level {
+    background: var(--accent);
+}
+
+.mm-movie-player.video-js:hover .vjs-big-play-button,
+.mm-movie-player.video-js .vjs-big-play-button:focus {
+    background: var(--accent);
+    border-color: var(--accent);
+}
+
+.mm-movie-player.video-js .vjs-big-play-button {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--accent-ink);
+}
+
+.mm-movie-player.video-js .vjs-load-progress div {
+    background: var(--border-strong);
+}
+
+.mm-movie-player.video-js .vjs-menu li.vjs-selected {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+
+/* ------------------------------------------------------------ responsive */
+
+@media (max-width: 980px) {
+    .mm-bento {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas:
+            "ident ident"
+            "facts facts"
+            "file progress";
+    }
+
+    /* The rail moves under the player and stops scrolling as its own box. */
+    .mm-series-stage {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .mm-episode-rail {
+        max-height: none;
+    }
+}
+
+@media (max-width: 720px) {
+    .mm-bento {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+            "ident"
+            "facts"
+            "file"
+            "progress";
+    }
+
+    .mm-hero {
+        grid-template-columns: minmax(110px, 150px) minmax(0, 1fr);
+    }
+
+    .mm-grid {
+        grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    }
+
+    .mm-dialog-options {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
