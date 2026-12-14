@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import {
   closeCollection,
   focusCollection,
+  openCreateFromCollection,
   openDetail,
 } from "../../app/actions";
 import { useStore } from "../../app/store";
@@ -60,6 +61,13 @@ export function CollectionView({ hidden }: CollectionViewProps) {
   const stored = collectionId === null
     ? null
     : collections.find((collection) => collection.id === collectionId) ?? null;
+  const members = useMemo(
+    () =>
+      stored
+        ? sortBySaved(items).filter((item) => item.collectionIds.includes(stored.id))
+        : [],
+    [items, stored]
+  );
   const missing = collectionId !== null && stored === null && libraryStatus === "ready";
 
   const [name, setName] = useState(stored?.name ?? "");
@@ -237,6 +245,20 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               >
                 {stored ? "Save changes" : "Create collection"}
               </button>
+              {stored ? (
+                <button
+                  type="button"
+                  className="fav-edit"
+                  id="collectionCreate"
+                  disabled={members.length === 0}
+                  title="Open Create with up to five works from this collection"
+                  onClick={() =>
+                    openCreateFromCollection(members, stored.name, members.length)
+                  }
+                >
+                  Create from this
+                </button>
+              ) : null}
               {saved ? <span className="coll-saved" role="status">Saved</span> : null}
             </div>
             {error ? (

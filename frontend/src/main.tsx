@@ -12,6 +12,7 @@ import "./styles/mybooks.css";
 import "./styles/mymovies.css";
 import "./styles/library-bar.css";
 import "./styles/searches.css";
+import "./styles/create.css";
 import "./styles/music-prototype.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App";

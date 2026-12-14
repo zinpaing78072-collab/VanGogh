@@ -11,14 +11,17 @@ import {
   escapeMyGames,
   escapeMyMovies,
   escapeProfile,
+  openCreate,
   openFavorites,
   openLibrary,
   openMyBooks,
   openMyGames,
   openMyMovies,
   openMyMusic,
+  openProjects,
   openSearches,
   openSettings,
+  guardCreateExit,
 } from "./actions";
 import { navDomain, navHome } from "./navigation";
 import { useStore } from "./store";
@@ -29,8 +32,11 @@ import { useDetail } from "../hooks/useDetail";
 import { useHome } from "../hooks/useHome";
 import { useLibrary } from "../hooks/useLibrary";
 import { useSavedSearches } from "../hooks/useSavedSearches";
+import { useCreate } from "../hooks/useCreate";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
+import { useAccount } from "../hooks/useAccount";
+import { AccountGate } from "../components/account/AccountGate";
 import { Sidebar } from "../components/shell/Sidebar";
 import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
@@ -47,6 +53,12 @@ import { myMusicPlayer } from "../components/mymusic/transport";
 import { HiatusScreen } from "../components/hiatus/HiatusScreen";
 import { MyMusicView } from "../components/mymusic/MyMusicView";
 import { MyGamesView } from "../components/mygames/MyGamesView";
+import { CreateView } from "../components/create/CreateView";
+import { ProjectsView } from "../components/create/ProjectsView";
+import { ProjectView } from "../components/create/ProjectView";
+import { ArtifactView } from "../components/create/ArtifactView";
+import { ConceptFolderDialog } from "../components/create/ConceptFolderDialog";
+import { CreateDiscardDialog } from "../components/create/CreateDiscardDialog";
 import { MyBooksView } from "../components/mybooks/MyBooksView";
 import { MyMoviesView } from "../components/mymovies/MyMoviesView";
 import { MovieDetailView } from "../components/detail/movie/MovieDetailView";
@@ -56,6 +68,29 @@ import { GameDetailView } from "../components/detail/game/GameDetailView";
 import { cn } from "../lib/cn";
 
 export function App() {
+  const status = useStore((state) => state.account.status);
+  // The launch read. Nothing below the gate mounts until it settles.
+  useAccount();
+
+  return (
+    <>
+      <div className="backdrop" aria-hidden="true">
+        <div className="sky" />
+      </div>
+      <div className="veil" aria-hidden="true" />
+
+      {status === "signed-in" ? <Shell /> : <AccountGate />}
+    </>
+  );
+}
+
+/**
+ * The signed-in app: sidebar, header and the views. It is a child of `App`, not
+ * the same component, so the gate can hold the screen without any shell hook
+ * mounting — `useContent`, `useHome`, `useLibrary`, `useArtwork`, `useDetail`
+ * and the Escape bindings all start only once the account is signed in.
+ */
+function Shell() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
   const detailReturn = useStore((state) => state.detailReturn);
@@ -97,6 +132,8 @@ export function App() {
   useLibrary();
   // One saved-search read per page load: the list and the sidebar count.
   useSavedSearches();
+  // Create's project list and its generation drains.
+  useCreate();
 
   useEscape(closeSettings, view === "settings");
   // Profile's Escape is two-stage: close the editor, then the page.
@@ -143,30 +180,31 @@ export function App() {
           activeDomain={domain}
           view={view}
           homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
-          onHome={navHome}
-          onSelect={navDomain}
-          onSettings={openSettings}
-          onLibrary={openLibrary}
-          onFavorites={openFavorites}
-          onMyMusic={openMyMusic}
-          onMyGames={openMyGames}
-          onMyBooks={openMyBooks}
-          onMyMovies={openMyMovies}
-          onSearches={openSearches}
-          onHiatus={enterHiatus}
+          onHome={() => guardCreateExit(navHome)}
+          onSelect={(key) => guardCreateExit(() => navDomain(key))}
+          onSettings={() => guardCreateExit(openSettings)}
+          onLibrary={(favoritesOnly) => guardCreateExit(() => openLibrary(favoritesOnly))}
+          onFavorites={() => guardCreateExit(openFavorites)}
+          onMyMusic={() => guardCreateExit(openMyMusic)}
+          onMyGames={() => guardCreateExit(openMyGames)}
+          onMyBooks={() => guardCreateExit(openMyBooks)}
+          onMyMovies={() => guardCreateExit(openMyMovies)}
+          onSearches={() => guardCreateExit(openSearches)}
+          onHiatus={() => guardCreateExit(enterHiatus)}
+          onCreate={openCreate}
+          onProjects={openProjects}
           searchesCount={searchesCount}
         />
 
         <div className="main-column">
-          {/* My Music, My Games, My Books and My Movies own the full column;
-              My Searches is a library destination too: the search box steps
-              aside there. Every other view keeps the app header. */}
+          {/* My Music, My Games, My Books and My Movies own the full column and
+              their own library bar. Every other view keeps the app header; the
+              header itself narrows to the search box on a library page and to
+              the quick actions on Settings and Create. */}
           {view !== "mymusic" &&
             view !== "mygames" &&
             view !== "mybooks" &&
-            view !== "mymovies" &&
-            view !== "searches" &&
-            view !== "searchset" && <Header domain={domain} />}
+            view !== "mymovies" && <Header domain={domain} />}
 
           <HomeView hidden={view !== "home"} />
 
@@ -189,6 +227,14 @@ export function App() {
           <MySearchesView hidden={view !== "searches"} />
 
           <SavedSearchView hidden={view !== "searchset"} />
+
+          <CreateView hidden={view !== "create"} />
+
+          <ProjectsView hidden={view !== "projects"} />
+
+          <ProjectView hidden={view !== "project"} />
+
+          <ArtifactView hidden={view !== "artifact"} />
 
           <SettingsView hidden={view !== "settings"} />
 
@@ -232,6 +278,8 @@ export function App() {
       </div>
 
       <FloatingPlayer />
+      <CreateDiscardDialog />
+      <ConceptFolderDialog />
 
       {hiatusActive ? <HiatusScreen /> : null}
     </>

@@ -1,12 +1,17 @@
 import { DOMAINS } from "../bridge/domains";
-import type { HomeSet, SongLyricsReply } from "../bridge/types";
+import type { AccountReply, AccountView, HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
-import { emptyBrowse, getState, setState } from "./store";
+import { emptyArtifact, emptyBrowse, getState, setState } from "./store";
 import type {
+  AccountState,
   AnySession,
   AppState,
   BrowseState,
   Collection,
+  CreateConcept,
+  CreateKind,
+  CreateProject,
+  CreateSeedRef,
   DetailState,
   DomainKey,
   HomeRowState,
@@ -17,6 +22,7 @@ import type {
   LocalGame,
   LocalMovie,
   ProfileFields,
+  ProfileState,
   QueryKind,
   SavedSearch,
   Sessions,
@@ -1035,16 +1041,23 @@ export function cancelProfileEdit(): void {
 export function saveProfileEdit(fields: ProfileFields): void {
   setState((state) => {
     if (!state.profile.editing) return state;
+    const name = fields.name.trim() || state.profile.name;
     return {
       ...state,
       profile: {
         ...state.profile,
-        name: fields.name.trim() || state.profile.name,
+        name,
         username: fields.username.trim() || state.profile.username,
         email: fields.email.trim() || state.profile.email,
         photo: fields.photo,
         editing: false,
       },
+      // The signed-in identity is what the profile header paints, so a rename
+      // has to reach the account user too. Slice 3 replaces this session-scoped
+      // patch with a real rename command; until then the edit lives in memory.
+      account: state.account.user
+        ? { ...state.account, user: { ...state.account.user, name } }
+        : state.account,
     };
   });
 }
@@ -1372,3 +1385,984 @@ export function activeSession(): AnySession {
   const state = getState();
   return state.sessions[state.activeDomain];
 }
+
+// ------------------------------------------------------------------- account
+
+function patchAccount(
+  state: AppState,
+  patch: (account: AccountState) => AccountState
+): AppState {
+  const account = patch(state.account);
+  return account === state.account ? state : { ...state, account };
+}
+
+/**
+ * The launch read (or the error card's Retry) is in flight. `busy` clears here
+ * because a load supersedes any in-flight submit and no drain is left to clear
+ * the form's button.
+ */
+export function startAccountLoad(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "loading",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+// --------------------------------------------------------------------- create
+
+/** A saved work as a seed: title, year and whatever metadata already exists. */
+export function seedFromLibraryItem(item: LibraryItem): CreateSeedRef {
+  return {
+    id: itemKey(item),
+    title: item.title,
+    form: item.form,
+    year: item.year,
+    meta: item.meta,
+    overview: item.overview,
+    fields: [],
+  };
+}
+
+/** A finished concept as a seed: its title and every recognised field. */
+export function seedFromConcept(concept: CreateConcept): CreateSeedRef {
+  return {
+    id: `concept:${concept.path}`,
+    title: concept.title,
+    form: "concept",
+    year: 0,
+    meta: concept.kind,
+    overview: "",
+    fields: concept.fields,
+    conceptPath: concept.path,
+  };
+}
+
+function patchCreate(state: AppState, patch: (create: AppState["create"]) => AppState["create"]): AppState {
+  const create = patch(state.create);
+  return create === state.create ? state : { ...state, create };
+}
+
+const CREATE_LIMIT = 5;
+
+/**
+ * A document with unsaved edits may not be left silently. The whole artifact
+ * is one save unit, so one prompt covers every exit (sidebar, breadcrumb, a
+ * link to another concept).
+ */
+let pendingCreateExit: (() => void) | null = null;
+
+export function guardCreateExit(next: () => void): void {
+  const state = getState();
+  if (state.view === "artifact" && state.create.artifact.dirty) {
+    pendingCreateExit = next;
+    setState((current) =>
+      patchCreate(current, (create) => ({ ...create, discardOpen: true }))
+    );
+    return;
+  }
+  next();
+}
+
+export function cancelCreateDiscard(): void {
+  pendingCreateExit = null;
+  setState((state) =>
+    state.create.discardOpen
+      ? patchCreate(state, (create) => ({ ...create, discardOpen: false }))
+      : state
+  );
+}
+
+export function confirmCreateDiscard(): void {
+  const next = pendingCreateExit;
+  pendingCreateExit = null;
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      discardOpen: false,
+      artifact: { ...create.artifact, dirty: false },
+    }))
+  );
+  next?.();
+}
+
+/** Create's run sheet. Guarded so a dirty artifact asks before leaving. */
+export function openCreate(options?: {
+  seeds?: CreateSeedRef[];
+  notice?: string;
+  noticeKind?: string;
+}): void {
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        seeds: options?.seeds ? options.seeds.slice(0, CREATE_LIMIT) : create.seeds,
+        notice: options?.notice ?? (options?.seeds ? create.notice : ""),
+        noticeKind: options?.noticeKind ?? (options?.seeds ? create.noticeKind : ""),
+      })),
+      view: "create",
+    }))
+  );
+}
+
+/**
+ * The signed-in account is the identity the profile page edits, so the sketch's
+ * name, email and start date move with it. Without this the header paints the
+ * account while Edit Profile prefills the old fixture, and a save would write
+ * the fixture name back over the account. The username and photo stay the
+ * sketch's until slice 3 wires real profile commands.
+ */
+function profileFromAccount(profile: ProfileState, account: AccountView): ProfileState {
+  return {
+    ...profile,
+    name: account.name || profile.name,
+    email: account.email || profile.email,
+    createdAt: Number.isFinite(account.createdAt)
+      ? new Date(account.createdAt * 1000).toISOString()
+      : profile.createdAt,
+  };
+}
+
+/** Enter the shell for {@code user}: the gate slides away and the sketch aligns. */
+function signedIn(state: AppState, user: AccountView): AppState {
+  return {
+    ...state,
+    account: {
+      ...state.account,
+      status: "signed-in",
+      user,
+      error: null,
+      notice: "",
+      busy: false,
+    },
+    profile: profileFromAccount(state.profile, user),
+  };
+}
+
+/** `loadAccount` settled: paint the gate screen the Java side chose. */
+export function finishAccountLoad(reply: AccountReply): void {
+  setState((state) => {
+    const account = state.account;
+    switch (reply.status) {
+      case "ok":
+        return reply.account
+          ? signedIn(state, reply.account)
+          : {
+              ...state,
+              account: {
+                ...account,
+                status: "error",
+                error: "The account reply carried no user.",
+                busy: false,
+              },
+            };
+      case "signup":
+        return {
+          ...state,
+          account: { ...account, status: "signup", user: null, error: null, busy: false },
+        };
+      case "signed-out":
+        return {
+          ...state,
+          account: { ...account, status: "signed-out", user: null, error: null, busy: false },
+        };
+      case "error":
+        return {
+          ...state,
+          account: {
+            ...account,
+            status: "error",
+            error: reply.error || "Could not read the account.",
+            busy: false,
+          },
+        };
+      default:
+        return {
+          ...state,
+          account: {
+            ...account,
+            status: "error",
+            error: "Unexpected account reply: " + reply.status,
+            busy: false,
+          },
+        };
+    }
+  });
+}
+
+/** A form submit started: disable its button and clear the last message. */
+export function startAccountBusy(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      busy: true,
+      error: null,
+      notice: "",
+    }))
+  );
+}
+
+/** A form submit failed. The screen stays; the message sits under the fields. */
+export function failAccount(error: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({ ...account, error, busy: false }))
+  );
+}
+
+/** The code went out for a first-run signup: keep the address on the form. */
+export function accountSignUpSent(email: string, notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "verify",
+      pendingEmail: email,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** The mailed code was correct: the shell may mount. */
+export function accountConfirmed(user: AccountView): void {
+  setState((state) => signedIn(state, user));
+}
+
+/**
+ * A claimed profile with no session: the gate's sign-in form. Signing out lands
+ * here too, so the half-finished signup state goes with the session.
+ */
+export function accountSignedOut(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+export function openProjects(): void {
+  guardCreateExit(() =>
+    setState((state) => (state.view === "projects" ? state : { ...state, view: "projects" }))
+  );
+}
+
+export function openProject(name: string): void {
+  if (!name) return;
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        projectName: name,
+        filterKind: "all",
+      })),
+      view: "project",
+    }))
+  );
+}
+
+/** Open one concept file. The artifact view reloads it from disk. */
+export function openArtifact(path: string): void {
+  if (!path) return;
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        artifact: {
+          status: "loading",
+          path,
+          concept: null,
+          dirty: false,
+          conflict: false,
+          adjustBusy: false,
+          adjustGeneration: 0,
+          adjustNote: "",
+          error: null,
+          notice: "",
+        },
+      })),
+      view: "artifact",
+    }))
+  );
+}
+
+/** The Favorites collection bridge: up to five works ticked, the rest named. */
+export function openCreateFromCollection(
+  items: LibraryItem[],
+  collectionTitle: string,
+  total: number
+): void {
+  const seeds = items.slice(0, CREATE_LIMIT).map(seedFromLibraryItem);
+  const remainder = Math.max(0, total - seeds.length);
+  openCreate({
+    seeds,
+    notice:
+      remainder > 0
+        ? `${remainder} more in “${collectionTitle}” — swap seeds in the picker.`
+        : `Loaded ${seeds.length} ${seeds.length === 1 ? "work" : "works"} from “${collectionTitle}”.`,
+    noticeKind: "collection",
+  });
+}
+
+/**
+ * One guarded entry into the run sheet, so a dirty artifact asks before the
+ * destination also changes behind the prompt.
+ */
+function openCreateAt(patch: (create: AppState["create"]) => AppState["create"]): void {
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, patch),
+      view: "create",
+    }))
+  );
+}
+
+/** A resend landed: stay on the code screen and say what happened. */
+export function accountNotice(notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+/** A blank new-project name, for the Projects screen's New project button. */
+export function beginNewCreateProject(): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    failure: null,
+  }));
+}
+
+/** Start a creation already pointed at an existing project. */
+export function beginCreateInProject(name: string): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    failure: null,
+  }));
+}
+
+/** A project shelf's empty slot: same project, template preselected. */
+export function beginCreateInProjectKind(name: string, kind: CreateKind): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    template: kind,
+    failure: null,
+  }));
+}
+
+/** Add a finished concept as a seed and preselect its project. */
+export function startCreateFromConcept(concept: CreateConcept): void {
+  guardCreateExit(() =>
+    setState((state) => {
+      const id = `concept:${concept.path}`;
+      const exists = state.create.seeds.some((seed) => seed.id === id);
+      const full = state.create.seeds.length >= CREATE_LIMIT;
+      const seeds =
+        exists || full ? state.create.seeds : [...state.create.seeds, seedFromConcept(concept)];
+      const notice = exists
+        ? "Already a seed."
+        : full
+          ? "Five seeds maximum."
+          : `Added “${concept.title}” as a seed.`;
+      return {
+        ...patchCreate(state, (create) => ({
+          ...create,
+          seeds,
+          destination: concept.project,
+          existingProject: true,
+          newProjectName: "",
+          lastUsed: concept.project,
+          notice,
+          noticeKind: exists ? "" : full ? "limit" : "concept",
+        })),
+        view: "create",
+      };
+    })
+  );
+}
+
+export function startCreateLoad(): void {
+  setState((state) =>
+    state.create.status === "loading"
+      ? state
+      : patchCreate(state, (create) => ({ ...create, status: "loading", error: null }))
+  );
+}
+
+export function finishCreateLoad(
+  root: string,
+  defaultRoot: string,
+  projects: CreateProject[]
+): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      let destination = create.destination;
+      let existingProject = create.existingProject;
+      if (!destination && !create.newProjectName && projects.length > 0) {
+        const preferred =
+          projects.find((project) => project.name === create.lastUsed) ?? projects[0]!;
+        destination = preferred.name;
+        existingProject = true;
+      }
+      if (destination && !projects.some((project) => project.name === destination)) {
+        destination = "";
+        existingProject = false;
+      }
+      return {
+        ...create,
+        status: "ready",
+        root,
+        defaultRoot,
+        projects,
+        destination,
+        existingProject,
+        error: null,
+      };
+    })
+  );
+}
+
+export function failCreateLoad(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      status: "error",
+      error,
+      projects: [],
+    }))
+  );
+}
+
+/**
+ * Back from the code screen. There is no `clearPending` command in this slice:
+ * the next `requestSignUp` replaces the Java-side pending signup, so only the
+ * page's copy of the address is dropped.
+ */
+export function accountBackToSignUp(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signup",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+/**
+ * The chosen folder is not on disk. Deliberately not an empty list: an empty
+ * folder is a normal start, a missing one is not, and the page has to say which
+ * folder went missing instead of offering a fresh library.
+ */
+export function failCreateUnavailable(
+  root: string,
+  defaultRoot: string,
+  error: string | null
+): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      status: "unavailable",
+      root,
+      defaultRoot,
+      error,
+      projects: [],
+      destination: "",
+      existingProject: false,
+    }))
+  );
+}
+
+/** A picked folder, waiting for the confirm that explains what a switch does. */
+export function openRootConfirm(path: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      rootConfirm: path,
+      rootError: path ? "" : create.rootError,
+    }))
+  );
+}
+
+export function cancelRootConfirm(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.rootConfirm
+        ? { ...create, rootConfirm: "", rootError: "" }
+        : create
+    )
+  );
+}
+
+/** A refused pick: the message sits under the folder control until it is fixed. */
+export function failRootPick(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, rootConfirm: "", rootError: error }))
+  );
+}
+
+/** An open artifact belongs to the folder it was opened under: a switch closes it. */
+export function closeCreateArtifact(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.path === "" ? create : { ...create, artifact: emptyArtifact() }
+    )
+  );
+}
+
+/** Run `next` after the dirty prompt is answered; Keep editing abandons it. */
+export function discardThen(next: () => void): void {
+  pendingCreateExit = next;
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.discardOpen ? create : { ...create, discardOpen: true }
+    )
+  );
+}
+
+export function setCreateTemplate(kind: CreateKind): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.template === kind ? create : { ...create, template: kind, failure: null }
+    )
+  );
+}
+
+export function setCreateAngle(angle: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => (create.angle === angle ? create : { ...create, angle }))
+  );
+}
+
+export function setCreateLanguage(language: AppState["create"]["language"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.language === language ? create : { ...create, language }
+    )
+  );
+}
+
+export function setCreateSeedFilter(filter: AppState["create"]["seedFilter"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.seedFilter === filter ? create : { ...create, seedFilter: filter }
+    )
+  );
+}
+
+export function toggleCreateSeed(seed: CreateSeedRef): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const at = create.seeds.findIndex((picked) => picked.id === seed.id);
+      if (at >= 0) {
+        return {
+          ...create,
+          seeds: create.seeds.filter((picked) => picked.id !== seed.id),
+          notice: "",
+          noticeKind: "",
+        };
+      }
+      if (create.seeds.length >= CREATE_LIMIT) {
+        return { ...create, notice: "Five seeds maximum.", noticeKind: "limit" };
+      }
+      return {
+        ...create,
+        seeds: [...create.seeds, seed],
+        notice: "",
+        noticeKind: "",
+        failure: null,
+      };
+    })
+  );
+}
+
+export function removeCreateSeed(id: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      seeds: create.seeds.filter((seed) => seed.id !== id),
+      notice: "",
+      noticeKind: "",
+    }))
+  );
+}
+
+export function addTypedCreateSeed(text: string): void {
+  const title = text.trim();
+  if (!title) return;
+  setState((state) =>
+    patchCreate(state, (create) => {
+      if (create.seeds.length >= CREATE_LIMIT) {
+        return { ...create, notice: "Five seeds maximum.", noticeKind: "limit" };
+      }
+      const id = `typed:${Date.now()}:${create.seeds.length}`;
+      return {
+        ...create,
+        seeds: [...create.seeds, { id, title, form: "typed", year: 0, meta: "", overview: "", fields: [] }],
+        notice: "",
+        noticeKind: "",
+        failure: null,
+      };
+    })
+  );
+}
+
+export function setCreateDestination(name: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      destination: name,
+      existingProject: true,
+      newProjectName: "",
+      lastUsed: name,
+    }))
+  );
+}
+
+/** A new project name: no folder exists until the first concept is written. */
+export function setCreateNewProject(name: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      newProjectName: name,
+      destination: "",
+      existingProject: false,
+      notice: "",
+    }))
+  );
+}
+
+export function clearCreateNewProject(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, newProjectName: "" }))
+  );
+}
+
+export function setCreateNotice(notice: string, noticeKind = ""): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.notice === notice && create.noticeKind === noticeKind
+        ? create
+        : { ...create, notice, noticeKind }
+    )
+  );
+}
+
+export function dismissCreateNotice(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.notice || create.noticeKind
+        ? { ...create, notice: "", noticeKind: "" }
+        : create
+    )
+  );
+}
+
+export function startCreateGeneration(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      generating: true,
+      failure: null,
+      notice: "",
+    }))
+  );
+}
+
+export function setCreateGeneration(generation: number): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, generation }))
+  );
+}
+
+/** The drain's done: the file already exists, so show its artifact. */
+export function finishCreateGeneration(concept: CreateConcept): void {
+  setState((state) => ({
+    ...patchCreate(state, (create) => ({
+      ...create,
+      generating: false,
+      failure: null,
+      destination: concept.project,
+      existingProject: true,
+      newProjectName: "",
+      lastUsed: concept.project,
+      artifact: {
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        adjustBusy: false,
+        adjustGeneration: 0,
+        adjustNote: "",
+        error: null,
+        notice: `Saved to ${concept.project}.`,
+      },
+    })),
+    view: "artifact",
+  }));
+}
+
+export function failCreateGeneration(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      generating: false,
+      failure: error,
+    }))
+  );
+}
+
+export function setCreateFilter(filter: AppState["create"]["filterKind"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.filterKind === filter ? create : { ...create, filterKind: filter }
+    )
+  );
+}
+
+// ---------------------------------------------------------------- artifact
+
+export function finishArtifactLoad(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        error: null,
+        notice: "",
+      },
+    }))
+  );
+}
+
+export function failArtifactLoad(error: string, vanished = false): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: vanished ? "vanished" : "error",
+        concept: vanished ? null : create.artifact.concept,
+        error,
+        dirty: false,
+      },
+    }))
+  );
+}
+
+export function markArtifactDirty(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.dirty
+        ? create
+        : { ...create, artifact: { ...create.artifact, dirty: true } }
+    )
+  );
+}
+
+export function setArtifactConflict(conflict: boolean): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, conflict },
+    }))
+  );
+}
+
+export function finishArtifactSave(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        error: null,
+        notice: `Saved to ${concept.project}.`,
+      },
+    }))
+  );
+}
+
+export function failArtifactSave(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, error },
+    }))
+  );
+}
+
+export function setArtifactNotice(notice: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, notice },
+    }))
+  );
+}
+
+export function setAdjustNote(note: string): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.adjustNote === note
+        ? create
+        : { ...create, artifact: { ...create.artifact, adjustNote: note } }
+    )
+  );
+}
+
+export function startArtifactAdjust(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustBusy: true, error: null, notice: "" },
+    }))
+  );
+}
+
+export function finishArtifactAdjust(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        adjustBusy: false,
+        adjustGeneration: 0,
+        adjustNote: "",
+        error: null,
+        notice: "Saved · just now",
+      },
+    }))
+  );
+}
+
+export function failArtifactAdjust(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustBusy: false, error },
+    }))
+  );
+}
+
+export function setArtifactAdjustGeneration(generation: number): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustGeneration: generation },
+    }))
+  );
+}
+
+/**
+ * Inline edits keep the whole artifact in one place: the loaded concept is
+ * replaced field by field, and the dirty flag is the page's only save prompt.
+ */
+export function updateArtifactField(label: string, value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      const fields = concept.fields.slice();
+      const at = fields.findIndex(
+        (field) => field.label.toLowerCase() === label.toLowerCase()
+      );
+      const next = value.trim();
+      if (at >= 0) {
+        if (next) {
+          fields[at] = { label: fields[at]!.label, value };
+        } else {
+          fields.splice(at, 1);
+        }
+      } else if (next) {
+        fields.push({ label, value });
+      }
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, fields },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+
+export function updateArtifactProse(index: number, value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      const prose = concept.prose.slice();
+      while (prose.length <= index) prose.push("");
+      prose.splice(index, 1, value);
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, prose },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+
+export function updateArtifactRaw(value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, raw: value },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+

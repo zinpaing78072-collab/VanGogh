@@ -1,0 +1,30 @@
+# VanGogh mail settings — example, safe to commit.
+#
+# Copy this file to the per-user location:
+#   macOS/Linux : ~/.van-gogh/mail.conf
+#   Windows     : %USERPROFILE%\.van-gogh\mail.conf
+#
+# Or run the setup script, which writes it for you:
+#   macOS/Linux : scripts/setup-mail.sh
+#   Windows     : powershell -ExecutionPolicy Bypass -File scripts\setup-mail.ps1
+#
+# Then check the login without sending mail:
+#   node scripts/check-smtp.mjs
+#
+# The app password comes from https://myaccount.google.com/apppasswords — the
+# Google account needs 2-Step Verification, and the avatar on that page must be
+# the address in smtpUser. Gmail shows it as four groups of four; the spaces are
+# stripped by both the app and the check script.
+
+# Required. SMTP is the only transport the app ships; there is no API key.
+smtpHost = smtp.gmail.com
+smtpPort = 587
+smtpTls = starttls
+
+# Required. The mailbox that sends the signup code.
+smtpUser = you@gmail.com
+smtpPassword = abcd efgh ijkl mnop
+
+# Optional. Defaults to smtpUser; keep it equal unless smtpUser is a verified
+# alias. Google rewrites From to the authenticated address otherwise.
+from = you@gmail.com

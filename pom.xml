@@ -64,6 +64,13 @@
             <artifactId>password4j</artifactId>
             <version>1.8.4</version>
         </dependency>
+        <!-- Mail: SMTP only, so a local Mailpit sink and a real provider share
+             one sender. Angus is the Jakarta Mail implementation. -->
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>2.0.5</version>
+        </dependency>
         <!-- Storage: jOOQ OSS supports SQLite since 3.19. The generated schema
              classes are produced from the Flyway-built database (see build). -->
         <dependency>

@@ -1,7 +1,14 @@
 import type {
+  AccountView,
   Book,
   BookDetail,
   Collection,
+  ConceptField,
+  CreateConcept,
+  CreateConceptSummary,
+  CreateKind,
+  CreateLanguage,
+  CreateProject,
   Game,
   GameDetail,
   HomeSeed,
@@ -41,6 +48,12 @@ export type {
   LocalMovieFile,
   LocalMovieKind,
   SavedSearch,
+  CreateConcept,
+  CreateConceptSummary,
+  CreateKind,
+  CreateLanguage,
+  CreateProject,
+  ConceptField,
 };
 
 export type DomainKey = "movie" | "music" | "book" | "game";
@@ -65,7 +78,11 @@ export type ViewKind =
   | "mybooks"
   | "mymovies"
   | "searches"
-  | "searchset";
+  | "searchset"
+  | "create"
+  | "projects"
+  | "project"
+  | "artifact";
 
 export type Status = "idle" | "loading" | "ready" | "error";
 
@@ -143,6 +160,22 @@ export interface ProfileFields {
   username: string;
   email: string;
   photo: string | null;
+}
+
+/**
+ * The account gate's slice. `status` is the screen: the launch read starts
+ * `loading`, then settles on the gate's four outcomes; the forms move it
+ * `signup` → `verify` → `signed-in`. `pendingEmail` is the address the mailed
+ * code went to, kept here because the code screen outlives a re-render.
+ * `busy` disables the active form's submit while its drain runs.
+ */
+export interface AccountState {
+  status: "loading" | "signed-in" | "signup" | "verify" | "signed-out" | "error";
+  user: AccountView | null;
+  pendingEmail: string;
+  error: string | null;
+  notice: string;
+  busy: boolean;
 }
 
 /** The queue's two filter axes; "all" is the unfiltered end of each. */export type LibraryStatusFilter = "all" | LibraryStatus;
@@ -282,6 +315,76 @@ export interface SearchesState {
   notice: string;
 }
 
+/** One picked seed; a saved work, a typed line, or a finished concept. */
+export interface CreateSeedRef {
+  id: string;
+  title: string;
+  /** movie | music | book | game | typed | concept */
+  form: string;
+  year: number;
+  meta: string;
+  overview: string;
+  fields: ConceptField[];
+  /** Set on a concept seed, so the page can preselect its project. */
+  conceptPath?: string;
+}
+
+/** The open artifact: one whole-file save unit with its conflict guard. */
+export interface CreateArtifactState {
+  status: Status | "vanished";
+  path: string;
+  concept: CreateConcept | null;
+  dirty: boolean;
+  conflict: boolean;
+  /** An Adjust request is in flight; every field is locked meanwhile. */
+  adjustBusy: boolean;
+  adjustGeneration: number;
+  adjustNote: string;
+  error: string | null;
+  notice: string;
+}
+
+/**
+ * Create and Projects. The run sheet keeps the picked seeds, template, angle
+ * and destination across navigation; the artifact slice carries the open file
+ * and the page's unsaved-changes state.
+ */
+export interface CreateState {
+  /** `unavailable` means the chosen concept folder is not on disk. */
+  status: Status | "unavailable";
+  projects: CreateProject[];
+  /** The folder concepts live in. */
+  root: string;
+  /** The folder used when nothing was chosen. */
+  defaultRoot: string;
+  /** A picked folder waiting for the confirm; empty when the dialog is closed. */
+  rootConfirm: string;
+  /** Why the last folder change was refused. */
+  rootError: string;
+  error: string | null;
+  seeds: CreateSeedRef[];
+  template: CreateKind | null;
+  angle: string;
+  /** The prose language for the next run; `my` writes Burmese. */
+  language: CreateLanguage;
+  /** An existing project folder, or the name of one the first concept makes. */
+  destination: string;
+  existingProject: boolean;
+  newProjectName: string;
+  lastUsed: string;
+  seedFilter: "all" | LibraryForm;
+  notice: string;
+  noticeKind: string;
+  generating: boolean;
+  generation: number;
+  failure: string | null;
+  artifact: CreateArtifactState;
+  filterKind: "all" | CreateKind;
+  /** The project screen currently open; empty when none. */
+  projectName: string;
+  discardOpen: boolean;
+}
+
 export interface AppState {
   activeDomain: DomainKey;
   view: ViewKind;
@@ -305,10 +408,13 @@ export interface AppState {
   searchesScroll: number;
   searchSetScroll: number;
   profile: ProfileState;
+  /** The gate's screen and the one signup in flight. */
+  account: AccountState;
   library: LibraryState;
   home: HomeState;
   myGames: MyGamesState;
   myBooks: MyBooksState;
   myMovies: MyMoviesState;
   searches: SearchesState;
+  create: CreateState;
 }

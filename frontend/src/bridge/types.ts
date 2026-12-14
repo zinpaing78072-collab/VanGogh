@@ -13,6 +13,7 @@
  *           LyricsLine.java, RelatedSong.java
  *   vangogh/book/Book.java, BookDetail.java
  *   vangogh/controller/*Controller.java (the reply wrappers)
+ *   vangogh/controller/AccountReply.java
  *   vangogh/llm/LlmConfig.java, vangogh/theme/ThemeConfig.java
  */
 
@@ -388,6 +389,36 @@ export interface HomeSaveReply {
   art: Record<string, string>;
 }
 
+// -------------------------------------------------------------------- account
+
+/**
+ * vangogh/controller/AccountReply.java — the gate's screen string. `ok` carries
+ * the account and `code-sent` the notice; `pending` only ever comes from
+ * `pollSignUp` while its worker is still running.
+ */
+export type AccountStatus =
+  "pending" | "ok" | "code-sent" | "signup" | "signed-out" | "error";
+
+/** vangogh/controller/AccountReply.java AccountView — no secret is part of it. */
+export interface AccountView {
+  id: number;
+  name: string;
+  email: string;
+  /** Epoch seconds (the database's `created_at`), Java's `long`. */
+  createdAt: number;
+}
+
+/**
+ * vangogh/controller/AccountReply.java — one answer for every account command.
+ * Gson emits JSON null for absent fields, so everything optional is `| null`.
+ */
+export interface AccountReply {
+  status: AccountStatus;
+  error: string | null;
+  account: AccountView | null;
+  notice: string | null;
+}
+
 // ------------------------------------------------------------ saved searches
 
 /** Where a saved search ran: Home's four shelves, or one form tab's shelf. */
@@ -626,6 +657,143 @@ export interface LocalGameDropReply {
   error: string | null;
   /** The resolved absolute path, or null when the page should open the picker. */
   path: string | null;
+}
+
+// --------------------------------------------------------------------- create
+
+/** The five fixed templates; mirrors vangogh/create/ConceptKind.java. */
+export type CreateKind = "world" | "faction" | "character" | "storyline" | "conflict";
+
+/**
+ * The language a concept's prose is written in; mirrors
+ * vangogh/create/ConceptLanguage.java. Labels and titles stay English.
+ */
+export type CreateLanguage = "en" | "my";
+
+/** vangogh/create/ConceptField.java */
+export interface ConceptField {
+  label: string;
+  value: string;
+}
+
+/**
+ * One seed sent with a run. Saved works carry the catalogue fields the app
+ * already stores; a typed seed carries only its text; a concept seed carries
+ * its fields.
+ */
+export interface CreateSeed {
+  title: string;
+  form: string;
+  year: number;
+  meta: string;
+  overview: string;
+  fields: ConceptField[];
+}
+
+/** vangogh/create/Concept.java */
+export interface CreateConcept {
+  /** Relative to the VanGogh root, forward slashes. */
+  path: string;
+  project: string;
+  kind: CreateKind;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  /** Non-empty only when no template label was recognised: raw Markdown. */
+  raw: string;
+  seeds: string[];
+  angle: string;
+  created: string;
+  /** The prose language; English when the file predates the key. */
+  language: CreateLanguage;
+  /** Epoch millis, the save conflict guard. */
+  modified: number;
+}
+
+/** vangogh/create/ConceptSummary.java */
+export interface CreateConceptSummary {
+  path: string;
+  kind: CreateKind;
+  title: string;
+  excerpt: string;
+  fieldCount: number;
+  created: string;
+  modified: number;
+}
+
+/** vangogh/create/Project.java */
+export interface CreateProject {
+  name: string;
+  modified: number;
+  concepts: CreateConceptSummary[];
+}
+
+/** vangogh/create/ProjectsReply.java */
+export interface ProjectsReply {
+  status: string;
+  error: string | null;
+  /** The folder concepts live in; empty when it could not be read. */
+  root: string;
+  /** The folder used when nothing was chosen, for the "use the default" reset. */
+  defaultRoot: string;
+  projects: CreateProject[];
+}
+
+/** vangogh/create/RootReply.java */
+export interface RootReply {
+  status: string;
+  error: string | null;
+  root: string;
+  defaultRoot: string;
+}
+
+/** vangogh/create/CreateReply.java */
+export interface CreateReply {
+  generation: number;
+  status: DrainStatus;
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ConceptReply.java */
+export interface ConceptReply {
+  status: "ok" | "conflict" | "vanished" | "error";
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ActionReply.java */
+export interface ActionReply {
+  status: string;
+  error: string | null;
+  path: string;
+}
+
+/** vangogh/create/CreateDraft.java */
+export interface CreateDraft {
+  kind: CreateKind;
+  seeds: CreateSeed[];
+  angle: string;
+  language: CreateLanguage;
+  destination: string;
+  existingProject: boolean;
+}
+
+/** vangogh/create/AdjustDraft.java */
+export interface AdjustDraft {
+  path: string;
+  note: string;
+}
+
+/** vangogh/create/SaveDraft.java */
+export interface SaveDraft {
+  path: string;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  raw: string;
+  expectedModified: number;
+  force: boolean;
 }
 
 // ------------------------------------------------------------------ local books
@@ -1027,9 +1195,34 @@ export interface CommandMap {
     reply: HomeSaveReply;
   };
 
+  // account
+  loadAccount: { args: Record<string, never>; reply: AccountReply };
+  requestSignUp: {
+    args: { email: string; password: string; name: string };
+    reply: number;
+  };
+  requestResendSignUpCode: { args: Record<string, never>; reply: number };
+  requestConfirmSignUp: { args: { code: string }; reply: number };
+  pollSignUp: { args: { generation: number }; reply: AccountReply };
+  requestSignIn: { args: { email: string; password: string }; reply: number };
+  pollSignIn: { args: { generation: number }; reply: AccountReply };
+  requestSignOut: { args: Record<string, never>; reply: AccountReply };
   // my searches
   loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
   saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
+
+  // create + projects
+  loadProjects: { args: Record<string, never>; reply: ProjectsReply };
+  chooseConceptRoot: { args: { path: string }; reply: RootReply };
+  useDefaultConceptRoot: { args: Record<string, never>; reply: RootReply };
+  requestCreate: { args: CreateDraft; reply: number };
+  pollCreate: { args: { generation: number }; reply: CreateReply };
+  requestAdjust: { args: AdjustDraft; reply: number };
+  pollAdjust: { args: { generation: number }; reply: CreateReply };
+  loadConcept: { args: { path: string }; reply: ConceptReply };
+  saveConcept: { args: SaveDraft; reply: ConceptReply };
+  deleteConcept: { args: { path: string }; reply: ActionReply };
+  revealConcept: { args: { path: string }; reply: ActionReply };
 }
 
 export type CommandName = keyof CommandMap;

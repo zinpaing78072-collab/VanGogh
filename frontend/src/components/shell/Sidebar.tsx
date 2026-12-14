@@ -27,6 +27,10 @@ interface SidebarProps {
   onMyMovies: () => void;
   /** My Searches: the saved result sets. */
   onSearches: () => void;
+  /** Create: the run sheet. */
+  onCreate: () => void;
+  /** Projects: concepts grouped by project folder. */
+  onProjects: () => void;
   /** The Zzz button: park the whole app until Stop hiatus. */
   onHiatus: () => void;
   searchesCount: number;
@@ -99,6 +103,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="m20 20-3.5-3.5" />
       <path d="M8 11h6M11 8v6" />
     </>
+  ),
+  spark: (
+    <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+  ),
+  folder: (
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
   ),
   settings: (
     <>
@@ -197,6 +207,8 @@ export function Sidebar({
   onMyBooks,
   onMyMovies,
   onSearches,
+  onCreate,
+  onProjects,
   onHiatus,
   searchesCount,
 }: SidebarProps) {
@@ -209,6 +221,9 @@ export function Sidebar({
   const onMyBooksView = view === "mybooks";
   const onMyMoviesView = view === "mymovies";
   const onSearchesView = view === "searches" || view === "searchset";
+  const onCreateView = view === "create";
+  const onProjectsView =
+    view === "projects" || view === "project" || view === "artifact";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -278,6 +293,8 @@ export function Sidebar({
               !onMyBooksView &&
               !onMyMoviesView &&
               !onSearchesView &&
+              !onCreateView &&
+              !onProjectsView &&
               key === activeDomain
             }
             dataDomain={key}
@@ -285,7 +302,25 @@ export function Sidebar({
           />
         ))}
 
+        <NavItem
+          icon="spark"
+          label="Create"
+          collapsed={collapsed}
+          active={onCreateView}
+          dataNav="create"
+          onClick={onCreate}
+        />
+
         <p className="nav-label nav-label-spaced">Library</p>
+
+        <NavItem
+          icon="folder"
+          label="Projects"
+          collapsed={collapsed}
+          active={onProjectsView}
+          dataNav="projects"
+          onClick={onProjects}
+        />
 
         <NavItem
           icon="lists"

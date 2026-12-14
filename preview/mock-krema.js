@@ -34,6 +34,12 @@
  *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
+ *   invoke("loadAccount", {})                 → { status, error, account, notice }
+ *   invoke("requestSignUp", { email, password, name }) → generation
+ *   invoke("requestResendSignUpCode", {})     → generation
+ *   invoke("requestConfirmSignUp", { code })  → generation
+ *   invoke("pollSignUp", { generation })      → the gate reply; "pending" while
+ *                                               the worker has not parked yet
  *   invoke("loadLocalGames", {})              → { status, error, games }
  *   invoke("addLocalGame", { …draft })        → the whole local index
  *   invoke("addLocalGameFolder", { path })    → the whole local index
@@ -59,6 +65,15 @@
  *   invoke("resolveLocalMovieDrop", { … })    → { status, path }
  *   invoke("loadSavedSearches", {})           → { status, error, entries }
  *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
+ *   invoke("loadProjects", {})                 → { status, root, defaultRoot, projects }
+ *   invoke("requestCreate", { …draft })        → generation (kicks off a run)
+ *   invoke("pollCreate", { generation })       → { status, concept?, error? }
+ *   invoke("requestAdjust", { path, note })    → generation (rewrites in place)
+ *   invoke("pollAdjust", { generation })       → { status, concept?, error? }
+ *   invoke("loadConcept", { path })            → { status, concept?, error? }
+ *   invoke("saveConcept", { …draft })          → { status, concept?, error? }
+ *   invoke("deleteConcept", { path })          → { status, path }
+ *   invoke("revealConcept", { path })          → { status, path } (never reveals)
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
@@ -76,6 +91,19 @@
  *   error           an error reply (the red error state)
  *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
  *   noposters       done, artwork never arrives (every card shows its placeholder)
+ *   signup          first run: the gate opens on the signup form
+ *   verify          the same first-run signup as `signup`; kept so a human's
+ *                   preview URL stays stable (the code screen is only reached by
+ *                   submitting the form, which mails the code)
+ *   signuperror     the signup form's mail send fails (no mail.conf configured)
+ *   signin          claimed profile with no session: the gate opens on the
+ *                   sign-in form and accepts the one password below
+ *
+ * The four gate scenarios are independent of the content ones: every other
+ * scenario (including the default) stays signed in as the fixture account, so
+ * a content check keeps its shell. The page can only reach the code screen
+ * through `requestSignUp` — no launch reply opens it directly — so the signup
+ * flows start on the signup form, and the sign-in flow on `signin`.
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -638,6 +666,294 @@
         }
         console.log("[preview] song lyrics " + detail.lyrics.status + " gen=" + detail.gen);
         return detail.lyrics;
+    }
+
+// ------------------------------------------------------------------ create
+    // Concepts live under <Documents>/VanGogh/<Project>/<kind-folder>/. The mock
+    // keeps the same shape in memory so the page can run its real save, delete
+    // and drain paths without touching a file.
+
+    var CREATE_FIELDS = {
+        world: ["Rule one", "Rule two", "Rule three", "Tension", "Key place"],
+        faction: ["Creed", "Method", "Leverage", "Weakness"],
+        character: ["Role", "Want", "Need", "Wound", "Voice"],
+        storyline: ["Premise", "Beat 1", "Beat 2", "Beat 3", "Beat 4", "Beat 5", "Turn"],
+        conflict: ["Sides", "Stakes", "Flashpoint"]
+    };
+    var CREATE_FOLDERS = {
+        world: "worlds", faction: "factions", character: "characters",
+        storyline: "storylines", conflict: "conflicts"
+    };
+    var createDefaultRoot = "~/Documents/VanGogh";
+    var createRoot = createDefaultRoot;
+    var createGeneration = 0;
+    var createSlot = null;
+    var adjustGeneration = 0;
+    var adjustSlot = null;
+
+    function createSlug(text) {
+        return String(text || "untitled").toLowerCase()
+            .replace(/['\u2019]/g, "")
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "untitled";
+    }
+
+    function createSummary(concept) {
+        return {
+            path: concept.path,
+            kind: concept.kind,
+            title: concept.title,
+            excerpt: concept.prose[0] || "",
+            fieldCount: concept.fields.length,
+            created: concept.created,
+            modified: concept.modified
+        };
+    }
+
+    function makeCreateConcept(project, kind, title, fields, prose, seeds, angle) {
+        var folder = CREATE_FOLDERS[kind] || "concepts";
+        var slug = createSlug(title);
+        var now = new Date().toISOString();
+        return {
+            path: project + "/" + folder + "/" + slug + ".md",
+            project: project,
+            kind: kind,
+            title: title,
+            fields: fields,
+            prose: prose,
+            raw: "",
+            seeds: seeds || [],
+            angle: angle || "",
+            created: now,
+            modified: Date.now()
+        };
+    }
+
+    var createProjects = [
+        {
+            name: "Field Notes",
+            modified: Date.now() - 3600000,
+            concepts: [
+                makeCreateConcept("Field Notes", "character", "Mira Voss, the Water Auditor",
+                    [
+                        { label: "Role", value: "Keeper of the city's ration ledger." },
+                        { label: "Want", value: "To keep the numbers honest." },
+                        { label: "Need", value: "To admit the ledger is a lie." },
+                        { label: "Wound", value: "Her mother's name was struck from it." },
+                        { label: "Voice", value: "Precise, dry, apologises for arithmetic." }
+                    ],
+                    ["Mira has spent nineteen years checking a river against a book.",
+                        "She keeps her mother's page folded inside the cover."],
+                    ["Dune"], "Keep it dry"),
+                makeCreateConcept("Field Notes", "world", "The Receipt River",
+                    [
+                        { label: "Rule one", value: "Water is currency." },
+                        { label: "Rule two", value: "Every drop is signed for." },
+                        { label: "Rule three", value: "The archive is underwater." },
+                        { label: "Tension", value: "The pumps are failing." },
+                        { label: "Key place", value: "A drowned station." }
+                    ],
+                    ["The city floats on a river of receipts.",
+                        "Nobody remembers who signed the first one."],
+                    ["Inception"], "")
+            ]
+        }
+    ];
+
+    function conceptRootReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot
+        };
+    }
+
+    function createFind(path) {
+        for (var i = 0; i < createProjects.length; i++) {
+            var project = createProjects[i];
+            for (var j = 0; j < project.concepts.length; j++) {
+                if (project.concepts[j].path === path) {
+                    return { project: project, concept: project.concepts[j] };
+                }
+            }
+        }
+        return null;
+    }
+
+    function cloneCreateConcept(concept) {
+        return JSON.parse(JSON.stringify(concept));
+    }
+
+    function projectsReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot,
+            projects: createProjects.map(function (project) {
+                return {
+                    name: project.name,
+                    modified: project.modified,
+                    concepts: project.concepts.map(createSummary)
+                };
+            })
+        };
+    }
+
+    function createProjectFor(destination, existing) {
+        var name = String(destination || "").trim() || "Untitled Project";
+        if (existing) {
+            for (var i = 0; i < createProjects.length; i++) {
+                if (createProjects[i].name === name) return createProjects[i];
+            }
+        }
+        var base = name;
+        var candidate = base;
+        var n = 2;
+        while (createProjects.some(function (project) { return project.name === candidate; })) {
+            candidate = base + " (" + n + ")";
+            n += 1;
+        }
+        var project = { name: candidate, modified: Date.now(), concepts: [] };
+        createProjects.push(project);
+        return project;
+    }
+
+    function requestCreateMock(args) {
+        createGeneration += 1;
+        createSlot = {
+            generation: createGeneration,
+            polls: 0,
+            draft: args || {},
+            concept: null
+        };
+        console.log("[preview] create request gen=" + createGeneration);
+        return createGeneration;
+    }
+
+    function pollCreateMock(args) {
+        var generation = args && args.generation;
+        if (!createSlot || generation !== createSlot.generation) {
+            if (generation !== createGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        createSlot.polls += 1;
+        if (createSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        if (!createSlot.concept) {
+            var draft = createSlot.draft;
+            var kind = draft.kind || "character";
+            var labels = CREATE_FIELDS[kind] || CREATE_FIELDS.character;
+            var seed = (draft.seeds && draft.seeds[0] && draft.seeds[0].title) || "the seed";
+            var title = "Untitled " + kind.charAt(0).toUpperCase() + kind.slice(1);
+            var project = createProjectFor(draft.destination, draft.existingProject);
+            var fields = labels.map(function (label) {
+                return { label: label, value: label + " drawn from " + seed + "." };
+            });
+            var concept = makeCreateConcept(project.name, kind, title, fields,
+                ["A first paragraph shaped by " + seed + ".",
+                    "A second paragraph that turns the tension once."],
+                (draft.seeds || []).map(function (entry) { return entry.title; }),
+                draft.angle || "");
+            project.concepts.unshift(concept);
+            project.modified = concept.modified;
+            createSlot.concept = concept;
+        }
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(createSlot.concept)
+        };
+    }
+
+    function requestAdjustMock(args) {
+        adjustGeneration += 1;
+        adjustSlot = {
+            generation: adjustGeneration,
+            polls: 0,
+            path: args && args.path,
+            note: args && args.note
+        };
+        console.log("[preview] adjust request gen=" + adjustGeneration);
+        return adjustGeneration;
+    }
+
+    function pollAdjustMock(args) {
+        var generation = args && args.generation;
+        if (!adjustSlot || generation !== adjustSlot.generation) {
+            if (generation !== adjustGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        adjustSlot.polls += 1;
+        if (adjustSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        var found = createFind(adjustSlot.path);
+        if (!found) {
+            return { generation: generation, status: "error", error: "That file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.prose = concept.prose.length ? concept.prose.slice() : [""];
+        concept.prose[0] = concept.prose[0] + " (" + adjustSlot.note + ")";
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(concept)
+        };
+    }
+
+    function loadConceptMock(args) {
+        var found = createFind(args && args.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        return { status: "ok", error: null, concept: cloneCreateConcept(found.concept) };
+    }
+
+    function saveConceptMock(args) {
+        var draft = args || {};
+        var found = createFind(draft.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.title = String(draft.title || concept.title);
+        concept.fields = (draft.fields || []).map(function (field) {
+            return { label: field.label, value: field.value };
+        });
+        concept.prose = (draft.prose || []).slice();
+        concept.raw = String(draft.raw || "");
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return { status: "ok", error: null, concept: cloneCreateConcept(concept) };
+    }
+
+    function deleteConceptMock(args) {
+        var path = args && args.path;
+        var found = createFind(path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", path: path };
+        }
+        found.project.concepts = found.project.concepts.filter(function (concept) {
+            return concept.path !== path;
+        });
+        found.project.modified = Date.now();
+        if (found.project.concepts.length === 0) {
+            createProjects = createProjects.filter(function (project) {
+                return project.name !== found.project.name;
+            });
+        }
+        return { status: "ok", error: null, path: path };
     }
 
     // ----------------------------------------------------------- movie detail
@@ -3120,6 +3436,203 @@
         return Math.max(min, Math.min(max, parsed));
     }
 
+    // ---------------------------------------------------------------- account
+
+    /* The gate, shaped like AccountController: the launch read answers a screen
+     * synchronously, and every request bumps one generation and parks one
+     * outcome. The page drains pollSignUp until it answers something other than
+     * "pending", so two pending polls are the mock's copy of the IO worker's
+     * head start — the same cadence the frontend's own account test fakes. */
+
+    var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror", "signin"];
+    var SIGNUP_CODE = "123456";
+    /* The sign-in scenario starts signed out; this is the one password it
+     * accepts, the same one the gate tests type. */
+    var SIGNIN_PASSWORD = "Starry-Night-1889";
+    var INVALID_CREDENTIALS = "email or password is incorrect";
+    var CODE_SENT_NOTICE = "check your inbox for the code";
+    // The real FetchError.uiMessage strings, so the page's lines read exactly
+    // as they do against the shipped controller.
+    var CODE_INVALID = "that code is wrong or has expired";
+    var EMAIL_NOT_CONFIGURED = "email is not configured; see docs/account.md";
+
+    var account = {
+        // A gate scenario always loads unclaimed, so loadAccount answers
+        // "signup" and the page's code screen only opens through requestSignUp.
+        pending: false,
+        pendingName: "",
+        pendingEmail: "",
+        claimed: null,      // the confirmed AccountView once the code lands
+        status: "idle",     // the last account reply the mock answered
+        generation: 0,
+        slot: null,         // { generation, polls, outcome } — one in flight
+        loads: 0,
+        signUps: 0,
+        resends: 0,
+        confirms: 0,
+        signedIn: scenario !== "signin",
+        signIns: 0,
+        signOuts: 0
+    };
+
+    function accountReply(status, extra) {
+        return Object.assign(
+            { status: status, error: null, account: null, notice: null },
+            extra || {}
+        );
+    }
+
+    /** A fresh AccountView, so a reply can never alias the fixture table. */
+    function accountView(source) {
+        return {
+            id: source.id,
+            name: source.name,
+            email: source.email,
+            createdAt: source.createdAt
+        };
+    }
+
+    /** Who a signed-in launch answers with: the fixture, or the confirmed row. */
+    function signedInAccount() {
+        return account.claimed ? accountView(account.claimed) : accountView(fixtures.account);
+    }
+
+    /** A gate scenario starts unclaimed; every content scenario stays signed in. */
+    function gateScenario() {
+        return ACCOUNT_SCENARIOS.indexOf(scenario) >= 0;
+    }
+
+    function loadAccountMock() {
+        account.loads += 1;
+        var reply;
+        if (scenario === "signin") {
+            // The sign-in scenario is the claimed-profile-no-session launch.
+            reply = account.signedIn
+                ? accountReply("ok", { account: signedInAccount() })
+                : accountReply("signed-out");
+        } else {
+            reply = gateScenario() && !account.claimed
+                ? accountReply("signup")
+                : accountReply("ok", { account: signedInAccount() });
+        }
+        account.status = reply.status;
+        console.log("[preview] loadAccount → " + reply.status + " scenario=" + scenario);
+        return reply;
+    }
+
+    /** One request, one generation, one parked outcome (LatestResult's slot). */
+    function parkAccount(outcome) {
+        account.generation += 1;
+        account.slot = { generation: account.generation, polls: 0, outcome: outcome };
+        account.status = "pending";
+        return account.generation;
+    }
+
+    function requestSignUpMock(args) {
+        args = args || {};
+        account.signUps += 1;
+
+        if (scenario === "signuperror") {
+            // A missing mail.conf leaves nothing written and no code live, so a
+            // later resend still has no parked signup to work on.
+            console.log("[preview] signup refused: " + EMAIL_NOT_CONFIGURED);
+            return parkAccount(accountReply("error", { error: EMAIL_NOT_CONFIGURED }));
+        }
+
+        account.pending = true;
+        account.pendingName = String(args.name || "");
+        account.pendingEmail = String(args.email || "");
+        console.log("[preview] signup code sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestResendSignUpCodeMock() {
+        account.resends += 1;
+        if (!account.pending) {
+            // AccountService.resendSignUpCode's BadInput("signup", "start again").
+            return parkAccount(accountReply("error", { error: "signup: start again" }));
+        }
+        console.log("[preview] signup code re-sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestConfirmSignUpMock(args) {
+        account.confirms += 1;
+        var code = String((args && args.code) || "").trim();
+
+        if (!account.pending || code !== SIGNUP_CODE) {
+            console.log("[preview] signup confirm refused: " + code);
+            return parkAccount(accountReply("error", { error: CODE_INVALID }));
+        }
+
+        account.pending = false;
+        account.claimed = {
+            id: fixtures.account.id,
+            name: account.pendingName || "Vincent",
+            email: account.pendingEmail || fixtures.account.email,
+            // The database stamps the row at signup, in epoch seconds.
+            createdAt: Math.floor(Date.now() / 1000)
+        };
+        console.log("[preview] signup confirmed as " + account.claimed.name);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    function requestSignInMock(args) {
+        args = args || {};
+        account.signIns += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+        var password = String(args.password || "");
+
+        if (password !== SIGNIN_PASSWORD
+            || email !== String(fixtures.account.email).toLowerCase()) {
+            console.log("[preview] signin refused for " + email);
+            return parkAccount(accountReply("error", { error: INVALID_CREDENTIALS }));
+        }
+
+        account.signedIn = true;
+        account.claimed = account.claimed || accountView(fixtures.account);
+        console.log("[preview] signin accepted for " + email);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    /* AccountController.pollSignIn answers from the same slot as pollSignUp. */
+    function pollSignInMock(args) {
+        return pollSignUpMock(args);
+    }
+
+    /** One DELETE on the Java side, so it answers at once and parks nothing. */
+    function requestSignOutMock() {
+        account.signOuts += 1;
+        account.signedIn = false;
+        account.pending = false;
+        account.slot = null;
+        account.status = "signed-out";
+        console.log("[preview] signed out");
+        return accountReply("signed-out");
+    }
+
+    function pollSignUpMock(args) {
+        var generation = args && args.generation;
+        var slot = account.slot;
+
+        // LatestResult only hands a caller its own generation; a superseded
+        // drain keeps seeing pending, exactly like a cleared slot.
+        if (!slot || slot.generation !== generation) {
+            return accountReply("pending");
+        }
+
+        slot.polls += 1;
+        if (slot.polls <= 2) {
+            return accountReply("pending");
+        }
+
+        // Consumed once, like LatestResult.take.
+        account.slot = null;
+        account.status = slot.outcome.status;
+        console.log("[preview] signup drain settled: " + slot.outcome.status);
+        return slot.outcome;
+    }
+
     window.krema = {
         invoke: function (command, args) {
             var form;
@@ -3238,6 +3751,12 @@
             if (command === "resolveLocalGameDrop") {
                 return Promise.resolve(resolveLocalGameDropMock(args));
             }
+            if (command === "dialog:selectFolder" && args
+                && /concept folder/i.test(args.title || "")) {
+                // A real folder so the confirm dialog and the header can be walked
+                // in preview; every other folder picker cancels.
+                return Promise.resolve("~/Writing/Concepts");
+            }
             if (command === "loadLocalBooks") {
                 return Promise.resolve(loadLocalBooksMock());
             }
@@ -3355,11 +3874,77 @@
             if (command === "pollHomeArt") {
                 return Promise.resolve(pollHomeArtMock());
             }
+            if (command === "loadAccount") {
+                return Promise.resolve(loadAccountMock());
+            }
+            if (command === "requestSignUp") {
+                return Promise.resolve(requestSignUpMock(args));
+            }
+            if (command === "requestResendSignUpCode") {
+                return Promise.resolve(requestResendSignUpCodeMock());
+            }
+            if (command === "requestConfirmSignUp") {
+                return Promise.resolve(requestConfirmSignUpMock(args));
+            }
+            if (command === "pollSignUp") {
+                return Promise.resolve(pollSignUpMock(args));
+            }
+            if (command === "requestSignIn") {
+                return Promise.resolve(requestSignInMock(args));
+            }
+            if (command === "pollSignIn") {
+                return Promise.resolve(pollSignInMock(args));
+            }
+            if (command === "requestSignOut") {
+                return Promise.resolve(requestSignOutMock());
+            }
             if (command === "loadSavedSearches") {
                 return Promise.resolve(loadSavedSearchesMock());
             }
             if (command === "saveSavedSearch") {
                 return Promise.resolve(saveSavedSearchMock(args));
+            }
+            if (command === "loadProjects") {
+                return Promise.resolve(projectsReply());
+            }
+            if (command === "chooseConceptRoot") {
+                // The canned library stays; only the folder label changes, so the
+                // header, the confirm and the caption can all be seen in preview.
+                if (!args || typeof args.path !== "string" || !args.path) {
+                    return Promise.resolve({
+                        status: "invalid", error: "no folder was picked", root: "", defaultRoot: ""
+                    });
+                }
+                createRoot = args.path.replace(/[\/]+$/, "");
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "useDefaultConceptRoot") {
+                createRoot = createDefaultRoot;
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "requestCreate") {
+                return Promise.resolve(requestCreateMock(args));
+            }
+            if (command === "pollCreate") {
+                return Promise.resolve(pollCreateMock(args));
+            }
+            if (command === "requestAdjust") {
+                return Promise.resolve(requestAdjustMock(args));
+            }
+            if (command === "pollAdjust") {
+                return Promise.resolve(pollAdjustMock(args));
+            }
+            if (command === "loadConcept") {
+                return Promise.resolve(loadConceptMock(args));
+            }
+            if (command === "saveConcept") {
+                return Promise.resolve(saveConceptMock(args));
+            }
+            if (command === "deleteConcept") {
+                return Promise.resolve(deleteConceptMock(args));
+            }
+            if (command === "revealConcept") {
+                return Promise.resolve({ status: "ok", error: null, path: args && args.path });
             }
 
             console.warn("[preview] unmocked command: " + command);
@@ -3455,7 +4040,14 @@
                 themeSaves: theme.saves,
                 themeConfigPath: THEME_CONFIG_PATH,
                 backdropSaves: backdrop.saves,
-                backdrops: backdrop.tunings
+                backdrops: backdrop.tunings,
+                accountStatus: account.status,
+                accountLoads: account.loads,
+                accountSignUps: account.signUps,
+                accountResends: account.resends,
+                accountConfirms: account.confirms,
+                accountSignIns: account.signIns,
+                accountSignOuts: account.signOuts
             };
         }
     };
