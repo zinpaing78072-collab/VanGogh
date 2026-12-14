@@ -109,12 +109,18 @@ public record MailConfig(String apiKey, String from, Smtp smtp) {
             return user != null && !user.isBlank();
         }
 
+        /**
+         * Trimmed values with the defaults filled in. Spaces are removed from
+         * the password: Gmail prints an app password as four groups of four
+         * ("abcd efgh ijkl mnop") but accepts it only without them, and
+         * pasting the displayed form is the common failure.
+         */
         public Smtp normalized() {
             return new Smtp(
                     host == null ? null : host.trim(),
                     port > 0 && port <= 65_535 ? port : DEFAULT_SMTP_PORT,
                     user == null ? null : user.trim(),
-                    password == null ? null : password.trim(),
+                    password == null ? null : password.replace(" ", "").trim(),
                     tls == null ? Tls.STARTTLS : tls);
         }
     }

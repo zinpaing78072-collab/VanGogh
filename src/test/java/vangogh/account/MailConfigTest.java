@@ -164,6 +164,18 @@ class MailConfigTest {
     }
 
     @Test
+    void aPasswordPastedWithSpacesKeepsWorking() {
+        // Gmail shows an app password as "abcd efgh ijkl mnop"; pasting that
+        // display form must still authenticate.
+        MailConfig config = new MailConfig(null, "hello@example.com",
+                new MailConfig.Smtp("smtp.gmail.com", 587, "me@gmail.com",
+                        "abcd efgh ijkl mnop", MailConfig.Smtp.Tls.STARTTLS))
+                .normalized();
+
+        assertEquals("abcdefghijklmnop", config.smtp().password());
+    }
+
+    @Test
     void normalizedTrimsTheSmtpSettings() {
         MailConfig config = new MailConfig(null, "hello@example.com",
                 new MailConfig.Smtp("  127.0.0.1  ", 1025, "  me  ", "  pw  ", null))

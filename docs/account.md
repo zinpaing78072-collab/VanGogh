@@ -212,6 +212,10 @@ smtpTls = starttls
 from = you@gmail.com
 ```
 
+Gmail prints an app password as four groups of four ("abcd efgh ijkl mnop");
+spaces are stripped when the file is read, so either form authenticates. The
+account needs 2-Step Verification before it can create one.
+
 A failed SMTP send renders as `mail send failed: …` with the library's message
 (connection refused, authentication rejected, and so on). Missing settings still
 answer `email is not configured` — a `provider = smtp` line with no
