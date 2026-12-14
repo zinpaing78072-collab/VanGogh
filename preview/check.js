@@ -1525,6 +1525,119 @@ const TESTS = [
         }
     },
     {
+        name: "account pill: John sits in every page's top-right corner",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            const results = [];
+
+            const probe = async (selector, label) => {
+                const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                    const pill = document.querySelector(${JSON.stringify(selector)});
+                    if (!pill) return { found: false };
+                    const rect = pill.getBoundingClientRect();
+                    const bar = pill.closest(".app-header, .topbar");
+                    const barRect = bar ? bar.getBoundingClientRect() : null;
+                    const name = pill.querySelector(".avatar-name");
+                    const avatar = pill.querySelector(".avatar");
+                    const caret = pill.querySelector(".avatar-caret");
+                    const search = document.querySelector(".app-header .search-bar");
+                    return {
+                        found: true,
+                        visible: rect.width > 0 && rect.height > 0,
+                        name: name ? name.textContent.trim() : "",
+                        initial: avatar ? avatar.textContent.trim() : "",
+                        caret: caret ? caret.textContent.trim() : "",
+                        rightGap: barRect ? Math.round(barRect.right - rect.right) : null,
+                        centerGap: barRect
+                            ? Math.round((rect.top + rect.height / 2) - (barRect.top + barRect.height / 2))
+                            : null,
+                        searchGap: search
+                            ? Math.round(rect.left - search.getBoundingClientRect().right)
+                            : null
+                    };
+                })())`));
+
+                results.push(check(label + ": John pill is visible",
+                    d.found === true && d.visible === true, d.found ? "visible" : "missing"));
+                results.push(check(label + ": avatar J, name John, caret",
+                    d.initial === "J" && d.name === "John" && d.caret === "▾",
+                    d.initial + " / " + d.name + " / " + d.caret));
+                results.push(check(label + ": pill sits at the top-right",
+                    d.rightGap !== null && d.rightGap >= 0 && d.rightGap < 40
+                        && d.centerGap !== null && Math.abs(d.centerGap) <= 6,
+                    d.rightGap + "px right / " + d.centerGap + "px from centre"));
+                if (d.searchGap !== null) {
+                    results.push(check(label + ": pill clears the search bar",
+                        d.searchGap >= 0, d.searchGap + "px clear"));
+                }
+            };
+
+            await page.settle();
+
+            // The app header is shared by Home, the four forms, My Lists and
+            // Favorites; My Music keeps its own top bar with the same pill.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "home");
+
+            for (const form of ["movie", "music", "book", "game"]) {
+                await page.selectForm(form);
+                await probe(".app-header .avatar-btn", form);
+            }
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "my lists");
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
+            await page.waitFor(`!document.getElementById("favoritesView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "favorites");
+
+            // On a narrow window the label folds away (the music bar already
+            // does this below 1040px) and the avatar still clears the search
+            // bar instead of colliding with it or the page title.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await page.resize(600, 800);
+            // The emulated viewport lands before media-dependent styles do;
+            // let the next frames settle, like measureGrid does for the ladder.
+            await page.evaluate(`(async () => {
+                for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+                return true;
+            })()`);
+            const narrow = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const pill = document.querySelector(".app-header .avatar-btn");
+                const search = document.querySelector(".app-header .search-bar");
+                const name = pill.querySelector(".avatar-name");
+                const rect = pill.getBoundingClientRect();
+                const searchRect = search.getBoundingClientRect();
+                const header = document.querySelector(".app-header").getBoundingClientRect();
+                return {
+                    visible: rect.width > 0 && rect.height > 0,
+                    nameHidden: getComputedStyle(name).display === "none",
+                    rightGap: Math.round(header.right - rect.right),
+                    centerGap: Math.round((rect.top + rect.height / 2) - (header.top + header.height / 2)),
+                    searchGap: Math.round(rect.left - searchRect.right),
+                    overflow: Math.max(0,
+                        document.documentElement.scrollWidth - document.documentElement.clientWidth)
+                };
+            })())`));
+            await page.resetViewport();
+            results.push(check("600px: the pill keeps its place and folds the name",
+                narrow.visible && narrow.nameHidden && narrow.rightGap >= 0 && narrow.rightGap < 40
+                    && Math.abs(narrow.centerGap) <= 6 && narrow.searchGap >= 0,
+                narrow.rightGap + "px right / " + narrow.searchGap + "px clear / name hidden "
+                    + narrow.nameHidden));
+            results.push(check("600px: the header never overflows", narrow.overflow === 0, narrow.overflow));
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="mymusic"]').click(); true`);
+            await page.waitFor(`!document.getElementById("myMusicView").classList.contains("hidden")`);
+            await probe(".mymusic-view .avatar-btn", "my music");
+
+            return results;
+        }
+    },
+    {
         name: "a second click on the active form refreshes trending",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -4032,7 +4145,11 @@ const TESTS = [
             })()`;
 
             const openProfile = async () => {
+                // The header's pill opens the account menu first; Profile is
+                // its first row, alongside Settings.
                 await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+                await page.waitFor(`document.getElementById("account-popover") !== null`);
+                await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
                 await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
                 await new Promise((resolve) => setTimeout(resolve, 60));
             };

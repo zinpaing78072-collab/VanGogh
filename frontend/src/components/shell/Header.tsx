@@ -1,9 +1,10 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStore } from "../../app/store";
 import {
   cancelProfileEdit,
   closeProfile,
   openProfile,
+  openSettings,
   restoreHomeSet,
   startProfileEdit,
   toggleAi,
@@ -12,6 +13,7 @@ import { loadContent } from "../../hooks/useContent";
 import { homeSearch, surprise } from "../../hooks/useHome";
 import { cn } from "../../lib/cn";
 import type { DomainKey } from "../../app/types";
+import { UserProfile } from "../profile/UserProfile";
 import { BackdropControls } from "./BackdropControls";
 
 interface HeaderProps {
@@ -62,6 +64,15 @@ export function Header({ domain }: HeaderProps) {
   // submitting, so an empty store query alone would not clear the field.
   const searchReset = useStore((state) => state.searchReset);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [userOpen, setUserOpen] = useState(false);
+  // Navigating from the pill (Profile, Settings, a sidebar link) must not leave
+  // the account menu floating over the new page. Adjust during render (the
+  // React-documented pattern) instead of cascading an effect.
+  const [menuView, setMenuView] = useState(view);
+  if (view !== menuView) {
+    setMenuView(view);
+    if (userOpen) setUserOpen(false);
+  }
 
   useEffect(() => {
     if (inputRef.current && inputRef.current.value !== storedQuery) {
@@ -216,28 +227,29 @@ export function Header({ domain }: HeaderProps) {
             <path d="M13.7 21a2 2 0 0 1-3.4 0" />
           </svg>
         </button>
-        <button
-          type="button"
-          className={cn("icon-btn round avatar", view === "profile" && "active")}
+        <UserProfile
           id="profileBtn"
-          aria-label="Profile"
-          aria-current={view === "profile" ? "page" : undefined}
-          title="Profile"
-          onClick={openProfile}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="8" r="4" />
-            <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
-          </svg>
-        </button>
+          menuId="account-popover"
+          label="Profile"
+          open={userOpen}
+          onToggle={() => setUserOpen((open) => !open)}
+          onClose={() => setUserOpen(false)}
+          active={view === "profile"}
+          actions={[
+            {
+              id: "profileMenuBtn",
+              label: "Profile",
+              icon: "◉",
+              onSelect: openProfile,
+            },
+            {
+              id: "settingsMenuBtn",
+              label: "Settings",
+              icon: "⚙",
+              onSelect: openSettings,
+            },
+          ]}
+        />
       </div>
     </header>
   );

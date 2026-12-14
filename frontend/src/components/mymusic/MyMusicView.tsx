@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useHiatusActive } from "../../app/hiatus";
-import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import {
   filterTracks,
@@ -30,6 +29,7 @@ import {
 import { myMusicPlayer, usePlayerValue } from "./transport";
 import { CloseIcon, GripIcon, PauseIcon, PlayIcon } from "./playerIcons";
 import { VisualizerStage } from "./visualizer/VisualizerStage";
+import { UserProfile } from "../profile/UserProfile";
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -117,12 +117,6 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The avatar fallback used everywhere the signed-in user is shown. */
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2);
-  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "U";
-}
-
 /** A demo row has no path, so it belongs to the bundled fallback folder. */
 function trackFolder(track: Track): string {
   return track.demo ? "Bundled demo library" : folderOf(track.path);
@@ -154,7 +148,6 @@ function formatOf(track: Track): string {
  * leaves the rest of VanGogh exactly as it was.
  */
 export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
-  const profile = useStore((state) => state.profile);
   // Hiatus only hides this page in CSS; the stage's rAF loop is stopped here,
   // because a hidden canvas would keep drawing for a game that needs the GPU.
   const hiatus = useHiatusActive();
@@ -540,73 +533,31 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
               )}
             </div>
 
-            <div className="menu-anchor">
-              <button
-                type="button"
-                className="avatar-btn"
-                id="user-btn"
-                aria-label="Account menu"
-                aria-haspopup="menu"
-                aria-expanded={userOpen}
-                onClick={toggleUser}
-              >
-                <span className="avatar">
-                  {profile.photo ? (
-                    <img src={profile.photo} alt="" />
-                  ) : (
-                    initialsOf(profile.name)
-                  )}
-                </span>
-                <span className="avatar-name">{profile.name}</span>
-                <span className="avatar-caret" aria-hidden="true">
-                  ▾
-                </span>
-              </button>
-              {userOpen && (
-                <div
-                  className="popover user-popover"
-                  id="user-popover"
-                  role="menu"
-                  aria-label="Account menu"
-                >
-                  <div className="user-card">
-                    <span className="avatar avatar-lg">
-                      {profile.photo ? (
-                        <img src={profile.photo} alt="" />
-                      ) : (
-                        initialsOf(profile.name)
-                      )}
-                    </span>
-                    <div>
-                      <strong>{profile.name}</strong>
-                      <span>@{profile.username}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="menu-row"
-                    role="menuitem"
-                    onClick={() => {
-                      closePopovers();
-                      setDrawer(true);
-                    }}
-                  >
-                    <span aria-hidden="true">⚙</span> Settings
-                  </button>
-                  <button
-                    type="button"
-                    className="menu-row"
-                    role="menuitem"
-                    onClick={() => {
-                      closePopovers();
-                      void clearLibrary();
-                    }}
-                  >
-                    <span aria-hidden="true">⌫</span> Clear local library
-                  </button>
-                </div>
-              )}
-            </div>
+            <UserProfile
+              id="user-btn"
+              menuId="user-popover"
+              open={userOpen}
+              onToggle={toggleUser}
+              onClose={() => setUserOpen(false)}
+              actions={[
+                {
+                  label: "Settings",
+                  icon: "⚙",
+                  onSelect: () => {
+                    closePopovers();
+                    setDrawer(true);
+                  },
+                },
+                {
+                  label: "Clear local library",
+                  icon: "⌫",
+                  onSelect: () => {
+                    closePopovers();
+                    void clearLibrary();
+                  },
+                },
+              ]}
+            />
           </div>
         </header>
 
