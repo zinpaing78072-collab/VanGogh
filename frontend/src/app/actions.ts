@@ -1,22 +1,29 @@
 import { DOMAINS } from "../bridge/domains";
 import type { AccountReply, AccountView, HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
-import { emptyBrowse, getState, setState } from "./store";
+import { emptyArtifact, emptyBrowse, getState, setState } from "./store";
 import type {
   AccountState,
   AnySession,
   AppState,
   BrowseState,
   Collection,
+  CreateConcept,
+  CreateKind,
+  CreateProject,
+  CreateSeedRef,
   DetailState,
   DomainKey,
   HomeRowState,
   LibraryFormFilter,
   LibraryItem,
   LibraryStatusFilter,
+  LocalBook,
+  LocalGame,
   ProfileFields,
   ProfileState,
   QueryKind,
+  SavedSearch,
   Sessions,
 } from "./types";
 
@@ -253,7 +260,10 @@ export function openDetail(key: DomainKey, item: unknown): void {
       error: null,
     }));
     const detailReturn =
-      from === "lists" || from === "favorites" || from === "collection"
+      from === "lists" ||
+      from === "favorites" ||
+      from === "collection" ||
+      from === "searchset"
         ? from
         : "browse";
     return {
@@ -263,6 +273,7 @@ export function openDetail(key: DomainKey, item: unknown): void {
       detailReturn,
       favoritesScroll: from === "favorites" ? scroll : next.favoritesScroll,
       collectionScroll: from === "collection" ? scroll : next.collectionScroll,
+      searchSetScroll: from === "searchset" ? scroll : next.searchSetScroll,
       sessions: {
         ...next.sessions,
         [key]: { ...next.sessions[key], view: "detail" },
@@ -354,6 +365,7 @@ export function backToBrowse(key: DomainKey): void {
   }));
   if (target === "favorites") restorePageScroll(state.favoritesScroll);
   else if (target === "collection") restorePageScroll(state.collectionScroll);
+  else if (target === "searchset") restorePageScroll(state.searchSetScroll);
 }
 
 export function openSettings(): void {
@@ -409,6 +421,289 @@ export function openMyMusic(): void {
 /** Escape returns to the grid, exactly like My Lists. */
 export function closeMyMusic(): void {
   setState((state) => (state.view !== "mymusic" ? state : { ...state, view: "browse" }));
+}
+
+// ------------------------------------------------------------------ my games
+
+/**
+ * My Games is its own destination, like My Music: the local install index and
+ * its detail pane live in their own slice, so opening it never touches a
+ * content form's session.
+ */
+export function openMyGames(): void {
+  setState((state) => (state.view === "mygames" ? state : { ...state, view: "mygames" }));
+}
+
+/**
+ * Escape steps out of one level: an open game detail closes back to the grid,
+ * and the grid itself leaves for the browse view.
+ */
+export function escapeMyGames(): void {
+  const state = getState();
+  if (state.view !== "mygames") return;
+  if (state.myGames.selectedKey) {
+    selectMyGame(null);
+    return;
+  }
+  closeMyGames();
+}
+
+/** Escape leaves My Games for the browse grid. */
+export function closeMyGames(): void {
+  setState((state) => (state.view !== "mygames" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyGamesLoad(): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale. The open
+ * detail is kept only while its row still exists; a first load stays on the
+ * library grid rather than jumping straight into a one-row detail.
+ */
+export function finishMyGames(rows: LocalGame[]): void {
+  setState((state) => {
+    const selected =
+      state.myGames.selectedKey &&
+      rows.some((row) => row.key === state.myGames.selectedKey)
+        ? state.myGames.selectedKey
+        : null;
+    return {
+      ...state,
+      myGames: {
+        ...state.myGames,
+        status: "ready",
+        rows,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyGames(error: string): void {
+  setState((state) => ({
+    ...state,
+    myGames: { ...state.myGames, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or launch: the rows stay, one line reports the reason. */
+export function noticeMyGames(error: string): void {
+  setState((state) => ({ ...state, myGames: { ...state.myGames, notice: error } }));
+}
+
+export function clearMyGamesNotice(): void {
+  setState((state) =>
+    state.myGames.notice === ""
+      ? state
+      : { ...state, myGames: { ...state.myGames, notice: "" } }
+  );
+}
+
+export function selectMyGame(key: string | null): void {
+  setState((state) =>
+    state.myGames.selectedKey === key
+      ? state
+      : { ...state, myGames: { ...state.myGames, selectedKey: key } }
+  );
+}
+
+// ------------------------------------------------------------------ my books
+
+/**
+ * My Books is its own destination, like My Games: the local PDF index and its
+ * reader live in their own slice, so opening it never touches a content form's
+ * session.
+ */
+export function openMyBooks(): void {
+  setState((state) => (state.view === "mybooks" ? state : { ...state, view: "mybooks" }));
+}
+
+/**
+ * Escape steps out of one level: an open book detail closes back to the grid,
+ * and the grid itself leaves for the browse view.
+ */
+export function escapeMyBooks(): void {
+  const state = getState();
+  if (state.view !== "mybooks") return;
+  // The inline PDF reader marks itself open: Escape closes it first, then a
+  // second press leaves the detail (the shell's handler sees the marker).
+  if (document.querySelector('[data-reader-open="true"]')) return;
+  if (state.myBooks.selectedKey) {
+    selectMyBook(null);
+    return;
+  }
+  closeMyBooks();
+}
+
+/** Escape leaves My Books for the browse grid. */
+export function closeMyBooks(): void {
+  setState((state) => (state.view !== "mybooks" ? state : { ...state, view: "browse" }));
+}
+
+export function startMyBooksLoad(): void {
+  setState((state) => ({
+    ...state,
+    myBooks: { ...state.myBooks, status: "loading", error: null, notice: "" },
+  }));
+}
+
+/**
+ * A reply — a load or any write — replaces the rows wholesale and carries the
+ * reader server's base URL. The open detail is kept only while its row still
+ * exists; a first load stays on the library grid.
+ */
+export function finishMyBooks(rows: LocalBook[], baseUrl?: string): void {
+  setState((state) => {
+    const selected =
+      state.myBooks.selectedKey &&
+      rows.some((row) => row.key === state.myBooks.selectedKey)
+        ? state.myBooks.selectedKey
+        : null;
+    return {
+      ...state,
+      myBooks: {
+        ...state.myBooks,
+        status: "ready",
+        rows,
+        baseUrl: baseUrl ?? state.myBooks.baseUrl,
+        error: null,
+        notice: "",
+        selectedKey: selected,
+      },
+    };
+  });
+}
+
+export function failMyBooks(error: string): void {
+  setState((state) => ({
+    ...state,
+    myBooks: { ...state.myBooks, status: "error", error, notice: "" },
+  }));
+}
+
+/** A failed link or read: the rows stay, one line reports the reason. */
+export function noticeMyBooks(error: string): void {
+  setState((state) => ({ ...state, myBooks: { ...state.myBooks, notice: error } }));
+}
+
+export function clearMyBooksNotice(): void {
+  setState((state) =>
+    state.myBooks.notice === ""
+      ? state
+      : { ...state, myBooks: { ...state.myBooks, notice: "" } }
+  );
+}
+
+export function selectMyBook(key: string | null): void {
+  setState((state) =>
+    state.myBooks.selectedKey === key
+      ? state
+      : { ...state, myBooks: { ...state.myBooks, selectedKey: key } }
+  );
+}
+
+// -------------------------------------------------------------- my searches
+
+/**
+ * My Searches is a destination, like Favorites. The list is the saved result
+ * sets; the set page is one entry, painted from its frozen shelves and art.
+ */
+
+export function startSearchesLoad(): void {
+  setState((state) =>
+    state.searches.status === "loading"
+      ? state
+      : { ...state, searches: { ...state.searches, status: "loading", error: null } }
+  );
+}
+
+export function finishSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+export function failSearches(error: string): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "error", entries: [], error },
+  }));
+}
+
+/** A write reply carries the whole list, the way the library replies do. */
+export function replaceSavedSearches(entries: SavedSearch[]): void {
+  setState((state) => ({
+    ...state,
+    searches: { ...state.searches, status: "ready", entries, error: null },
+  }));
+}
+
+/** The list, restored at the scroll it was left at. */
+export function openSearches(): void {
+  setState((state) =>
+    state.view === "searches"
+      ? state
+      : {
+          ...state,
+          view: "searches",
+          searches: { ...state.searches, openId: null, notice: "" },
+        }
+  );
+  restorePageScroll(getState().searchesScroll);
+}
+
+/** Escape leaves the list for the browse grid. */
+export function closeSearches(): void {
+  setState((state) => (state.view !== "searches" ? state : { ...state, view: "browse" }));
+}
+
+/** One saved set: the list's scroll is kept for the way back. */
+export function openSavedSet(id: string): void {
+  const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+  setState((state) => ({
+    ...state,
+    view: "searchset",
+    searches: { ...state.searches, openId: id, notice: "" },
+    searchesScroll: state.view === "searches" ? scroll : state.searchesScroll,
+    searchSetScroll: 0,
+  }));
+  restorePageScroll(0);
+}
+
+/** Back from one set to the list, at its own scroll. */
+export function closeSavedSet(): void {
+  const state = getState();
+  if (state.view !== "searchset") return;
+  setState((current) => ({
+    ...current,
+    view: "searches",
+    searches: { ...current.searches, openId: null, notice: "" },
+  }));
+  restorePageScroll(state.searchesScroll);
+}
+
+export function setSearchesNotice(notice: string): void {
+  setState((state) =>
+    state.searches.notice === notice
+      ? state
+      : { ...state, searches: { ...state.searches, notice } }
+  );
+}
+
+export function setSearchesUpdating(updating: boolean): void {
+  setState((state) =>
+    state.searches.updating === updating
+      ? state
+      : { ...state, searches: { ...state.searches, updating } }
+  );
 }
 
 export function startLibraryLoad(): void {
@@ -710,6 +1005,9 @@ export function finishHomeSet(set: HomeSet, art: Record<string, string> = {}): v
       ...home,
       status: "ready",
       error: null,
+      // The page re-keys every rail card on this: a revealed set replays the
+      // staggered entrance, even when some picks repeat from the last one.
+      reveal: home.reveal + 1,
       builtAt: set.builtAt ?? "",
       seeds: set.seeds ?? [],
       setRows: {
@@ -1004,6 +1302,101 @@ export function startAccountLoad(): void {
     }))
   );
 }
+// --------------------------------------------------------------------- create
+
+/** A saved work as a seed: title, year and whatever metadata already exists. */
+export function seedFromLibraryItem(item: LibraryItem): CreateSeedRef {
+  return {
+    id: itemKey(item),
+    title: item.title,
+    form: item.form,
+    year: item.year,
+    meta: item.meta,
+    overview: item.overview,
+    fields: [],
+  };
+}
+
+/** A finished concept as a seed: its title and every recognised field. */
+export function seedFromConcept(concept: CreateConcept): CreateSeedRef {
+  return {
+    id: `concept:${concept.path}`,
+    title: concept.title,
+    form: "concept",
+    year: 0,
+    meta: concept.kind,
+    overview: "",
+    fields: concept.fields,
+    conceptPath: concept.path,
+  };
+}
+
+function patchCreate(state: AppState, patch: (create: AppState["create"]) => AppState["create"]): AppState {
+  const create = patch(state.create);
+  return create === state.create ? state : { ...state, create };
+}
+
+const CREATE_LIMIT = 5;
+
+/**
+ * A document with unsaved edits may not be left silently. The whole artifact
+ * is one save unit, so one prompt covers every exit (sidebar, breadcrumb, a
+ * link to another concept).
+ */
+let pendingCreateExit: (() => void) | null = null;
+
+export function guardCreateExit(next: () => void): void {
+  const state = getState();
+  if (state.view === "artifact" && state.create.artifact.dirty) {
+    pendingCreateExit = next;
+    setState((current) =>
+      patchCreate(current, (create) => ({ ...create, discardOpen: true }))
+    );
+    return;
+  }
+  next();
+}
+
+export function cancelCreateDiscard(): void {
+  pendingCreateExit = null;
+  setState((state) =>
+    state.create.discardOpen
+      ? patchCreate(state, (create) => ({ ...create, discardOpen: false }))
+      : state
+  );
+}
+
+export function confirmCreateDiscard(): void {
+  const next = pendingCreateExit;
+  pendingCreateExit = null;
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      discardOpen: false,
+      artifact: { ...create.artifact, dirty: false },
+    }))
+  );
+  next?.();
+}
+
+/** Create's run sheet. Guarded so a dirty artifact asks before leaving. */
+export function openCreate(options?: {
+  seeds?: CreateSeedRef[];
+  notice?: string;
+  noticeKind?: string;
+}): void {
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        seeds: options?.seeds ? options.seeds.slice(0, CREATE_LIMIT) : create.seeds,
+        notice: options?.notice ?? (options?.seeds ? create.notice : ""),
+        noticeKind: options?.noticeKind ?? (options?.seeds ? create.noticeKind : ""),
+      })),
+      view: "create",
+    }))
+  );
+}
 
 /**
  * The signed-in account is the identity the profile page edits, so the sketch's
@@ -1145,6 +1538,81 @@ export function accountSignedOut(): void {
     }))
   );
 }
+export function openProjects(): void {
+  guardCreateExit(() =>
+    setState((state) => (state.view === "projects" ? state : { ...state, view: "projects" }))
+  );
+}
+
+export function openProject(name: string): void {
+  if (!name) return;
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        projectName: name,
+        filterKind: "all",
+      })),
+      view: "project",
+    }))
+  );
+}
+
+/** Open one concept file. The artifact view reloads it from disk. */
+export function openArtifact(path: string): void {
+  if (!path) return;
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, (create) => ({
+        ...create,
+        artifact: {
+          status: "loading",
+          path,
+          concept: null,
+          dirty: false,
+          conflict: false,
+          adjustBusy: false,
+          adjustGeneration: 0,
+          adjustNote: "",
+          error: null,
+          notice: "",
+        },
+      })),
+      view: "artifact",
+    }))
+  );
+}
+
+/** The Favorites collection bridge: up to five works ticked, the rest named. */
+export function openCreateFromCollection(
+  items: LibraryItem[],
+  collectionTitle: string,
+  total: number
+): void {
+  const seeds = items.slice(0, CREATE_LIMIT).map(seedFromLibraryItem);
+  const remainder = Math.max(0, total - seeds.length);
+  openCreate({
+    seeds,
+    notice:
+      remainder > 0
+        ? `${remainder} more in “${collectionTitle}” — swap seeds in the picker.`
+        : `Loaded ${seeds.length} ${seeds.length === 1 ? "work" : "works"} from “${collectionTitle}”.`,
+    noticeKind: "collection",
+  });
+}
+
+/**
+ * One guarded entry into the run sheet, so a dirty artifact asks before the
+ * destination also changes behind the prompt.
+ */
+function openCreateAt(patch: (create: AppState["create"]) => AppState["create"]): void {
+  guardCreateExit(() =>
+    setState((state) => ({
+      ...patchCreate(state, patch),
+      view: "create",
+    }))
+  );
+}
 
 /** A resend landed: stay on the code screen and say what happened. */
 export function accountNotice(notice: string): void {
@@ -1154,6 +1622,124 @@ export function accountNotice(notice: string): void {
       error: null,
       notice,
       busy: false,
+    }))
+  );
+}
+/** A blank new-project name, for the Projects screen's New project button. */
+export function beginNewCreateProject(): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    failure: null,
+  }));
+}
+
+/** Start a creation already pointed at an existing project. */
+export function beginCreateInProject(name: string): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    failure: null,
+  }));
+}
+
+/** A project shelf's empty slot: same project, template preselected. */
+export function beginCreateInProjectKind(name: string, kind: CreateKind): void {
+  openCreateAt((create) => ({
+    ...create,
+    destination: name,
+    existingProject: true,
+    newProjectName: "",
+    lastUsed: name,
+    template: kind,
+    failure: null,
+  }));
+}
+
+/** Add a finished concept as a seed and preselect its project. */
+export function startCreateFromConcept(concept: CreateConcept): void {
+  guardCreateExit(() =>
+    setState((state) => {
+      const id = `concept:${concept.path}`;
+      const exists = state.create.seeds.some((seed) => seed.id === id);
+      const full = state.create.seeds.length >= CREATE_LIMIT;
+      const seeds =
+        exists || full ? state.create.seeds : [...state.create.seeds, seedFromConcept(concept)];
+      const notice = exists
+        ? "Already a seed."
+        : full
+          ? "Five seeds maximum."
+          : `Added “${concept.title}” as a seed.`;
+      return {
+        ...patchCreate(state, (create) => ({
+          ...create,
+          seeds,
+          destination: concept.project,
+          existingProject: true,
+          newProjectName: "",
+          lastUsed: concept.project,
+          notice,
+          noticeKind: exists ? "" : full ? "limit" : "concept",
+        })),
+        view: "create",
+      };
+    })
+  );
+}
+
+export function startCreateLoad(): void {
+  setState((state) =>
+    state.create.status === "loading"
+      ? state
+      : patchCreate(state, (create) => ({ ...create, status: "loading", error: null }))
+  );
+}
+
+export function finishCreateLoad(
+  root: string,
+  defaultRoot: string,
+  projects: CreateProject[]
+): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      let destination = create.destination;
+      let existingProject = create.existingProject;
+      if (!destination && !create.newProjectName && projects.length > 0) {
+        const preferred =
+          projects.find((project) => project.name === create.lastUsed) ?? projects[0]!;
+        destination = preferred.name;
+        existingProject = true;
+      }
+      if (destination && !projects.some((project) => project.name === destination)) {
+        destination = "";
+        existingProject = false;
+      }
+      return {
+        ...create,
+        status: "ready",
+        root,
+        defaultRoot,
+        projects,
+        destination,
+        existingProject,
+        error: null,
+      };
+    })
+  );
+}
+
+export function failCreateLoad(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      status: "error",
+      error,
+      projects: [],
     }))
   );
 }
@@ -1175,3 +1761,498 @@ export function accountBackToSignUp(): void {
     }))
   );
 }
+/**
+ * The chosen folder is not on disk. Deliberately not an empty list: an empty
+ * folder is a normal start, a missing one is not, and the page has to say which
+ * folder went missing instead of offering a fresh library.
+ */
+export function failCreateUnavailable(
+  root: string,
+  defaultRoot: string,
+  error: string | null
+): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      status: "unavailable",
+      root,
+      defaultRoot,
+      error,
+      projects: [],
+      destination: "",
+      existingProject: false,
+    }))
+  );
+}
+
+/** A picked folder, waiting for the confirm that explains what a switch does. */
+export function openRootConfirm(path: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      rootConfirm: path,
+      rootError: path ? "" : create.rootError,
+    }))
+  );
+}
+
+export function cancelRootConfirm(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.rootConfirm
+        ? { ...create, rootConfirm: "", rootError: "" }
+        : create
+    )
+  );
+}
+
+/** A refused pick: the message sits under the folder control until it is fixed. */
+export function failRootPick(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, rootConfirm: "", rootError: error }))
+  );
+}
+
+/** An open artifact belongs to the folder it was opened under: a switch closes it. */
+export function closeCreateArtifact(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.path === "" ? create : { ...create, artifact: emptyArtifact() }
+    )
+  );
+}
+
+/** Run `next` after the dirty prompt is answered; Keep editing abandons it. */
+export function discardThen(next: () => void): void {
+  pendingCreateExit = next;
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.discardOpen ? create : { ...create, discardOpen: true }
+    )
+  );
+}
+
+export function setCreateTemplate(kind: CreateKind): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.template === kind ? create : { ...create, template: kind, failure: null }
+    )
+  );
+}
+
+export function setCreateAngle(angle: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => (create.angle === angle ? create : { ...create, angle }))
+  );
+}
+
+export function setCreateLanguage(language: AppState["create"]["language"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.language === language ? create : { ...create, language }
+    )
+  );
+}
+
+export function setCreateSeedFilter(filter: AppState["create"]["seedFilter"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.seedFilter === filter ? create : { ...create, seedFilter: filter }
+    )
+  );
+}
+
+export function toggleCreateSeed(seed: CreateSeedRef): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const at = create.seeds.findIndex((picked) => picked.id === seed.id);
+      if (at >= 0) {
+        return {
+          ...create,
+          seeds: create.seeds.filter((picked) => picked.id !== seed.id),
+          notice: "",
+          noticeKind: "",
+        };
+      }
+      if (create.seeds.length >= CREATE_LIMIT) {
+        return { ...create, notice: "Five seeds maximum.", noticeKind: "limit" };
+      }
+      return {
+        ...create,
+        seeds: [...create.seeds, seed],
+        notice: "",
+        noticeKind: "",
+        failure: null,
+      };
+    })
+  );
+}
+
+export function removeCreateSeed(id: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      seeds: create.seeds.filter((seed) => seed.id !== id),
+      notice: "",
+      noticeKind: "",
+    }))
+  );
+}
+
+export function addTypedCreateSeed(text: string): void {
+  const title = text.trim();
+  if (!title) return;
+  setState((state) =>
+    patchCreate(state, (create) => {
+      if (create.seeds.length >= CREATE_LIMIT) {
+        return { ...create, notice: "Five seeds maximum.", noticeKind: "limit" };
+      }
+      const id = `typed:${Date.now()}:${create.seeds.length}`;
+      return {
+        ...create,
+        seeds: [...create.seeds, { id, title, form: "typed", year: 0, meta: "", overview: "", fields: [] }],
+        notice: "",
+        noticeKind: "",
+        failure: null,
+      };
+    })
+  );
+}
+
+export function setCreateDestination(name: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      destination: name,
+      existingProject: true,
+      newProjectName: "",
+      lastUsed: name,
+    }))
+  );
+}
+
+/** A new project name: no folder exists until the first concept is written. */
+export function setCreateNewProject(name: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      newProjectName: name,
+      destination: "",
+      existingProject: false,
+      notice: "",
+    }))
+  );
+}
+
+export function clearCreateNewProject(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, newProjectName: "" }))
+  );
+}
+
+export function setCreateNotice(notice: string, noticeKind = ""): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.notice === notice && create.noticeKind === noticeKind
+        ? create
+        : { ...create, notice, noticeKind }
+    )
+  );
+}
+
+export function dismissCreateNotice(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.notice || create.noticeKind
+        ? { ...create, notice: "", noticeKind: "" }
+        : create
+    )
+  );
+}
+
+export function startCreateGeneration(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      generating: true,
+      failure: null,
+      notice: "",
+    }))
+  );
+}
+
+export function setCreateGeneration(generation: number): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({ ...create, generation }))
+  );
+}
+
+/** The drain's done: the file already exists, so show its artifact. */
+export function finishCreateGeneration(concept: CreateConcept): void {
+  setState((state) => ({
+    ...patchCreate(state, (create) => ({
+      ...create,
+      generating: false,
+      failure: null,
+      destination: concept.project,
+      existingProject: true,
+      newProjectName: "",
+      lastUsed: concept.project,
+      artifact: {
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        adjustBusy: false,
+        adjustGeneration: 0,
+        adjustNote: "",
+        error: null,
+        notice: `Saved to ${concept.project}.`,
+      },
+    })),
+    view: "artifact",
+  }));
+}
+
+export function failCreateGeneration(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      generating: false,
+      failure: error,
+    }))
+  );
+}
+
+export function setCreateFilter(filter: AppState["create"]["filterKind"]): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.filterKind === filter ? create : { ...create, filterKind: filter }
+    )
+  );
+}
+
+// ---------------------------------------------------------------- artifact
+
+export function finishArtifactLoad(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        error: null,
+        notice: "",
+      },
+    }))
+  );
+}
+
+export function failArtifactLoad(error: string, vanished = false): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: vanished ? "vanished" : "error",
+        concept: vanished ? null : create.artifact.concept,
+        error,
+        dirty: false,
+      },
+    }))
+  );
+}
+
+export function markArtifactDirty(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.dirty
+        ? create
+        : { ...create, artifact: { ...create.artifact, dirty: true } }
+    )
+  );
+}
+
+export function setArtifactConflict(conflict: boolean): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, conflict },
+    }))
+  );
+}
+
+export function finishArtifactSave(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        error: null,
+        notice: `Saved to ${concept.project}.`,
+      },
+    }))
+  );
+}
+
+export function failArtifactSave(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, error },
+    }))
+  );
+}
+
+export function setArtifactNotice(notice: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, notice },
+    }))
+  );
+}
+
+export function setAdjustNote(note: string): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.artifact.adjustNote === note
+        ? create
+        : { ...create, artifact: { ...create.artifact, adjustNote: note } }
+    )
+  );
+}
+
+export function startArtifactAdjust(): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustBusy: true, error: null, notice: "" },
+    }))
+  );
+}
+
+export function finishArtifactAdjust(concept: CreateConcept): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: {
+        ...create.artifact,
+        status: "ready",
+        path: concept.path,
+        concept,
+        dirty: false,
+        conflict: false,
+        adjustBusy: false,
+        adjustGeneration: 0,
+        adjustNote: "",
+        error: null,
+        notice: "Saved · just now",
+      },
+    }))
+  );
+}
+
+export function failArtifactAdjust(error: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustBusy: false, error },
+    }))
+  );
+}
+
+export function setArtifactAdjustGeneration(generation: number): void {
+  setState((state) =>
+    patchCreate(state, (create) => ({
+      ...create,
+      artifact: { ...create.artifact, adjustGeneration: generation },
+    }))
+  );
+}
+
+/**
+ * Inline edits keep the whole artifact in one place: the loaded concept is
+ * replaced field by field, and the dirty flag is the page's only save prompt.
+ */
+export function updateArtifactField(label: string, value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      const fields = concept.fields.slice();
+      const at = fields.findIndex(
+        (field) => field.label.toLowerCase() === label.toLowerCase()
+      );
+      const next = value.trim();
+      if (at >= 0) {
+        if (next) {
+          fields[at] = { label: fields[at]!.label, value };
+        } else {
+          fields.splice(at, 1);
+        }
+      } else if (next) {
+        fields.push({ label, value });
+      }
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, fields },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+
+export function updateArtifactProse(index: number, value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      const prose = concept.prose.slice();
+      while (prose.length <= index) prose.push("");
+      prose.splice(index, 1, value);
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, prose },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+
+export function updateArtifactRaw(value: string): void {
+  setState((state) =>
+    patchCreate(state, (create) => {
+      const concept = create.artifact.concept;
+      if (!concept) return create;
+      return {
+        ...create,
+        artifact: {
+          ...create.artifact,
+          concept: { ...concept, raw: value },
+          dirty: true,
+          error: null,
+        },
+      };
+    })
+  );
+}
+

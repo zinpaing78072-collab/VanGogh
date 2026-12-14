@@ -28,7 +28,9 @@ contract.
   back to the shipped `home/sample-set.json`. A silent print runs after first
   paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
-  print. The header's search box fills all four rows at once. A Home card opens
+  print. A reveal replays the rails' staggered card entrance, so a new set pops
+  in even when some picks repeat. The header's search box fills all four rows at
+  once. A Home card opens
   its own detail, so the form tabs keep their sessions. Fetched posters are kept
   in `~/.van-gogh/home-art.json` beside the set, so a launch paints complete
   rails with no network; only a card with no cached image streams in. See
@@ -43,11 +45,15 @@ contract.
   fresh trending and replaces the snapshot; a failed refresh keeps the old grid
   and reports above it. Search and AI results never touch the snapshot.
 - **A blank poster retries itself.** The backends skip an image they could not
-  fetch, so a finished drain is not a finished page. Home's cached set and
-  My Lists re-arm their own artwork stream twice, with a doubling backoff, which
-  re-fetches only the misses (Home) or serves the stored posters from the
-  database (My Lists); a card that fails three times keeps its placeholder. The
-  browse grid's posters ride the content request, so it has no re-arm.
+  fetch, so a finished drain is not a finished page. Home's cached set, Home's
+  search and Surprise rows, and My Lists re-arm their own artwork stream twice,
+  with a doubling backoff, which re-fetches only the misses (Home, Home rows),
+  serves the stored posters from the database (My Lists), or retries just the
+  failed URLs (Home's content rows); a card that fails three times keeps its
+  placeholder. A row's re-arm never re-runs the search or the recommendation.
+  Surprise's reveal names the set it is showing, so a print that lands in the
+  background cannot pull the retry onto the newer, still-unseen set. The browse
+  grid's posters ride the content request, so it has no re-arm.
 - **AI mode, opt-in.** The header toggle sends `kind=recommend`; a model composes
   picks and each source resolves them into ordinary cards. No cache: a re-run is
   a fresh set. See `docs/llm-engine.md`.
@@ -55,9 +61,11 @@ contract.
   and book sample (Internet Archive reader).
 - **My Lists** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
-- **My Music** — a local library indexed in `local_song`. Import a folder or
-  drop files: dropped audio is copied under `~/.van-gogh/music`, tags and covers
-  are read with music-metadata, and the row is streamed back through a
+- **My Music** — a local library indexed in `local_song`. Import a folder
+  (recursively, junctions followed) or add files through the native picker;
+  every path is referenced where it lives, never copied into the app.
+  Tags are read with music-metadata once, saved back into the row, and covers
+  are read from the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
   genre/folder views, a play queue with drag-to-reorder and per-row remove
   (Clear all drops every indexed path), and the dock with seek, volume, speed,
@@ -72,9 +80,76 @@ contract.
   music and whether the spectrum is the default view. The bundled 60-track demo
   library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
-- **Favorites** — a destination of its own: the starred rows filed into named
-  collections, with many-to-many membership and an Unfiled lane. Filing happens
-  on a collection's page, never on a lane card. See `docs/collections.md`.
+- **Favorites** — a destination of its own: the saved rows filed into named
+  collections, with many-to-many membership and an Unfiled lane for starred rows.
+  A collection's page has the full checklist; a browse card's right-click menu
+  files it in place (and can create a shelf inline), and every detail page
+  carries the same menu behind a Collections action. Filing never happens on a
+  lane card. See `docs/collections.md`.
+- **My Games** — the local install library, separate from My Lists and from the
+  IGDB catalogue. Add an install folder through the native picker, or press
+  "Add to My Games" on a game detail to keep the catalogue title until the
+  install is linked. The folder and the game file inside it are referenced in
+  place and never copied; every row reports whether it is ready, has no folder,
+  lost its folder or has no game file. Link/Re-link attaches a folder, and a
+  launch-file picker lists every startable file detection found so Play starts
+  the chosen one; drop a shortcut (or browse) to add another, and the extras
+  survive reloads. Play starts the file recorded in the database — including a
+  batch or shortcut stub, which hands off to the game's own process so the row
+  stays "Now playing" until that game closes. Remove drops the row without
+  touching the folder. One game runs at a time: a title reads "Now playing"
+  while live, Stop ends it, and the total playtime accumulates on the row. While
+  a launch is live the app drops into **hiatus mode**: the shell, backdrop and
+  floating player stop painting and a flat Now playing panel takes over, with
+  Stop and Show Van Gogh (one game at a time; the switch and the music choice
+  live in Settings). The Zzz button beside Settings enters hiatus by hand with no game
+  running, and that panel offers just Stop hiatus. The nav bar follows My
+  Music's: the wordmark appears only when the sidebar is collapsed, the lanes
+  filter the shelf (Installed, Playing, Needs setup) and leave an open game, and
+  + carries the folder import, notifications and the account menu. See
+  `architecture.md` (My Games - local installs).
+- **My Books** — the local PDF library, separate from My Lists and from the
+  Open Library catalogue. Add a PDF or a folder through the native picker, or
+  press "Add to My Books" on a book detail to keep the catalogue title until a
+  file is linked. Paths are referenced in place and never copied; a folder row
+  lists every PDF inside it and a dropdown chooses the one the reader opens,
+  while a single-file row keeps just that file. Every row reports whether it is
+  ready, has no file, lost its folder or has no PDF. Read opens the stage: the
+  PDF sits in the middle column with the book's tiles in a rail beside it, page
+  and zoom controls in the toolbar and settings as an inline strip (never a
+  popover under the pane). The pane can take the whole column, hiding the rail,
+  or fold into a slim strip that keeps the page. Page fit is one page by width,
+  one whole page, or the long strip that stacks every page in one scroll; the
+  pane is one page tall, so a sheet is never cut by a fixed slice of the window.
+  Arrow keys turn pages. The paper keeps the skin's grade, goes light or shows the
+  PDF's original colours. Those choices persist across books.
+  Page turns and closing save the page, count and percent back onto the row, and
+  the shelf paints the progress. The reader fetches through a token-gated
+  loopback server with byte ranges. The nav bar follows My Music's: the wordmark
+  appears only when the sidebar is collapsed, the lanes filter the shelf (Shelf,
+  Reading, To read) and leave an open book, and + carries the PDF/folder
+  imports, notifications and the account menu. See `architecture.md` (My Books -
+  local PDFs).
+- **My Searches** — save a query's result set as it stands (all four shelves from
+  Home, the active shelf from a form) and reopen it offline: cards and artwork
+  are frozen together, a card still opens its live detail page, and **Update
+  results** re-runs the query in place behind a confirmation. Names are unique;
+  a duplicate offers Replace or Rename. See `docs/my-searches.md`.
+- **Create and Projects** — one run sheet turns saved works, typed seeds or
+  finished concepts into an original character, world, storyline, faction or
+  conflict. Five fixed templates, up to five seeds, one optional angle, one
+  prose language (English, or Burmese with English labels, titles and names),
+  one destination; each run writes one 250–350-word concept as a Markdown
+  file under `<root>/<Project>/<kind>/<slug>.md`, where the root is
+  `<Documents>/VanGogh` until the Projects header points it at any other
+  writable folder (one `create_root` row; the old folder keeps its files). There
+  is no canon and no
+  project-fed generation: concepts are standalone files, and a project is just
+  the folder that holds them. Fields and prose edit in place behind one Save
+  (`⌘S`), with a dirty prompt, an mtime conflict banner, in-place Adjust with no
+  history, delete confirmation and a vanished-file state. Projects lists only
+  folders that hold a concept; Favorites can start a run from up to five of a
+  collection's works. See `docs/create.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
@@ -84,10 +159,12 @@ contract.
   five per hour. A relaunch resumes the stored session; Settings → Account signs
   out, and the gate then asks for the email and password. See `docs/account.md`.
 - **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
-  **Profile** shows the signed-up name and member date and ships the hand-drawn
-  page with Edit Profile and Change Password dialogs; the dialogs' password
-  verification and OTP delivery are still a clearly labelled local mock until
-  slice 3. Notifications, `Menu` and `Library` are shell chrome.
+  The Game hiatus card turns hiatus mode off, or lets music keep playing while
+  it is on. **Profile** shows the signed-up name and member date from the
+  session store and ships the hand-drawn page with Edit Profile and Change
+  Password dialogs; password verification and OTP delivery are a clearly
+  labelled local mock until slice 3. Notifications, `Menu` and `Library` are
+  shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)

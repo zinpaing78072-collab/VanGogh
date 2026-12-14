@@ -17,9 +17,10 @@ import static vangogh.db.Tables.COLLECTION_ITEM;
  * Collections — the named shelves Favorites is filed into.
  *
  * <p>Membership is many-to-many ({@code collection_item}), so an item can hang
- * in several collections and "Unfiled" means "in none". Deleting a collection
- * or a favorite cascades its membership rows; the repositories never have to
- * clean up by hand.
+ * in several collections and "Unfiled" means "in none". Membership belongs to a
+ * saved row, not to the star: deleting a collection or removing the saved row
+ * cascades its membership rows; the repositories never have to clean up by
+ * hand.
  *
  * <p>A name is unique per user, so a rename or create that collides returns
  * {@link FetchError.BadInput} with a message the page can show inline.
@@ -179,18 +180,6 @@ public final class CollectionRepository {
                 context.deleteFrom(COLLECTION_ITEM)
                         .where(COLLECTION_ITEM.COLLECTION_ID.eq((int) collectionId))
                         .and(COLLECTION_ITEM.SAVED_ID.eq((int) savedId))
-                        .execute() > 0));
-    }
-
-    /**
-     * Clears every membership for one saved row. Called when a favorite is
-     * un-starred: collection membership only exists for favorites, so the star
-     * is the door and the shelves follow it.
-     */
-    public Either<FetchError, Boolean> clearMemberships(long savedId) {
-        return Database.attempt("collection.clearMemberships", () -> database.write(context ->
-                context.deleteFrom(COLLECTION_ITEM)
-                        .where(COLLECTION_ITEM.SAVED_ID.eq((int) savedId))
                         .execute() > 0));
     }
 

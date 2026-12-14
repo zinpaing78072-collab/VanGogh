@@ -1,29 +1,34 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { parseBuffer, selectCover } from "music-metadata";
 import {
-  appendLocalMusicImport,
-  beginLocalMusicImport,
-  cancelLocalMusicImport,
+  addLocalMusicFiles,
+  chooseMusicFiles,
   chooseMusicFolder,
   clearLocalMusic,
-  finishLocalMusicImport,
   loadLocalMusic,
   pollLocalMusicScan,
   removeLocalSong,
   requestLocalMusicScan,
+  saveLocalSongTags,
 } from "../../bridge/commands";
-import type { LocalScanReply } from "../../bridge/types";
+import type { LocalScanReply, LocalSong, LocalSongTag } from "../../bridge/types";
 import type { Track } from "../../lib/music";
 import { messageOf } from "../../lib/format";
 
 /**
  * The local library, in the page.
  *
- * Java owns the index (`local_song`) and the loopback media server. Tags and
- * artwork are read here with Borewit's music-metadata from a 2 MiB range of the
- * served file, then cached by URI for the rest of the session. That keeps the
- * database deliberately path-only: retagging a file in another app changes what
- * this page shows without a migration or a rescan.
+ * Java owns the index (`local_song`) and the loopback media server. The page
+ * reads a file's tags with Borewit's music-metadata from a 2 MiB range of the
+ * served file, then saves them back in one batch, so the next launch builds the
+ * library from the database instead of reopening every track. Rows whose
+ * `tagsReadAt` is 0 (created before the metadata columns, or a failed read) are
+ * read here and filled in; embedded covers are still read from the file because
+ * they are not stored in the database.
+ *
+ * <p>Every row is a reference to the original file. Folder scans recurse on
+ * the Java side, and a drop opens the native picker because a webview drop
+ * exposes bytes but never the dropped path.
  */
 
 export type LocalMusicStatus =
@@ -47,31 +52,6 @@ export interface LocalLibraryState {
   lastScan: { folder: string; scanned: number; added: number } | null;
 }
 
-export interface DroppedFile {
-  file: File;
-  /** Relative path when the drop came from a folder walk. */
-  name: string;
-}
-
-/** Extensions the server accepts and the webview can usually decode. */
-export const AUDIO_EXTENSIONS = new Set([
-  "mp3",
-  "m4a",
-  "m4b",
-  "aac",
-  "flac",
-  "ogg",
-  "oga",
-  "opus",
-  "wav",
-  "webm",
-  "wma",
-  "aiff",
-  "aif",
-  "mid",
-  "midi",
-]);
-
 const MIME: Record<string, string> = {
   mp3: "audio/mpeg",
   m4a: "audio/mp4",
@@ -92,8 +72,11 @@ const MIME: Record<string, string> = {
 
 /** Enough for ID3v2 artwork and FLAC/Vorbis blocks without reading whole files. */
 const MAX_TAG_BYTES = 2 * 1024 * 1024;
-const IMPORT_CHUNK = 1024 * 1024;
 const READ_CONCURRENCY = 4;
+/** Rows per one-shot tag write; keeps one IPC payload small. */
+const SAVE_CHUNK = 500;
+/** Cover reads run after the library is usable; disk-bound, so low. */
+const COVER_CONCURRENCY = 2;
 
 const EMPTY: LocalLibraryState = {
   status: "idle",
@@ -107,6 +90,12 @@ const EMPTY: LocalLibraryState = {
 
 let state: LocalLibraryState = EMPTY;
 let started = false;
+/**
+ * Bumped by every hydrate and by clear. A tag or cover worker that finishes
+ * after a newer load (or after Clear) checks this before writing to the cache,
+ * so a slow read cannot resurrect removed rows.
+ */
+let runToken = 0;
 const listeners = new Set<() => void>();
 const trackCache = new Map<string, Track>();
 const coverUrls = new Set<string>();
@@ -181,113 +170,35 @@ async function scanFolder(folder: string): Promise<void> {
   }
 }
 
-/** Drops become real files under the app's music folder, then normal rows. */
-export async function importDroppedFiles(files: DroppedFile[]): Promise<void> {
-  const playable = files.filter((item) => isPlayableName(item.name));
-  if (playable.length === 0) {
-    publish({ status: state.status === "idle" ? "ready" : state.status, error: null });
+/**
+ * Opens the native multi-file picker and indexes the chosen originals in
+ * place. Nothing is copied: the drop path lands here because a webview drop
+ * exposes bytes but never the original path.
+ */
+export async function importMusicFiles(): Promise<void> {
+  let picked: string[] | null;
+  try {
+    picked = await chooseMusicFiles();
+  } catch (error) {
+    publish({ status: "error", error: messageOf(error), progress: "" });
     return;
   }
-  publish({ status: "importing", error: null, progress: "Importing 0/" + playable.length });
-  let saved = 0;
+  if (!picked || picked.length === 0) return;
+  publish({
+    status: "importing",
+    error: null,
+    progress: `Adding ${picked.length} file${picked.length === 1 ? "" : "s"}…`,
+  });
   try {
-    for (let index = 0; index < playable.length; index += 1) {
-      const item = playable[index] as DroppedFile;
-      publish({
-        progress: `Importing ${index + 1}/${playable.length} · ${baseName(item.name)}`,
-      });
-      await uploadOne(item);
-      saved += 1;
+    const reply = await addLocalMusicFiles(picked);
+    if (reply.status !== "ok") {
+      throw new Error(reply.error ?? "Could not add the files.");
     }
-    publish({ progress: saved === 1 ? "Imported 1 file" : `Imported ${saved} files` });
+    publish({ progress: picked.length === 1 ? "Added 1 file" : `Added ${picked.length} files` });
     await reload();
   } catch (error) {
     publish({ status: "error", error: messageOf(error), progress: "" });
   }
-}
-
-async function uploadOne(item: DroppedFile): Promise<void> {
-  const start = await beginLocalMusicImport(item.name);
-  const importId = start.importId;
-  if (start.status !== "ok" || !importId) {
-    throw new Error(start.error ?? "Could not start the import.");
-  }
-  try {
-    for (let offset = 0; offset < item.file.size; offset += IMPORT_CHUNK) {
-      const blob = item.file.slice(offset, offset + IMPORT_CHUNK);
-      const data = await blobToBase64(blob);
-      const appended = await appendLocalMusicImport(importId, data);
-      if (appended.status !== "ok") {
-        throw new Error(appended.error ?? "Could not write the imported file.");
-      }
-    }
-    const finished = await finishLocalMusicImport(importId);
-    if (finished.status !== "ok" || !finished.uri) {
-      throw new Error(finished.error ?? "Could not save the imported file.");
-    }
-  } catch (error) {
-    await cancelLocalMusicImport(importId).catch(() => undefined);
-    throw error;
-  }
-}
-
-/** Files and folders from an HTML drop, walking folder entries recursively. */
-export async function filesFromDataTransfer(dataTransfer: DataTransfer): Promise<DroppedFile[]> {
-  const out: DroppedFile[] = [];
-  const seen = new Set<string>();
-  const add = (file: File, name: string): void => {
-    if (!isPlayableName(name)) return;
-    const key = `${name}|${file.size}|${file.lastModified}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ file, name });
-  };
-
-  const entries = Array.from(dataTransfer.items ?? [])
-    .map((item) => item.webkitGetAsEntry?.() ?? null)
-    .filter((entry): entry is FileSystemEntry => entry !== null);
-  for (const entry of entries) {
-    await walkEntry(entry, "", add);
-  }
-  // Some hosts expose `files` but no entries (old webviews, shortcuts).
-  Array.from(dataTransfer.files ?? []).forEach((file) => {
-    add(file, file.webkitRelativePath || file.name);
-  });
-  return out;
-}
-
-async function walkEntry(
-  entry: FileSystemEntry,
-  prefix: string,
-  add: (file: File, name: string) => void
-): Promise<void> {
-  if (entry.isFile) {
-    const file = await fileOf(entry as FileSystemFileEntry);
-    add(file, prefix + entry.name);
-    return;
-  }
-  if (!entry.isDirectory) return;
-  const reader = (entry as FileSystemDirectoryEntry).createReader();
-  const children = await new Promise<FileSystemEntry[]>((resolve, reject) => {
-    const all: FileSystemEntry[] = [];
-    const read = (): void => {
-      reader.readEntries((batch) => {
-        if (batch.length === 0) resolve(all);
-        else {
-          all.push(...batch);
-          read();
-        }
-      }, reject);
-    };
-    read();
-  });
-  for (const child of children) {
-    await walkEntry(child, prefix + entry.name + "/", add);
-  }
-}
-
-function fileOf(entry: FileSystemFileEntry): Promise<File> {
-  return new Promise((resolve, reject) => entry.file(resolve, reject));
 }
 
 /** Removes every indexed row; the audio files themselves are untouched. */
@@ -333,9 +244,9 @@ async function reload(): Promise<void> {
     if (reply.status !== "ok") {
       throw new Error(reply.error ?? "Could not load the local library.");
     }
-    const uris = reply.songs ?? [];
+    const rows = reply.songs ?? [];
     // Drop cache entries for rows that disappeared (clear/remove).
-    const present = new Set(uris);
+    const present = new Set(rows.map((row) => row.uri));
     for (const uri of [...trackCache.keys()]) {
       if (present.has(uri)) continue;
       const cached = trackCache.get(uri);
@@ -346,46 +257,154 @@ async function reload(): Promise<void> {
       trackCache.delete(uri);
     }
     publish({ baseUrl: reply.baseUrl, error: null });
-    await hydrate(uris, reply.baseUrl);
+    await hydrate(rows, reply.baseUrl);
   } catch (error) {
     publish({ status: "error", error: messageOf(error), progress: "" });
   }
 }
 
-async function hydrate(uris: string[], baseUrl: string): Promise<void> {
-  const missing = uris.filter((uri) => !trackCache.has(uri));
+async function hydrate(rows: LocalSong[], baseUrl: string): Promise<void> {
+  const run = ++runToken;
+  const missing = rows.filter((row) => !trackCache.has(row.uri));
+  const unread: LocalSong[] = [];
+  for (const row of missing) {
+    // A row with a saved read is complete: build the track without opening
+    // the file. Only pre-V3 rows and failed reads need music-metadata.
+    if (row.tagsReadAt > 0) trackCache.set(row.uri, trackOf(row, baseUrl));
+    else unread.push(row);
+  }
+
   const show = (): void => {
-    const tracks = uris
-      .map((uri) => trackCache.get(uri))
+    if (run !== runToken) return;
+    const tracks = rows
+      .map((row) => trackCache.get(row.uri))
       .filter((track): track is Track => track !== undefined);
     publish({ tracks, folders: foldersOf(tracks) });
   };
 
-  if (missing.length === 0) {
-    show();
-    publish({ status: "ready", progress: state.progress.startsWith("Imported") ? state.progress : "" });
-    return;
+  if (unread.length > 0) {
+    publish({ status: "reading", progress: `Reading tags 0/${unread.length}` });
+    const queue = [...unread];
+    const tags: LocalSongTag[] = [];
+    let done = 0;
+    const workers = Array.from({ length: Math.min(READ_CONCURRENCY, queue.length) }, async () => {
+      for (let row = queue.shift(); row !== undefined; row = queue.shift()) {
+        const read = await readTrack(row.uri, baseUrl);
+        if (run !== runToken) return;
+        trackCache.set(row.uri, read.track);
+        if (read.tagged) tags.push(tagOf(read.track));
+        done += 1;
+        publish({ progress: `Reading tags ${done}/${unread.length}` });
+        show();
+      }
+    });
+    await Promise.all(workers);
+    if (run !== runToken) return;
+    // Best effort: a failed write leaves tags_read_at at 0, so the next launch
+    // reads the file again; the session cache already has the values.
+    await persistTags(tags);
   }
 
-  publish({ status: "reading", progress: `Reading tags 0/${missing.length}` });
-  const queue = [...missing];
-  let done = 0;
-  const workers = Array.from({ length: Math.min(READ_CONCURRENCY, queue.length) }, async () => {
-    for (let uri = queue.shift(); uri !== undefined; uri = queue.shift()) {
-      trackCache.set(uri, await readTrack(uri, baseUrl));
-      done += 1;
-      publish({ progress: `Reading tags ${done}/${missing.length}` });
+  show();
+  publish({
+    status: "ready",
+    progress:
+      state.progress.startsWith("Added") || state.progress.startsWith("Imported")
+        ? state.progress
+        : "",
+  });
+  void loadCovers(rows, baseUrl, run);
+}
+
+/** One batch command per {@link SAVE_CHUNK} rows, in order. */
+async function persistTags(tags: LocalSongTag[]): Promise<void> {
+  for (let index = 0; index < tags.length; index += SAVE_CHUNK) {
+    try {
+      const reply = await saveLocalSongTags(tags.slice(index, index + SAVE_CHUNK));
+      if (reply.status !== "ok") return;
+    } catch {
+      return;
+    }
+  }
+}
+
+/**
+ * Embedded covers are not stored in the database, so they are read from the
+ * file after the library is already usable. This never touches title/album/
+ * artist: those came from the row. `cover: null` means "read, no artwork", so
+ * a track is not retried every reload.
+ */
+async function loadCovers(rows: LocalSong[], baseUrl: string, run: number): Promise<void> {
+  if (!baseUrl) return;
+  const queue = rows.filter((row) => trackCache.get(row.uri)?.cover === undefined);
+  if (queue.length === 0) return;
+  const show = (): void => {
+    if (run !== runToken) return;
+    const tracks = rows
+      .map((row) => trackCache.get(row.uri))
+      .filter((track): track is Track => track !== undefined);
+    publish({ tracks });
+  };
+  const workers = Array.from({ length: Math.min(COVER_CONCURRENCY, queue.length) }, async () => {
+    for (let row = queue.shift(); row !== undefined; row = queue.shift()) {
+      if (run !== runToken) return;
+      const current = trackCache.get(row.uri);
+      if (current === undefined) continue;
+      const read = await readTrack(row.uri, baseUrl);
+      if (run !== runToken) return;
+      trackCache.set(row.uri, { ...current, cover: read.track.cover ?? null });
       show();
     }
   });
   await Promise.all(workers);
-  show();
-  publish({ status: "ready", progress: "" });
 }
 
-async function readTrack(uri: string, baseUrl: string): Promise<Track> {
+/** A track built straight from a `local_song` row; no file access. */
+function trackOf(row: LocalSong, baseUrl: string): Track {
+  const title = row.title?.trim() || baseName(row.uri) || "Untitled";
+  const artist = row.artist?.trim() || "Unknown artist";
+  const album = row.album?.trim() || folderName(row.folder ?? "") || "Unknown album";
+  return {
+    id: row.uri,
+    title,
+    artist,
+    album,
+    albumArtist: row.albumArtist?.trim() || artist,
+    genre: row.genre?.trim() || "Unknown",
+    year: row.year > 0 ? row.year : 0,
+    duration: row.durationMs > 0 ? row.durationMs / 1000 : 0,
+    path: row.uri,
+    src: baseUrl ? streamUrl(baseUrl, row.uri) : "",
+    demo: false,
+    cover: undefined,
+    trackNo: row.trackNo > 0 ? row.trackNo : 0,
+  };
+}
+
+/** The persisted half of a tag read; the effective fallbacks are already in. */
+function tagOf(track: Track): LocalSongTag {
+  return {
+    uri: track.path,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    albumArtist: track.albumArtist ?? track.artist,
+    genre: track.genre,
+    year: track.year,
+    durationMs: Math.round(track.duration * 1000),
+    trackNo: track.trackNo ?? 0,
+  };
+}
+
+interface TrackRead {
+  track: Track;
+  /** False when the tag block could not be parsed; the row must stay unread. */
+  tagged: boolean;
+}
+
+async function readTrack(uri: string, baseUrl: string): Promise<TrackRead> {
   const fallback = fallbackTrack(uri, baseUrl);
-  if (!baseUrl) return fallback;
+  if (!baseUrl) return { track: fallback, tagged: false };
 
   try {
     const url = streamUrl(baseUrl, uri);
@@ -409,21 +428,24 @@ async function readTrack(uri: string, baseUrl: string): Promise<Track> {
     const artist = common.artist ?? common.albumArtist ?? "Unknown artist";
     const duration = Number(metadata.format.duration ?? 0);
     return {
-      ...fallback,
-      title: common.title ?? fallback.title,
-      artist,
-      album: common.album ?? fallback.album,
-      albumArtist: common.albumArtist ?? artist,
-      genre: common.genres?.[0] ?? fallback.genre,
-      year: common.year ?? 0,
-      duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
-      trackNo: common.trackNumber ?? 0,
-      cover: coverOf(common.picture),
+      track: {
+        ...fallback,
+        title: common.title ?? fallback.title,
+        artist,
+        album: common.album ?? fallback.album,
+        albumArtist: common.albumArtist ?? artist,
+        genre: common.genres?.[0] ?? fallback.genre,
+        year: common.year ?? 0,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+        trackNo: common.trackNumber ?? 0,
+        cover: coverOf(common.picture),
+      },
+      tagged: true,
     };
   } catch {
     // A truncated tag block, an unsupported codec or a file that vanished
     // between scan and read: keep the row with filename metadata.
-    return fallback;
+    return { track: fallback, tagged: false };
   }
 }
 
@@ -479,12 +501,6 @@ export function folderName(folder: string): string {
   return index >= 0 ? folder.slice(index + 1) : folder;
 }
 
-export function isPlayableName(name: string): boolean {
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return false;
-  return AUDIO_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
-}
-
 function mimeOf(uri: string): string {
   const dot = uri.lastIndexOf(".");
   return dot < 0 ? "" : MIME[uri.slice(dot + 1).toLowerCase()] ?? "";
@@ -506,22 +522,10 @@ function foldersOf(tracks: readonly Track[]): string[] {
 }
 
 function clearCache(): void {
+  runToken += 1;
   for (const url of coverUrls) URL.revokeObjectURL(url);
   coverUrls.clear();
   trackCache.clear();
-}
-
-function blobToBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(reader.error ?? new Error("Could not read the dropped file."));
-    reader.onload = () => {
-      const result = typeof reader.result === "string" ? reader.result : "";
-      const comma = result.indexOf(",");
-      resolve(comma < 0 ? "" : result.slice(comma + 1));
-    };
-    reader.readAsDataURL(blob);
-  });
 }
 
 function delay(ms: number): Promise<void> {

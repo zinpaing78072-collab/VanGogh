@@ -21,6 +21,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -91,6 +93,19 @@ class HomeControllerTest {
         public Option<String> fetch(String form, String artUrl) {
             calls.incrementAndGet();
             return Option.of("data:image/jpeg;base64," + form + ":" + artUrl.hashCode());
+        }
+    }
+
+    /** Skips a "bad" URL on its first call and serves it after: a transient miss. */
+    static class FlakyOnceArt implements LibraryArtFetcher {
+        final List<String> calls = new java.util.concurrent.CopyOnWriteArrayList<>();
+        private final Set<String> failed = ConcurrentHashMap.newKeySet();
+
+        @Override
+        public Option<String> fetch(String form, String artUrl) {
+            calls.add(artUrl);
+            boolean first = artUrl.contains("bad") && failed.add(artUrl);
+            return first ? Option.none() : Option.of("data:image/jpeg;base64," + form);
         }
     }
 
@@ -176,7 +191,7 @@ class HomeControllerTest {
         controller.setEventEmitter(emitter);
 
         controller.loadHomeSet();
-        assertEquals(4, controller.refreshHomeArt());
+        assertEquals(4, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
         drain(controller);
 
         assertEquals(4, emitter.emitted.size());
@@ -201,7 +216,7 @@ class HomeControllerTest {
         controller.setEventEmitter(emitter);
 
         controller.loadHomeSet();
-        assertEquals(3, controller.refreshHomeArt());
+        assertEquals(3, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
         drain(controller);
 
         assertTrue(emitter.emitted.stream()
@@ -217,7 +232,7 @@ class HomeControllerTest {
         controller.setEventEmitter(emitter);
 
         controller.loadHomeSet();
-        assertEquals(4, controller.refreshHomeArt());
+        assertEquals(4, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
         drain(controller);
 
         assertEquals(3, emitter.emitted.size());
@@ -230,7 +245,7 @@ class HomeControllerTest {
         HomeController first = controller(network);
 
         first.loadHomeSet();
-        first.refreshHomeArt();
+        first.refreshHomeArt("2026-12-01T09:00:00Z");
         drain(first);
         assertEquals(4, network.calls.get());
 
@@ -240,7 +255,8 @@ class HomeControllerTest {
 
         assertEquals(4, loaded.art().size(), "the launch carries the images");
         assertEquals("data:image/jpeg", loaded.art().get("movie:27205").substring(0, 15));
-        assertEquals(-1, second.refreshHomeArt(), "every card is cached, so nothing is fetched");
+        assertEquals(-1, second.refreshHomeArt("2026-12-01T09:00:00Z"),
+                "every card is cached, so nothing is fetched");
         assertEquals(4, network.calls.get(), "no image is downloaded twice");
     }
 
@@ -249,7 +265,7 @@ class HomeControllerTest {
         store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
         HomeController controller = controller(STUB_ART);
         controller.loadHomeSet();
-        controller.refreshHomeArt();
+        controller.refreshHomeArt("2026-12-01T09:00:00Z");
         drain(controller);
 
         // The new set keeps the movie and drops music, book and game.
@@ -278,7 +294,7 @@ class HomeControllerTest {
         HomeSnapshot loaded = controller.loadHomeSet();
 
         assertTrue(loaded.art().isEmpty());
-        assertEquals(4, controller.refreshHomeArt());
+        assertEquals(4, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
     }
 
     @Test
@@ -295,6 +311,53 @@ class HomeControllerTest {
         HomeSnapshot loaded = controller.loadHomeSet();
 
         assertEquals(Map.of("music:1001", "data:image/jpeg;base64,ok"), loaded.art());
-        assertEquals(3, controller.refreshHomeArt(), "the dropped entry is fetched again");
+        assertEquals(3, controller.refreshHomeArt("2026-12-01T09:00:00Z"),
+                "the dropped entry is fetched again");
+    }
+
+    @Test
+    void aRetryStillDrainsTheSetOnScreenAfterANewPrintIsSaved() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/bad.jpg"));
+        FlakyOnceArt art = new FlakyOnceArt();
+        HomeController controller = controller(art);
+        var emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        controller.loadHomeSet();
+        assertEquals(4, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
+        drain(controller);
+        assertEquals(3, emitter.emitted.size(), "the first pass skips the bad poster");
+        art.calls.clear();
+
+        // Surprise prints the next set while the page still shows this one.
+        JsonNode rows = MAPPER.readTree("""
+                {
+                  "movie": [{"id": 603, "title": "The Matrix", "posterUrl": "https://example.test/next.jpg"}],
+                  "music": [], "book": [], "game": []
+                }
+                """);
+        assertEquals("ok", controller.saveHomeSet(new HomeSet(HomeSet.VERSION,
+                "2026-12-02T09:00:00Z", List.of(), rows)).status());
+
+        // The re-arm answers for the set on screen, not the one just saved: its
+        // failed poster is fetched again, and the images that already landed
+        // are not downloaded a second time.
+        assertEquals(1, controller.refreshHomeArt("2026-12-01T09:00:00Z"));
+        drain(controller);
+
+        assertEquals(List.of("https://example.test/bad.jpg"), art.calls);
+        List<String> keys = emitter.emitted.stream()
+                .map(event -> String.valueOf(((Map<?, ?>) event.payload()).get("id")))
+                .toList();
+        assertTrue(keys.contains("movie:27205"), "the card on screen fills: " + keys);
+    }
+
+    @Test
+    void anUnknownSetNameFallsBackToTheLatestSet() throws Exception {
+        store().save(set("2026-12-01T09:00:00Z", "https://example.test/m.jpg"));
+        HomeController controller = controller(STUB_ART);
+        controller.loadHomeSet();
+
+        assertEquals(4, controller.refreshHomeArt("not-a-set"));
     }
 }

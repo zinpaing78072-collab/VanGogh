@@ -3,16 +3,22 @@ package vangogh.app;
 import vangogh.cache.TrendingCache;
 import vangogh.controller.AccountController;
 import vangogh.controller.BookController;
+import vangogh.controller.CreateController;
 import vangogh.controller.GameController;
 import vangogh.controller.GeniusController;
 import vangogh.controller.HomeController;
 import vangogh.controller.LibraryController;
+import vangogh.controller.LocalBookController;
+import vangogh.controller.LocalGameController;
 import vangogh.controller.LocalMusicController;
 import vangogh.controller.MovieController;
 import vangogh.controller.MusicController;
+import vangogh.controller.SavedSearchController;
 import vangogh.controller.SettingsController;
 import vangogh.controller.ThemeController;
 import vangogh.library.LibraryService;
+import vangogh.localbooks.LocalBookService;
+import vangogh.localgames.LocalGameService;
 import vangogh.localmusic.LocalMusicService;
 import build.krema.core.Krema;
 
@@ -61,8 +67,15 @@ public class VanGoghApp {
         // same rows (session, user) and must not open a second database.
         AccountController accountController = new AccountController(libraryService.database());
         HomeController homeController = new HomeController();
+        SavedSearchController savedSearchController = new SavedSearchController();
         LocalMusicService localMusicService = new LocalMusicService(libraryService.database());
         LocalMusicController localMusicController = new LocalMusicController(localMusicService);
+        LocalGameService localGameService = new LocalGameService(libraryService.database());
+        LocalGameController localGameController = new LocalGameController(localGameService);
+        CreateController createController =
+                new CreateController(libraryService.database());
+        LocalBookService localBookService = new LocalBookService(libraryService.database());
+        LocalBookController localBookController = new LocalBookController(localBookService);
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -80,7 +93,8 @@ public class VanGoghApp {
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
                         settingsController, themeController, libraryController, homeController,
-                        localMusicController, accountController)
+                        savedSearchController, localMusicController, localGameController,
+                        createController, localBookController, accountController)
                 // Installs the macOS menu bar (App/Edit/View/Window with real
                 // actions) before the event loop starts. NSApp ships without any
                 // menu in this stack, and native fullscreen's top-edge reveal
@@ -91,6 +105,7 @@ public class VanGoghApp {
                 .run(); // blocks until the window closes
 
         localMusicService.close();
+        localBookService.close();
         // Closing the database checkpoints the WAL before the process exits.
         libraryService.close();
 

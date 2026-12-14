@@ -187,8 +187,22 @@ body {
 
 .sidebar-foot {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 10px;
+}
+
+.sidebar-foot .nav-item {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The Zzz button parks the whole app (hiatus mode). It sits to the right of
+ * Settings, mirroring the collapse toggle beside the brand. */
+.sidebar-sleep {
+    flex: 0 0 auto;
 }
 
 .nav-label {
@@ -272,6 +286,15 @@ body {
     justify-content: center;
     gap: 0;
     padding: 11px 0;
+}
+
+.sidebar.collapsed .sidebar-foot {
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sidebar.collapsed .sidebar-sleep {
+    width: 100%;
 }
 
 /* Icon buttons — sidebar toggle + the notification/profile corner */
@@ -447,6 +470,12 @@ body {
 
 .app-header.profile-mode .profile-bar {
     display: flex;
+}
+
+/* A page with no query of its own keeps the bar for the quick actions only, so
+   the cluster stays where the eye already looks for it. */
+.app-header.no-search {
+    justify-content: flex-end;
 }
 
 .search-input {
@@ -716,6 +745,168 @@ body {
     color: var(--accent-hover);
     border-color: var(--accent);
     background-color: var(--accent-a10);
+}
+
+/* The card's collection menu. Portalled to <body> and fixed at the pointer, so
+   a grid card's overflow never clips it; the z-index sits above the sidebar
+   and the detail sheets. A tick writes on the click itself, like the star. */
+.card-menu {
+    position: fixed;
+    z-index: 340;
+    display: flex;
+    flex-direction: column;
+    width: 244px;
+    max-height: min(70vh, 440px);
+    padding: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a88);
+    box-shadow: 0 18px 46px -18px rgba(4, 8, 18, 0.92);
+    overflow-y: auto;
+}
+
+.card-menu-label {
+    margin: 2px 4px 6px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+}
+
+.card-menu-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.card-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-radius: 2px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.card-menu-item:hover,
+.card-menu-item:focus-visible {
+    color: var(--text);
+    background-color: var(--panel-hover);
+}
+
+.card-menu-item.active {
+    color: var(--text);
+    border-color: var(--border);
+    background-color: var(--panel-inset);
+}
+
+.card-menu-tick {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: 2px;
+    color: var(--accent-hover);
+}
+
+.card-menu-tick svg {
+    width: 11px;
+    height: 11px;
+}
+
+.card-menu-item.active .card-menu-tick {
+    border-color: var(--accent);
+    background-color: var(--accent-a12);
+}
+
+.card-menu-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.card-menu-foot {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid var(--border);
+}
+
+.card-menu-new .card-menu-tick {
+    border-style: dashed;
+    color: var(--text-muted);
+}
+
+.card-menu-empty {
+    margin: 2px 4px 6px;
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.card-menu-create {
+    display: flex;
+    gap: 6px;
+    padding: 2px;
+}
+
+.card-menu-create input {
+    flex: 1;
+    min-width: 0;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    background-color: var(--panel-inset);
+    color: var(--text);
+    font: inherit;
+    font-size: 12.5px;
+}
+
+.card-menu-create input::placeholder {
+    color: var(--text-muted);
+}
+
+.card-menu-create input:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 1px;
+    border-color: var(--accent);
+}
+
+.card-menu-create button {
+    padding: 6px 10px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background-color: var(--accent-a12);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+
+.card-menu-create button:disabled {
+    border-color: var(--border);
+    color: var(--text-muted);
+    background-color: transparent;
+    cursor: not-allowed;
+}
+
+.card-menu-error {
+    margin: 6px 4px 2px;
+    color: var(--danger);
+    font-size: 11.5px;
 }
 
 .hidden {
@@ -1158,6 +1349,204 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     .mini-player.is-corner {
         right: 8px;
         bottom: 8px;
+    }
+}
+
+/* ------------------------------------------------------------- hiatus mode */
+
+/* While a game launched from My Games is alive the page is one flat panel.
+ * `visibility: hidden` (not display: none) keeps every view mounted and laid
+ * out, so scroll positions and the My Games session survive the pause; nothing
+ * under the shell paints, animates or tweens. The backdrop is display: none,
+ * because its blur is the single most expensive thing the window does.
+ *
+ * The attribute rules carry an extra class-level selector so a theme sheet -
+ * which loads after this bundle - cannot win them back. */
+html[data-hiatus="true"] .backdrop,
+html[data-hiatus="true"] .veil,
+html[data-hiatus="true"] .mini-player {
+    display: none;
+}
+
+html[data-hiatus="true"] .app-shell {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+html[data-hiatus="true"] .app-shell * {
+    animation: none !important;
+    transition: none !important;
+}
+
+/* The panel itself: one flat surface, no blur, no shadow, no motion. */
+.hiatus {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    overflow: auto;
+    padding: clamp(20px, 5vw, 44px);
+    background-color: var(--bg);
+    color: var(--text);
+}
+
+.hiatus:focus {
+    outline: none;
+}
+
+.hiatus-card {
+    margin: auto;
+    width: min(440px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+}
+
+.hiatus-art {
+    position: relative;
+    width: 168px;
+    height: 252px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+}
+
+.hiatus-art-fallback {
+    font-size: 46px;
+    font-weight: 700;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-art-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Manual hiatus (the sidebar Zzz) has no artwork: one Zzz glyph. */
+.hiatus-art-idle svg {
+    width: 64px;
+    height: 64px;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.hiatus-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--accent);
+}
+
+.hiatus-title {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.3px;
+    text-wrap: balance;
+}
+
+.hiatus-meta {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.hiatus-clock {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-soft);
+}
+
+.hiatus-sep {
+    margin: 0 7px;
+}
+
+.hiatus-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.hiatus-btn {
+    min-height: 42px;
+    padding: 0 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.hiatus-btn:hover:not(:disabled) {
+    border-color: var(--text-muted);
+}
+
+.hiatus-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.hiatus-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.hiatus-btn-primary {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+
+.hiatus-btn-primary:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+}
+
+.hiatus-error {
+    font-size: 13px;
+    color: var(--danger);
+}
+
+.hiatus-note {
+    max-width: 34ch;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+@media (max-height: 640px) {
+    .hiatus-art {
+        width: 112px;
+        height: 168px;
+    }
+
+    .hiatus-title {
+        font-size: 24px;
     }
 }
 

@@ -11,10 +11,12 @@ interface BookCardProps {
   artwork?: string;
   onOpen: () => void;
   rail?: boolean;
+  /** A duplicate Home copy: painted for the loop, outside the tab order. */
+  decorative?: boolean;
 }
 
 /** The design-system Book Card: portrait poster, prose meta, rating row. */
-export function BookCard({ item, index, artwork, onOpen, rail }: BookCardProps) {
+export function BookCard({ item, index, artwork, onOpen, rail, decorative = false }: BookCardProps) {
   const rating = item.rating ? item.rating.toFixed(1) : "";
   const year = item.year || "–";
   const authorPages = [item.author, item.pages ? item.pages + " pages" : ""]
@@ -34,6 +36,7 @@ export function BookCard({ item, index, artwork, onOpen, rail }: BookCardProps) 
         id={item.workKey}
         title={item.title || "Untitled"}
         build={() => bookCardDraft(item)}
+        decorative={decorative}
       />
       <CardArtwork
         className={cn("card-poster", rail && "rail-card-art")}

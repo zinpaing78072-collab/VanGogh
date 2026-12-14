@@ -9,6 +9,7 @@ import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
 import { movieDraft } from "../../../lib/library";
 import { youtubeEmbedUrl, youtubeVideoId } from "../../../lib/youtube";
+import { CollectionMenuButton } from "../CollectionMenuButton";
 
 /**
  * Movie detail: the bento layout — a 12-column dashboard with poster,
@@ -337,7 +338,7 @@ function Identity({ detail }: { detail: MovieDetail }) {
           aria-pressed={saved.watchlist}
           onClick={saved.toggleWatchlist}
         >
-          {saved.watchlist ? "✓ In watchlist" : "+ Watchlist"}
+          {saved.watchlist ? "✓ Saved" : "+ Save"}
         </button>
         <button
           type="button"
@@ -348,6 +349,12 @@ function Identity({ detail }: { detail: MovieDetail }) {
         >
           <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
         </button>
+        <CollectionMenuButton
+          className="movie-action"
+          title={detail.title}
+          collectionIds={saved.collectionIds}
+          build={() => movieDraft(detail)}
+        />
         {tmdb ? (
           <a
             className="movie-action"

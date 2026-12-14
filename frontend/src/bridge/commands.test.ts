@@ -4,6 +4,7 @@ import {
   pollBrowse,
   pollDetail,
   pollDetailArt,
+  refreshArt,
   requestBrowse,
   requestDetail,
 } from "./commands";
@@ -81,6 +82,23 @@ describe("pollArt", () => {
       "pollGeniusMusicPosters",
       "pollBookCovers",
     ]);
+  });
+});
+
+describe("refreshArt", () => {
+  it("maps each form to the re-arm of its current result set", async () => {
+    await refreshArt("movie");
+    await refreshArt("game");
+    await refreshArt("music");
+    await refreshArt("book");
+
+    expect(calls.map((call) => call.command)).toEqual([
+      "refreshMoviePosters",
+      "refreshGamePosters",
+      "refreshGeniusMusicPosters",
+      "refreshBookCovers",
+    ]);
+    expect(calls.map((call) => call.args)).toEqual([{}, {}, {}, {}]);
   });
 });
 

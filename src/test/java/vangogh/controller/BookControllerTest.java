@@ -119,6 +119,26 @@ class BookControllerTest {
         }
     }
 
+    /** Fails the first cover fetch, then serves it: the re-arm's reason to run. */
+    static class FlakyCoverService extends CoveredService {
+        int searchCalls;
+        int coverCalls;
+
+        @Override
+        public Either<FetchError, java.util.List<Book>> searchBooks(String query) {
+            searchCalls++;
+            return Either.right(java.util.List.of(COVERED_BOOK));
+        }
+
+        @Override
+        public io.vavr.control.Option<String> coverDataUri(String coverUrl) {
+            coverCalls++;
+            return coverCalls == 1
+                    ? io.vavr.control.Option.none()
+                    : io.vavr.control.Option.some("data:image/jpeg;base64,retried");
+        }
+    }
+
     /** Open Library client with canned search replies (no network). */
     static class StubOlClient extends OpenLibraryClient {
         final String structured;
@@ -423,6 +443,33 @@ class BookControllerTest {
         // Skipped covers are counted against the total, so the drain must
         // reach the -1 completion signal promptly instead of hanging.
         assertEquals(-1, drainCovers(controller));
+    }
+
+    @Test
+    void refreshBookCoversRetriesTheFailedCoverWithoutReRunningTheSearch() throws Exception {
+        FlakyCoverService service = new FlakyCoverService();
+        BookController controller = new BookController(service);
+        TestEventEmitter emitter = new TestEventEmitter();
+        controller.setEventEmitter(emitter);
+
+        int gen = controller.requestBooks("search", "hobbit", false);
+        assertEquals("done", drainData(controller, gen).status());
+        assertEquals(-1, drainCovers(controller)); // the first fetch failed
+        assertEquals(1, service.searchCalls);
+        assertEquals(0, emitter.emitted.size());
+
+        // The re-arm retries only the miss and never re-runs the content query.
+        assertEquals(1, controller.refreshBookCovers());
+        assertEquals(-1, drainCovers(controller));
+        assertEquals(1, service.searchCalls, "a cover retry must not re-run the search");
+        assertEquals(1, emitter.emitted.size());
+        KremaEvent event = emitter.emitted.get(0);
+        assertEquals("bookCover", event.name());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> payload = (Map<String, Object>) event.payload();
+        assertEquals("OL27482W", payload.get("id"));
+
+        assertEquals(-1, controller.refreshBookCovers(), "nothing failed twice");
     }
 
     @Test

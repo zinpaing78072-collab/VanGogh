@@ -11,6 +11,8 @@ interface MusicCardProps {
   artwork?: string;
   onOpen: () => void;
   rail?: boolean;
+  /** A duplicate Home copy: painted for the loop, outside the tab order. */
+  decorative?: boolean;
 }
 
 function albumSubtitle(song: Song): string {
@@ -18,7 +20,14 @@ function albumSubtitle(song: Song): string {
 }
 
 /** Square album cover, artist as the subtitle, type · genre as the meta. */
-export function MusicCard({ item, index, artwork, onOpen, rail }: MusicCardProps) {
+export function MusicCard({
+  item,
+  index,
+  artwork,
+  onOpen,
+  rail,
+  decorative = false,
+}: MusicCardProps) {
   const year = item.year || "–";
   const subtitle = albumSubtitle(item);
 
@@ -35,6 +44,7 @@ export function MusicCard({ item, index, artwork, onOpen, rail }: MusicCardProps
         id={String(item.id)}
         title={item.title || "Untitled"}
         build={() => songCardDraft(item)}
+        decorative={decorative}
       />
       <CardArtwork
         className={cn("card-cover", rail && "rail-card-art")}

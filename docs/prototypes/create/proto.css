@@ -1,0 +1,99 @@
+/* Van Gogh — Create prototype harness.
+ *
+ * Throwaway chrome: the fixed jump bar for the five screens and the edge
+ * states. None of this is part of the design and none of it belongs in the
+ * shipped page.
+ */
+
+.proto-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(96vw, 1180px);
+  padding: 7px 9px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background-color: rgba(7, 10, 14, 0.92);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: 0 22px 60px -22px rgba(0, 0, 0, 0.95);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.proto-tag {
+  padding: 0 6px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.proto-sep {
+  width: 1px;
+  height: 18px;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.proto-chip {
+  padding: 6px 11px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--text-soft);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.16s ease, border-color 0.16s ease,
+    background-color 0.16s ease;
+}
+
+.proto-chip:hover {
+  color: var(--text);
+  border-color: var(--accent);
+  background-color: var(--accent-a08);
+}
+
+.proto-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The bar holds nine chips. Below ~1120px they no longer fit on one row, so
+   it wraps instead of clipping the last chip. */
+@media (max-width: 1120px) {
+  .proto-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 4px;
+    border-radius: 16px;
+    max-width: calc(100vw - 20px);
+  }
+}
+
+/* On a phone the bar becomes one scrollable strip rather than a tall stack:
+   nine chips wrapped into a block would cover a fifth of the viewport. */
+@media (max-width: 860px) {
+  .proto-bar {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: calc(100vw - 20px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .proto-bar::-webkit-scrollbar { display: none; }
+
+  .proto-tag,
+  .proto-sep { display: none; }
+}

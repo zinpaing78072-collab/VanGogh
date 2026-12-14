@@ -15,12 +15,27 @@ import {
   failDetail,
   finishBrowse,
   finishDetail,
+  beginCreateInProjectKind,
+  cancelCreateDiscard,
+  cancelRootConfirm,
+  closeCreateArtifact,
+  discardThen,
+  failCreateUnavailable,
+  failRootPick,
+  finishCreateLoad,
+  openRootConfirm,
+  confirmCreateDiscard,
+  finishArtifactLoad,
+  guardCreateExit,
+  markArtifactDirty,
+  openArtifact,
   openDetail,
   openMyMusic,
   accountConfirmed,
   accountSignedOut,
   openProfile,
   openProfilePassword,
+  openProjects,
   openSettings,
   rememberView,
   resetSearches,
@@ -552,5 +567,168 @@ describe("small transitions", () => {
   it("exposes the active session", () => {
     activateDomain("music");
     expect(activeSession()).toBe(getState().sessions.music);
+  });
+});
+
+describe("the artifact's unsaved-changes guard", () => {
+  function openDirty(): void {
+    openArtifact("Field Notes/characters/mira-voss.md");
+    finishArtifactLoad({
+      path: "Field Notes/characters/mira-voss.md",
+      project: "Field Notes",
+      kind: "character",
+      title: "Mira Voss",
+      fields: [{ label: "Role", value: "Auditor" }],
+      prose: ["One paragraph."],
+      raw: "",
+      seeds: [],
+      angle: "",
+      created: "2026-12-09T14:32:00Z",
+      language: "en",
+      modified: 1_766_000_000_000,
+    });
+    markArtifactDirty();
+  }
+
+  it("lets a clean artifact go without a prompt", () => {
+    openArtifact("Field Notes/characters/mira-voss.md");
+    finishArtifactLoad({
+      path: "Field Notes/characters/mira-voss.md",
+      project: "Field Notes",
+      kind: "character",
+      title: "Mira Voss",
+      fields: [{ label: "Role", value: "Auditor" }],
+      prose: ["One paragraph."],
+      raw: "",
+      seeds: [],
+      angle: "",
+      created: "2026-12-09T14:32:00Z",
+      language: "en",
+      modified: 1_766_000_000_000,
+    });
+    guardCreateExit(openProjects);
+    expect(getState().create.discardOpen).toBe(false);
+    expect(getState().view).toBe("projects");
+  });
+
+  it("holds a dirty artifact and asks instead of navigating", () => {
+    openDirty();
+    let ran = false;
+    guardCreateExit(() => {
+      ran = true;
+    });
+    expect(ran).toBe(false);
+    expect(getState().view).toBe("artifact");
+    expect(getState().create.discardOpen).toBe(true);
+    expect(getState().create.artifact.dirty).toBe(true);
+  });
+
+  it("stays put and keeps the edits when the prompt is cancelled", () => {
+    openDirty();
+    guardCreateExit(openProjects);
+    cancelCreateDiscard();
+    expect(getState().view).toBe("artifact");
+    expect(getState().create.discardOpen).toBe(false);
+    expect(getState().create.artifact.dirty).toBe(true);
+  });
+
+  it("runs the held navigation once when the discard is confirmed", () => {
+    openDirty();
+    guardCreateExit(openProjects);
+    confirmCreateDiscard();
+    expect(getState().view).toBe("projects");
+    expect(getState().create.discardOpen).toBe(false);
+
+    confirmCreateDiscard();
+    expect(getState().view).toBe("projects");
+  });
+
+  it("points a shelf's empty slot at that project and template", () => {
+    beginCreateInProjectKind("Field Notes", "conflict");
+    const create = getState().create;
+    expect(getState().view).toBe("create");
+    expect(create.destination).toBe("Field Notes");
+    expect(create.existingProject).toBe(true);
+    expect(create.template).toBe("conflict");
+  });
+});
+
+describe("the concept folder", () => {
+  const FIELD_NOTES = { name: "Field Notes", modified: 1_766_000_000_000, concepts: [] };
+
+  function openArtifactAndEdit(): void {
+    openArtifact("Field Notes/characters/mira-voss.md");
+    finishArtifactLoad({
+      path: "Field Notes/characters/mira-voss.md",
+      project: "Field Notes",
+      kind: "character",
+      title: "Mira Voss",
+      fields: [{ label: "Role", value: "Auditor" }],
+      prose: ["One paragraph."],
+      raw: "",
+      seeds: [],
+      angle: "",
+      created: "2026-12-09T14:32:00Z",
+      language: "en",
+      modified: 1_766_000_000_000,
+    });
+    markArtifactDirty();
+  }
+
+  it("keeps the chosen folder and the default side by side", () => {
+    finishCreateLoad("/Users/me/Writing/Concepts", "/Users/me/Documents/VanGogh", [FIELD_NOTES]);
+
+    const create = getState().create;
+    expect(create.status).toBe("ready");
+    expect(create.root).toBe("/Users/me/Writing/Concepts");
+    expect(create.defaultRoot).toBe("/Users/me/Documents/VanGogh");
+    expect(create.projects).toHaveLength(1);
+  });
+
+  it("reports a missing folder instead of an empty library", () => {
+    finishCreateLoad("/Users/me/Writing", "/Users/me/Documents/VanGogh", [FIELD_NOTES]);
+
+    failCreateUnavailable("/Users/me/Writing", "/Users/me/Documents/VanGogh", null);
+
+    const create = getState().create;
+    expect(create.status).toBe("unavailable");
+    expect(create.root).toBe("/Users/me/Writing");
+    expect(create.projects).toEqual([]);
+    expect(create.destination).toBe("");
+  });
+
+  it("closes the open artifact when the folder changes", () => {
+    openArtifactAndEdit();
+    closeCreateArtifact();
+    expect(getState().create.artifact.path).toBe("");
+    expect(getState().create.artifact.concept).toBeNull();
+  });
+
+  it("asks before closing a dirty artifact for a folder switch", () => {
+    openArtifactAndEdit();
+    let switched = false;
+    discardThen(() => {
+      switched = true;
+    });
+
+    expect(getState().create.discardOpen).toBe(true);
+    expect(switched).toBe(false);
+
+    confirmCreateDiscard();
+    expect(switched).toBe(true);
+  });
+
+  it("drops a refused pick's path and keeps its reason", () => {
+    openRootConfirm("/Volumes/Missing/Concepts");
+    failRootPick("that folder cannot be written to");
+
+    expect(getState().create.rootConfirm).toBe("");
+    expect(getState().create.rootError).toBe("that folder cannot be written to");
+  });
+
+  it("clears the pending pick when the confirm is cancelled", () => {
+    openRootConfirm("/Users/me/Writing");
+    cancelRootConfirm();
+    expect(getState().create.rootConfirm).toBe("");
   });
 });

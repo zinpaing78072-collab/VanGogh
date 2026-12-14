@@ -19,6 +19,19 @@ interface SidebarProps {
   onFavorites: () => void;
   /** My Music: the demo library and its dock. */
   onMyMusic: () => void;
+  /** My Games: the local install library. */
+  onMyGames: () => void;
+  /** My Books: the local PDF library. */
+  onMyBooks: () => void;
+  /** My Searches: the saved result sets. */
+  onSearches: () => void;
+  /** Create: the run sheet. */
+  onCreate: () => void;
+  /** Projects: concepts grouped by project folder. */
+  onProjects: () => void;
+  /** The Zzz button: park the whole app until Stop hiatus. */
+  onHiatus: () => void;
+  searchesCount: number;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -54,6 +67,12 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M16 10.5h.01M18.5 13.5h.01" />
     </>
   ),
+  mybooks: (
+    <>
+      <path d="M12 6.5C10.5 5.2 8.3 4.5 5.5 4.5H3v13h2.5c2.8 0 5 .7 6.5 2 1.5-1.3 3.7-2 6.5-2H21v-13h-2.5c-2.8 0-5 .7-6.5 2z" />
+      <path d="M12 6.5v13" />
+    </>
+  ),
   lists: (
     <>
       <path d="M8 6h13M8 12h13M8 18h13" />
@@ -70,10 +89,30 @@ const ICONS: Record<string, ReactNode> = {
       <rect x="16.5" y="14" width="5" height="7" rx="2" />
     </>
   ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+      <path d="M8 11h6M11 8v6" />
+    </>
+  ),
+  spark: (
+    <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+  ),
+  folder: (
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  ),
   settings: (
     <>
       <circle cx="12" cy="12" r="3" />
       <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+    </>
+  ),
+  // Two z's, not three: a third stroke mushes into a smudge at 18px.
+  sleep: (
+    <>
+      <path d="M4 12h6l-6 8h6" />
+      <path d="M14 4h6l-6 8h6" />
     </>
   ),
 };
@@ -103,6 +142,8 @@ interface NavItemProps {
   id?: string;
   dataDomain?: DomainKey;
   dataNav?: string;
+  /** A trailing badge, e.g. the saved-search count. */
+  count?: number;
   onClick?: () => void;
 }
 
@@ -115,6 +156,7 @@ function NavItem({
   id,
   dataDomain,
   dataNav,
+  count = 0,
   onClick,
 }: NavItemProps) {
   return (
@@ -126,12 +168,17 @@ function NavItem({
       data-nav={dataNav}
       aria-disabled={inert ? "true" : undefined}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? label : undefined}
+      aria-label={collapsed ? `${label}${count > 0 ? ` (${count})` : ""}` : undefined}
       title={collapsed ? label : ""}
       onClick={inert ? undefined : onClick}
     >
       <NavIcon name={icon} />
       <span className="nav-text">{label}</span>
+      {count > 0 ? (
+        <span className="nav-count" aria-hidden="true">
+          {count}
+        </span>
+      ) : null}
     </button>
   );
 }
@@ -148,12 +195,25 @@ export function Sidebar({
   onLibrary,
   onFavorites,
   onMyMusic,
+  onMyGames,
+  onMyBooks,
+  onSearches,
+  onCreate,
+  onProjects,
+  onHiatus,
+  searchesCount,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
   const onListsView = view === "lists";
   const onFavoritesView = view === "favorites" || view === "collection";
   const onMyMusicView = view === "mymusic";
+  const onMyGamesView = view === "mygames";
+  const onMyBooksView = view === "mybooks";
+  const onSearchesView = view === "searches" || view === "searchset";
+  const onCreateView = view === "create";
+  const onProjectsView =
+    view === "projects" || view === "project" || view === "artifact";
   const action = collapsed ? "Expand sidebar" : "Collapse sidebar";
 
   return (
@@ -219,6 +279,11 @@ export function Sidebar({
               !onListsView &&
               !onFavoritesView &&
               !onMyMusicView &&
+              !onMyGamesView &&
+              !onMyBooksView &&
+              !onSearchesView &&
+              !onCreateView &&
+              !onProjectsView &&
               key === activeDomain
             }
             dataDomain={key}
@@ -226,7 +291,25 @@ export function Sidebar({
           />
         ))}
 
+        <NavItem
+          icon="spark"
+          label="Create"
+          collapsed={collapsed}
+          active={onCreateView}
+          dataNav="create"
+          onClick={onCreate}
+        />
+
         <p className="nav-label nav-label-spaced">Library</p>
+
+        <NavItem
+          icon="folder"
+          label="Projects"
+          collapsed={collapsed}
+          active={onProjectsView}
+          dataNav="projects"
+          onClick={onProjects}
+        />
 
         <NavItem
           icon="lists"
@@ -245,12 +328,37 @@ export function Sidebar({
           onClick={onMyMusic}
         />
         <NavItem
+          icon="game"
+          label="My Games"
+          collapsed={collapsed}
+          active={onMyGamesView}
+          dataNav="mygames"
+          onClick={onMyGames}
+        />
+        <NavItem
+          icon="mybooks"
+          label="My Books"
+          collapsed={collapsed}
+          active={onMyBooksView}
+          dataNav="mybooks"
+          onClick={onMyBooks}
+        />
+        <NavItem
           icon="favorites"
           label="Favorites"
           collapsed={collapsed}
           active={onFavoritesView}
           dataNav="favorites"
           onClick={onFavorites}
+        />
+        <NavItem
+          icon="search"
+          label="My Searches"
+          collapsed={collapsed}
+          active={onSearchesView}
+          dataNav="searches"
+          count={searchesCount}
+          onClick={onSearches}
         />
       </nav>
 
@@ -264,6 +372,17 @@ export function Sidebar({
           dataNav="settings"
           onClick={onSettings}
         />
+        <button
+          type="button"
+          className="icon-btn sidebar-sleep"
+          id="hiatusNav"
+          data-nav="hiatus"
+          aria-label="Enter hiatus"
+          title="Enter hiatus"
+          onClick={onHiatus}
+        >
+          <NavIcon name="sleep" />
+        </button>
       </div>
     </aside>
   );

@@ -4,6 +4,7 @@ import { DOMAINS, DOMAIN_KEYS } from "../bridge/domains";
 import { setBrowseArtwork, setHomeArt } from "../app/actions";
 import { recordDetailArt } from "./useDetail";
 import { recordLibraryArt } from "./useLibrary";
+import { captureSavedSearchArt } from "./useSavedSearches";
 
 /**
  * Four page-lifetime artwork subscriptions (Krema has no unsubscribe). A late
@@ -21,6 +22,8 @@ export function useArtwork(): void {
         // The same poster event feeds a Home row when that item is on Home:
         // setHomeArt drops keys the current rows do not contain.
         setHomeArt(`${key}:${payload.id}`, payload.dataUri);
+        // An Update re-run captures the posters its own generations stream.
+        captureSavedSearchArt(key, String(payload.id), payload.dataUri);
       });
 
       const detailEvent = DOMAINS[key].detailArtEvent;

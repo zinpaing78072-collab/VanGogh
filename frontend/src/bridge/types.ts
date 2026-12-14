@@ -419,6 +419,48 @@ export interface AccountReply {
   notice: string | null;
 }
 
+// ------------------------------------------------------------ saved searches
+
+/** Where a saved search ran: Home's four shelves, or one form tab's shelf. */
+export type SearchScope = "home" | LibraryForm;
+
+/**
+ * vangogh/searches/SavedSearch.java — one frozen result set.
+ *
+ * `shelves` mirrors `HomeSet.rows`: the page's own card JSON, one array per
+ * form the query produced. `art` is keyed `form:sourceId`, like Home's cache.
+ */
+export interface SavedSearch {
+  id: string;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  savedAt: string;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+}
+
+/** vangogh/controller/SavedSearchController.java Draft */
+export interface SavedSearchDraft {
+  id: string | null;
+  name: string;
+  query: string;
+  scope: SearchScope;
+  kind: QueryKind;
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+  /** The duplicate dialog's Replace answer; false for a first save. */
+  replace: boolean;
+}
+
+/** vangogh/controller/SavedSearchController.java Reply */
+export interface SavedSearchReply {
+  status: string;
+  error: string | null;
+  entries: SavedSearch[];
+}
+
 // -------------------------------------------------------------------- replies
 
 export type DrainStatus = "pending" | "done" | "error" | "superseded";
@@ -475,14 +517,54 @@ export interface ThemeReply {
   backdrops: ThemeBackdrop[];
 }
 
+/** vangogh/storage/model/LocalSong.java — one `local_song` row. */
+export interface LocalSong {
+  /** Absolute path; also the row's identity together with the user. */
+  uri: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  albumArtist: string | null;
+  genre: string | null;
+  year: number;
+  /** Length in milliseconds; 0 when unknown. */
+  durationMs: number;
+  trackNo: number;
+  /** Parent path of `uri`, derived on the Java side; null on an unread row. */
+  folder: string | null;
+  /** Epoch second of the last tag read; 0 means "read the file and save". */
+  tagsReadAt: number;
+}
+
+/** The tag values the page sends to `saveLocalSongTags`. */
+export interface LocalSongTag {
+  uri: string;
+  title: string;
+  artist: string;
+  album: string;
+  albumArtist: string;
+  genre: string;
+  year: number;
+  durationMs: number;
+  trackNo: number;
+}
+
 /** vangogh/controller/LocalMusicController.java LocalMusicReply */
 export interface LocalMusicReply {
   status: string;
   error: string | null;
   /** Prefix for `&path=<absolute path>`; empty when the media server failed. */
   baseUrl: string;
-  /** Absolute paths indexed in `local_song`. */
-  songs: string[];
+  /** Rows indexed in `local_song`, tags included. */
+  songs: LocalSong[];
+}
+
+/** vangogh/controller/LocalMusicController.java LocalTagsReply */
+export interface LocalTagsReply {
+  status: string;
+  error: string | null;
+  /** Rows updated; a URI removed mid-read is simply not counted. */
+  saved: number;
 }
 
 /** vangogh/controller/LocalMusicController.java LocalScanReply */
@@ -495,18 +577,299 @@ export interface LocalScanReply {
   added: number;
 }
 
-/** vangogh/controller/LocalMusicController.java LocalImportStartReply */
-export interface LocalImportStartReply {
-  status: string;
-  error: string | null;
-  importId: string | null;
+// ----------------------------------------------------------------- local games
+
+/**
+ * How a My Games row's install reads on disk:
+ * `ready` — folder and game file exist; `unlinked` — no folder chosen yet;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but the
+ * recorded game file is not.
+ */
+export type LocalGameState = "ready" | "unlinked" | "missing" | "nofile";
+
+/** vangogh/storage/model/LocalGame.java View — one row plus its install state. */
+export interface LocalGame {
+  /** `thegamesdb:<id>` for a catalogue game, `folder:<path>` for an import. */
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  /** The catalogue cover's source URL; artwork is not cached for local rows. */
+  coverUrl: string;
+  /** Absolute install folder; null until the row is linked. */
+  folder: string | null;
+  /** Absolute game file inside `folder`; null when detection found none. */
+  executable: string | null;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastPlayedAt: number;
+  /** Total tracked playtime in seconds; 0 means the row has never run. */
+  playtimeSeconds: number;
+  state: LocalGameState;
+  /** True while a launch from this app is still alive. */
+  running: boolean;
 }
 
-/** vangogh/controller/LocalMusicController.java LocalImportReply */
-export interface LocalImportReply {
+/** The page's "Add to My Games" payload; mirrors LocalGameDraft.java. */
+export interface LocalGameDraft {
+  key: string;
+  title: string;
+  year: number;
+  genre: string;
+  coverUrl: string;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGamesReply */
+export interface LocalGamesReply {
   status: string;
   error: string | null;
-  uri: string | null;
+  games: LocalGame[];
+}
+
+/** vangogh/localgames/LaunchFile.java — one entry in the launch picker. */
+export interface LocalGameLaunchFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or `parent/name` for an added file. */
+  relative: string;
+  /** True when the file was added by hand (a shortcut, browse or drop). */
+  custom: boolean;
+  /** True when Play will start this file. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameLaunchReply */
+export interface LocalGameLaunchReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalGameLaunchFile[];
+  games: LocalGame[];
+}
+
+/** vangogh/controller/LocalGameController.java LocalGameDropReply */
+export interface LocalGameDropReply {
+  status: string;
+  error: string | null;
+  /** The resolved absolute path, or null when the page should open the picker. */
+  path: string | null;
+}
+
+// --------------------------------------------------------------------- create
+
+/** The five fixed templates; mirrors vangogh/create/ConceptKind.java. */
+export type CreateKind = "world" | "faction" | "character" | "storyline" | "conflict";
+
+/**
+ * The language a concept's prose is written in; mirrors
+ * vangogh/create/ConceptLanguage.java. Labels and titles stay English.
+ */
+export type CreateLanguage = "en" | "my";
+
+/** vangogh/create/ConceptField.java */
+export interface ConceptField {
+  label: string;
+  value: string;
+}
+
+/**
+ * One seed sent with a run. Saved works carry the catalogue fields the app
+ * already stores; a typed seed carries only its text; a concept seed carries
+ * its fields.
+ */
+export interface CreateSeed {
+  title: string;
+  form: string;
+  year: number;
+  meta: string;
+  overview: string;
+  fields: ConceptField[];
+}
+
+/** vangogh/create/Concept.java */
+export interface CreateConcept {
+  /** Relative to the VanGogh root, forward slashes. */
+  path: string;
+  project: string;
+  kind: CreateKind;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  /** Non-empty only when no template label was recognised: raw Markdown. */
+  raw: string;
+  seeds: string[];
+  angle: string;
+  created: string;
+  /** The prose language; English when the file predates the key. */
+  language: CreateLanguage;
+  /** Epoch millis, the save conflict guard. */
+  modified: number;
+}
+
+/** vangogh/create/ConceptSummary.java */
+export interface CreateConceptSummary {
+  path: string;
+  kind: CreateKind;
+  title: string;
+  excerpt: string;
+  fieldCount: number;
+  created: string;
+  modified: number;
+}
+
+/** vangogh/create/Project.java */
+export interface CreateProject {
+  name: string;
+  modified: number;
+  concepts: CreateConceptSummary[];
+}
+
+/** vangogh/create/ProjectsReply.java */
+export interface ProjectsReply {
+  status: string;
+  error: string | null;
+  /** The folder concepts live in; empty when it could not be read. */
+  root: string;
+  /** The folder used when nothing was chosen, for the "use the default" reset. */
+  defaultRoot: string;
+  projects: CreateProject[];
+}
+
+/** vangogh/create/RootReply.java */
+export interface RootReply {
+  status: string;
+  error: string | null;
+  root: string;
+  defaultRoot: string;
+}
+
+/** vangogh/create/CreateReply.java */
+export interface CreateReply {
+  generation: number;
+  status: DrainStatus;
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ConceptReply.java */
+export interface ConceptReply {
+  status: "ok" | "conflict" | "vanished" | "error";
+  error: string | null;
+  concept: CreateConcept | null;
+}
+
+/** vangogh/create/ActionReply.java */
+export interface ActionReply {
+  status: string;
+  error: string | null;
+  path: string;
+}
+
+/** vangogh/create/CreateDraft.java */
+export interface CreateDraft {
+  kind: CreateKind;
+  seeds: CreateSeed[];
+  angle: string;
+  language: CreateLanguage;
+  destination: string;
+  existingProject: boolean;
+}
+
+/** vangogh/create/AdjustDraft.java */
+export interface AdjustDraft {
+  path: string;
+  note: string;
+}
+
+/** vangogh/create/SaveDraft.java */
+export interface SaveDraft {
+  path: string;
+  title: string;
+  fields: ConceptField[];
+  prose: string[];
+  raw: string;
+  expectedModified: number;
+  force: boolean;
+}
+
+// ------------------------------------------------------------------ local books
+
+/**
+ * How a My Books row's PDF reads on disk:
+ * `ready` — the recorded PDF exists; `unlinked` — no folder or file chosen;
+ * `missing` — the linked folder is gone; `nofile` — the folder is there but no
+ * readable PDF is recorded.
+ */
+export type LocalBookState = "ready" | "unlinked" | "missing" | "nofile";
+
+/** vangogh/storage/model/LocalBook.java View — one row plus its PDF state. */
+export interface LocalBook {
+  /** `openlibrary:<workKey>`, `file:<path>` or `folder:<path>`. */
+  key: string;
+  title: string;
+  author: string;
+  year: number;
+  /** The catalogue cover's source URL; local rows have none. */
+  coverUrl: string;
+  /** Absolute folder for a folder import; null for a single-file row. */
+  folder: string | null;
+  /** Absolute PDF the reader opens; null until a file is linked. */
+  file: string | null;
+  /** Epoch seconds. */
+  addedAt: number;
+  lastReadAt: number;
+  lastPage: number;
+  pageCount: number;
+  /** Page / page count in 0..1; 0 means never read. */
+  progress: number;
+  state: LocalBookState;
+}
+
+/** The page's "Add to My Books" payload; mirrors LocalBookDraft.java. */
+export interface LocalBookDraft {
+  key: string;
+  title: string;
+  author: string;
+  year: number;
+  coverUrl: string;
+}
+
+/** vangogh/controller/LocalBookController.java LocalBooksReply */
+export interface LocalBooksReply {
+  status: string;
+  error: string | null;
+  /** Prefix for `&path=<absolute path>`; empty when the reader server failed. */
+  baseUrl: string;
+  books: LocalBook[];
+}
+
+/** vangogh/localbooks/LocalBookFile.java — one entry in the PDF picker. */
+export interface LocalBookFile {
+  /** Absolute path; the value the page sends back when picked. */
+  path: string;
+  /** The file name, for a compact label. */
+  name: string;
+  /** Relative path inside the folder, or the bare name for a single file. */
+  relative: string;
+  /** True when the row is a single picked file, not a folder. */
+  custom: boolean;
+  /** True when the reader opens this PDF. */
+  selected: boolean;
+  /** Detection's best guess, flagged in the picker. */
+  recommended: boolean;
+}
+
+/** vangogh/controller/LocalBookController.java LocalBookFilesReply */
+export interface LocalBookFilesReply {
+  status: string;
+  error: string | null;
+  key: string;
+  files: LocalBookFile[];
+  books: LocalBook[];
 }
 
 // --------------------------------------------------------------------- events
@@ -531,6 +894,7 @@ export interface CommandMap {
   requestMovies: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollMovieData: { args: { generation: number }; reply: DataReply<Movie> };
   pollMoviePosters: { args: Record<string, never>; reply: number };
+  refreshMoviePosters: { args: Record<string, never>; reply: number };
   requestMovieDetail: { args: { id: number }; reply: number };
   pollMovieDetail: { args: { generation: number }; reply: DetailReply<MovieDetail> };
   pollMovieDetailArt: { args: Record<string, never>; reply: number };
@@ -539,6 +903,7 @@ export interface CommandMap {
   requestGames: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGameData: { args: { generation: number }; reply: DataReply<Game> };
   pollGamePosters: { args: Record<string, never>; reply: number };
+  refreshGamePosters: { args: Record<string, never>; reply: number };
   requestGameDetail: { args: { id: number }; reply: number };
   pollGameDetail: { args: { generation: number }; reply: DetailReply<GameDetail> };
   pollGameDetailArt: { args: Record<string, never>; reply: number };
@@ -547,6 +912,7 @@ export interface CommandMap {
   requestGeniusMusic: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollGeniusMusicData: { args: { generation: number }; reply: DataReply<Song> };
   pollGeniusMusicPosters: { args: Record<string, never>; reply: number };
+  refreshGeniusMusicPosters: { args: Record<string, never>; reply: number };
   requestSongDetail: { args: { id: string }; reply: number };
   pollSongDetail: { args: { generation: number }; reply: SongDetailReply };
   pollSongDetailArt: { args: Record<string, never>; reply: number };
@@ -556,6 +922,7 @@ export interface CommandMap {
   requestBooks: { args: { kind: QueryKind; query: string; refresh: boolean }; reply: number };
   pollBookData: { args: { generation: number }; reply: DataReply<Book> };
   pollBookCovers: { args: Record<string, never>; reply: number };
+  refreshBookCovers: { args: Record<string, never>; reply: number };
   requestBookDetail: { args: { workKey: string }; reply: number };
   pollBookDetail: { args: { generation: number }; reply: DetailReply<BookDetail> };
   pollBookDetailArt: { args: Record<string, never>; reply: number };
@@ -602,23 +969,64 @@ export interface CommandMap {
   pollLocalMusicScan: { args: { generation: number }; reply: LocalScanReply };
   removeLocalSong: { args: { uri: string }; reply: LocalMusicReply };
   clearLocalMusic: { args: Record<string, never>; reply: LocalMusicReply };
-  beginLocalMusicImport: { args: { name: string }; reply: LocalImportStartReply };
-  appendLocalMusicImport: {
-    args: { importId: string; data: string };
-    reply: LocalImportReply;
+  addLocalMusicFiles: { args: { paths: string[] }; reply: LocalMusicReply };
+  saveLocalSongTags: { args: { tags: LocalSongTag[] }; reply: LocalTagsReply };
+
+  // local games
+  loadLocalGames: { args: Record<string, never>; reply: LocalGamesReply };
+  addLocalGame: { args: LocalGameDraft; reply: LocalGamesReply };
+  addLocalGameFolder: { args: { path: string }; reply: LocalGamesReply };
+  linkLocalGameFolder: { args: { key: string; path: string }; reply: LocalGamesReply };
+  removeLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  playLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  stopLocalGame: { args: { key: string }; reply: LocalGamesReply };
+  loadLocalGameLaunchFiles: { args: { key: string }; reply: LocalGameLaunchReply };
+  addLocalGameLaunchFile: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  selectLocalGameExecutable: { args: { key: string; path: string }; reply: LocalGameLaunchReply };
+  resolveLocalGameDrop: {
+    args: { key: string; name: string };
+    reply: LocalGameDropReply;
   };
-  finishLocalMusicImport: { args: { importId: string }; reply: LocalImportReply };
-  cancelLocalMusicImport: { args: { importId: string }; reply: void };
+
+  // local books
+  loadLocalBooks: { args: Record<string, never>; reply: LocalBooksReply };
+  addLocalBook: { args: LocalBookDraft; reply: LocalBooksReply };
+  addLocalBookFile: { args: { path: string }; reply: LocalBooksReply };
+  addLocalBookFolder: { args: { path: string }; reply: LocalBooksReply };
+  linkLocalBook: { args: { key: string; path: string }; reply: LocalBooksReply };
+  removeLocalBook: { args: { key: string }; reply: LocalBooksReply };
+  loadLocalBookFiles: { args: { key: string }; reply: LocalBookFilesReply };
+  selectLocalBookFile: { args: { key: string; path: string }; reply: LocalBookFilesReply };
+  saveLocalBookProgress: {
+    args: { key: string; page: number; pageCount: number };
+    reply: LocalBooksReply;
+  };
 
   // Krema's built-in native dialogs (registered by krema-core, not by us).
   "dialog:selectFolder": {
     args: { title?: string; defaultPath?: string };
     reply: string | null;
   };
+  "dialog:openFiles": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string[] | null;
+  };
+  "dialog:openFile": {
+    args: {
+      title?: string;
+      defaultPath?: string;
+      filters?: { name: string; extensions: string[] }[];
+    };
+    reply: string | null;
+  };
 
   // home
   loadHomeSet: { args: Record<string, never>; reply: HomeSnapshot | null };
-  refreshHomeArt: { args: Record<string, never>; reply: number };
+  refreshHomeArt: { args: { builtAt: string }; reply: number };
   pollHomeArt: { args: Record<string, never>; reply: number };
   saveHomeSet: {
     args: { builtAt: string; seeds: HomeSeed[]; rows: Record<LibraryForm, unknown[]> };
@@ -637,6 +1045,22 @@ export interface CommandMap {
   requestSignIn: { args: { email: string; password: string }; reply: number };
   pollSignIn: { args: { generation: number }; reply: AccountReply };
   requestSignOut: { args: Record<string, never>; reply: AccountReply };
+  // my searches
+  loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
+  saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
+
+  // create + projects
+  loadProjects: { args: Record<string, never>; reply: ProjectsReply };
+  chooseConceptRoot: { args: { path: string }; reply: RootReply };
+  useDefaultConceptRoot: { args: Record<string, never>; reply: RootReply };
+  requestCreate: { args: CreateDraft; reply: number };
+  pollCreate: { args: { generation: number }; reply: CreateReply };
+  requestAdjust: { args: AdjustDraft; reply: number };
+  pollAdjust: { args: { generation: number }; reply: CreateReply };
+  loadConcept: { args: { path: string }; reply: ConceptReply };
+  saveConcept: { args: SaveDraft; reply: ConceptReply };
+  deleteConcept: { args: { path: string }; reply: ActionReply };
+  revealConcept: { args: { path: string }; reply: ActionReply };
 }
 
 export type CommandName = keyof CommandMap;
