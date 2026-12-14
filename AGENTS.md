@@ -103,6 +103,7 @@ rules.
 | Wiring a content domain | `architecture.md` |
 | LLM engine config and errors | `docs/llm-engine.md` |
 | Themes, role tokens, adding a skin | `docs/themes.md` |
+| Top-bar components per screen | `docs/top-bar.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |
 | My Lists queue and storage mapping | `docs/my-lists.md` |
 | Favorites shelves and their storage | `docs/collections.md` |
