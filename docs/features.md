@@ -107,7 +107,10 @@ contract.
   finished concepts into an original character, world, storyline, faction or
   conflict. Five fixed templates, up to five seeds, one optional angle, one
   destination; each run writes one 250–350-word concept as a Markdown file under
-  `<Documents>/VanGogh/<Project>/<kind>/<slug>.md`. There is no canon and no
+  `<root>/<Project>/<kind>/<slug>.md`, where the root is
+  `<Documents>/VanGogh` until the Projects header points it at any other
+  writable folder (one `create_root` row; the old folder keeps its files). There
+  is no canon and no
   project-fed generation: concepts are standalone files, and a project is just
   the folder that holds them. Fields and prose edit in place behind one Save
   (`⌘S`), with a dirty prompt, an mtime conflict banner, in-place Adjust with no

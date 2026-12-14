@@ -82,10 +82,12 @@ they want the next one to build on it.
   movie, song, book or game; no new upstream calls beyond what exists.
 - **Local, single user.** Desktop app, no network account system. App state
   stays under `~/.van-gogh/` (config, database, caches). Creations are the one
-  exception: they live in the user's Documents folder, resolved through the OS
-  (so a redirected or OneDrive-managed Documents folder still works) at
-  `<Documents>/VanGogh/<Project>/`. No Settings override for that root in v1.
-  Tests point it at a temporary folder.
+  exception: they live in a concept folder that defaults to
+  `<Documents>/VanGogh`, resolved through the OS (so a redirected or
+  OneDrive-managed Documents folder still works). The user can point that root at
+  any existing writable folder from the Projects view; the choice is a
+  `create_root` row, and nothing in the old folder is moved or deleted. Tests
+  point it at a temporary folder.
 - **Reading surface.** A 250–350-word artifact fits one detail view without
   scrolling past the point where the user loses the shape of it.
 
@@ -183,7 +185,7 @@ by kind inside a project.
 One file per concept, grouped by kind under a project folder:
 
 ```
-~/Documents/VanGogh/<Project>/
+<root>/<Project>/            # <root> defaults to ~/Documents/VanGogh
   characters/mira-voss-the-water-auditor.md
   worlds/the-breach-registry.md
   storylines/six-weeks-of-winter.md

@@ -2,15 +2,15 @@
 
 Create turns saved works and typed ideas into original concepts — characters,
 worlds, storylines, factions, conflicts. Markdown is the truth: every concept is
-a file under the user's Documents folder, not a row in the app database. The
-feature contract is
+a file in your concept folder — `Documents/VanGogh` unless you choose another —
+and never a row in the app database. The feature contract is
 `docs/superpowers/specs/2026-12-09-create-feature-design.md`; the approved UI
 reference is `docs/prototypes/create/`.
 
 ## Where files live
 
 ```
-<Documents>/VanGogh/<Project>/<kind-folder>/<slug>.md
+<root>/<Project>/<kind-folder>/<slug>.md      # <root> defaults to <Documents>/VanGogh
 ```
 
 | Kind | Folder |
@@ -30,7 +30,32 @@ reference is `docs/prototypes/create/`.
 - A new project name that already exists creates a sibling folder with a `(2)`
   suffix.
 
-The storage root resolves to the OS Documents folder (`CreateStore.documents`):
+### Choosing the folder
+
+The default root is the `VanGogh` folder under Documents. The folder control in
+the Projects header points concepts anywhere else on disk: the picked folder
+*becomes* the root, so concepts land at
+`<picked>/<Project>/<kind-folder>/<slug>.md`. Nothing under the old root is
+moved, deleted or rewritten — it simply stops being listed, and picking it again
+brings it back.
+
+- Only an existing, writable folder is accepted. The check writes and deletes a
+  probe file, so a read-only network share is refused before the first Save. The
+  app never creates the folder; any parent folder works, since concepts are
+  grouped into project folders underneath.
+- The choice is one row in `create_root` (`V7__create_root.sql`): `user_id`,
+  `root`, `updated_at`. No row means the default, so "use the default" is a
+  delete. Concepts themselves never enter the database.
+- The folder is read per command, never captured at launch: a change applies to
+  the next read, save or list.
+- A chosen folder that is gone (deleted, renamed, drive unmounted) is its own
+  state on Projects, showing the full path — never an empty project list, which
+  would look like every concept vanished. There is no silent fallback; the
+  header's Change and Use the default are the way out.
+- Switching folders closes the open concept (a dirty one asks first): its path is
+  relative to the folder it was opened under, so it cannot survive the switch.
+
+The default root resolves to the OS Documents folder (`CreateStore.documents`):
 `~/Documents` on macOS/Linux, the registry's `Personal` shell folder on Windows
 (OneDrive redirection included), with `-Dvangogh.documents=<path>` as the test
 seam.
@@ -86,7 +111,9 @@ the page drains the result.
 
 | Command | Reply |
 |---|---|
-| `loadProjects` | `{ status, error, root, projects }` |
+| `loadProjects` | `{ status, error, root, defaultRoot, projects }` |
+| `chooseConceptRoot(path)` | `{ status, error, root, defaultRoot }` |
+| `useDefaultConceptRoot()` | `{ status, error, root, defaultRoot }` |
 | `requestCreate(draft)` | generation |
 | `pollCreate(generation)` | `{ generation, status, error, concept }` |
 | `requestAdjust(draft)` | generation |
@@ -96,7 +123,10 @@ the page drains the result.
 | `deleteConcept(path)` | `{ status, error, path }` |
 | `revealConcept(path)` | `{ status, error, path }` |
 
-`pollCreate`/`pollAdjust` answer `pending`, `done`, `error` or `superseded`. Both
+`loadProjects` answers `ok`, `unavailable` (the folder is not on disk) or
+`error`; `chooseConceptRoot` adds `invalid` for a pick that cannot hold
+concepts. `pollCreate`/`pollAdjust` answer `pending`, `done`, `error` or
+`superseded`. Both
 one-slot handoffs use `LatestResult`; a newer request supersedes the older
 drain.
 
@@ -135,9 +165,14 @@ drain.
 ## Projects
 
 The project list is read when a Create screen opens, not at app launch: the
-read folds over the user's Documents folder, so a session that never opens
-Create pays nothing for it. The view is mounted only while it is on screen, and
-the store keeps the seeds, template, angle and destination across navigation.
+read folds over the concept folder, so a session that never opens Create pays
+nothing for it. The view is mounted only while it is on screen, and the store
+keeps the seeds, template, angle and destination across navigation.
+
+The header carries the folder: its name, with the full path in the tooltip, and
+Change opens the native picker. The pick is confirmed in an app dialog that says
+the old folder keeps its files. Create repeats the folder in a "Saving to …"
+caption under the destination, so a wrong folder is visible before a run.
 
 The Projects screen lists folders newest first with their concept count and
 last-modified time, plus New project. Opening one shows a kind filter and the

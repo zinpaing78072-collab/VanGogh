@@ -62,6 +62,10 @@ Krema 0.3.2 system webview, React 19 + TS + Tailwind v4 in a committed page.
   buttons `align-items: flex-start`, which collapses an aspect-ratio poster to
   2×3px. `preview/check.js` scans every aspect-ratio frame in each detail view,
   so a new rail is covered without a new test entry.
+- The concept folder is the `create_root` row (`V7`), default
+  `<Documents>/VanGogh`, resolved per command through `ConceptRoots`. Never
+  hardcode a Documents path in a new command, and a folder that is gone is its
+  own state — not an empty project list.
 - Streamed artwork is session state (the `art` map), never DOM surgery; a missing
   image keeps its placeholder. Sessions survive navigation: one per form in
   `app/store.ts`, restoring query, cards, artwork, open detail and scroll.
