@@ -153,7 +153,8 @@ contract.
   playable video. Watch opens the film stage: the film plays in the main column
   with the movie's tiles in a rail beside it, and below 1181px the rail stacks
   under the player. The film's cover, title and actions share one boxed hero
-  tile, and the cover stays as a compact thumbnail when the player is open. The
+  tile: the cover is the same cached 2:3 poster as the card and stays a compact
+  portrait thumbnail when the player is open. The
   player is Video.js over a token-gated loopback server with
   byte ranges, so seeking starts without fetching the whole file, and its chrome
   takes the active skin's colours. Position, duration and percent are written

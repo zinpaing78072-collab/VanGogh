@@ -448,9 +448,9 @@ time, and a folder import first asks whether the folder is a film or a series.
   auto-next is on, the next episode in natural order is selected and starts
   playing from its own resume point.
 - The film detail's cover, title and actions share one boxed hero tile. The
-  cover is a 16:9 thumbnail beside the copy rather than a separate still, so
-  opening the player keeps it as a compact thumbnail in the rail instead of
-  hiding a duplicate frame.
+  cover is the shelf's 2:3 poster frame (the cached TMDB image) beside the copy
+  rather than a separate still, so opening the player keeps it as a compact
+  portrait thumbnail in the rail instead of hiding a duplicate frame.
 - The shelf grid packs cards from 176px (140px below 720px). Each card is the
   movie catalogue's tall poster card (`movie-card` + `card-poster` + `card-info`)
   with the state pill and progress bar added, so My Movies reads like the movie

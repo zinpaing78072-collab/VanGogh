@@ -428,12 +428,12 @@
 }
 
 /* One box for the cover, title and actions, as tall as its copy. The cover is
- * a frame, not a full hero backdrop, so it keeps its 16:9 shape beside the
- * copy at every width. */
+ * the shelf's 2:3 poster frame beside the copy, so opening a card keeps the
+ * same portrait shape the grid promised. */
 .mm-hero {
     display: grid;
-    grid-template-columns: minmax(140px, 300px) minmax(0, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+    gap: 18px;
     align-items: center;
     overflow: hidden;
 }
@@ -441,11 +441,21 @@
 .mm-hero-cover {
     position: relative;
     width: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 2 / 3;
     overflow: hidden;
     background: linear-gradient(135deg, var(--placeholder-from) 0%, var(--bg) 100%);
     border: 1px solid var(--border-strong);
     border-radius: 12px;
+}
+
+/* The cached TMDB poster fills the frame like the card's cover. */
+.mm-hero-cover-img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 .mm-hero-fallback {

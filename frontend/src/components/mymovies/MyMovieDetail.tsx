@@ -154,6 +154,36 @@ export function MyMovieDetail({ movie }: { movie: LocalMovie }) {
 }
 
 /**
+ * The hero's poster. The shelf resolves each row's title on TMDB and caches the
+ * image, so the detail reads the same `localMoviePoster` art map the card does
+ * instead of asking the network again. Until the stream delivers (or when the
+ * title never matched), the monogram stays behind the frame.
+ */
+function HeroCover({ movie }: { movie: LocalMovie }) {
+  const art = useStore((state) => state.myMovies.art[movie.key]);
+  const [failedArt, setFailedArt] = useState<string | null>(null);
+  const show = Boolean(art) && failedArt !== art;
+  return (
+    <div className="mm-hero-cover">
+      <span
+        className={cn("mm-hero-fallback", show && "hidden")}
+        aria-hidden="true"
+      >
+        {monogram(movie.title)}
+      </span>
+      {show ? (
+        <img
+          className="mm-hero-cover-img"
+          alt={`${movie.title} poster`}
+          src={art}
+          onError={() => setFailedArt(art ?? null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
  * A film: one video with the folder's other videos in the picker. This is the
  * layout every row had before series existed, so the markup stays unchanged.
  */
@@ -335,11 +365,7 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
 
         <div className="mm-bento">
           <div className="mm-tile mm-tile-ident mm-hero">
-            <div className="mm-hero-cover">
-              <span className="mm-hero-fallback" aria-hidden="true">
-                {monogram(movie.title)}
-              </span>
-            </div>
+            <HeroCover movie={movie} />
 
             <div className="mm-hero-copy">
               <p className="mm-kicker">In My Movies</p>
@@ -895,11 +921,7 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
           ) : null}
 
           <div className="mm-tile mm-series-head mm-hero">
-            <div className="mm-hero-cover">
-              <span className="mm-hero-fallback" aria-hidden="true">
-                {monogram(movie.title)}
-              </span>
-            </div>
+            <HeroCover movie={movie} />
 
             <div className="mm-hero-copy">
               <p className="mm-kicker">TV series · In My Movies</p>

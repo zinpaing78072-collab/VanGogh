@@ -5352,6 +5352,11 @@ const TESTS = [
                 progress: (document.querySelector("#myMovieDetail .mm-stat-value") || {})
                     .textContent.trim(),
                 heroCover: !!document.querySelector("#myMovieDetail .mm-hero .mm-hero-cover"),
+                heroPoster: document.querySelectorAll("#myMovieDetail .mm-hero-cover img").length,
+                heroCoverFit: (() => {
+                    const img = document.querySelector("#myMovieDetail .mm-hero-cover img");
+                    return img ? getComputedStyle(img).objectFit : "";
+                })(),
                 heroTitle: !!document.querySelector("#myMovieDetail .mm-hero #mmDetailTitle"),
                 heroWatch: !!document.querySelector('#myMovieDetail .mm-hero [data-action="watch"]'),
                 heroTiles: document.querySelectorAll("#myMovieDetail .mm-bento > .mm-hero").length
@@ -5551,6 +5556,9 @@ const TESTS = [
                         && detail.heroTiles === 1,
                     detail.heroCover + " / " + detail.heroTitle + " / "
                         + detail.heroWatch + " / " + detail.heroTiles + " tile"),
+                check("the detail hero paints the row's cached poster, not a monogram",
+                    detail.heroPoster === 1 && detail.heroCoverFit === "cover",
+                    detail.heroPoster + " poster / fit " + detail.heroCoverFit),
                 check("the detail lists every video in the folder and starts on the recorded one",
                     detail.options.length === 2
                         && detail.selected === "C:/Films/Metropolis/metropolis.mkv"
