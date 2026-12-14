@@ -10,6 +10,7 @@ import vangogh.create.Concept;
 import vangogh.create.ConceptKind;
 import vangogh.create.ConceptParser;
 import vangogh.create.ConceptReply;
+import vangogh.create.ConceptRoots;
 import vangogh.create.CreateDraft;
 import vangogh.create.CreateEngine;
 import vangogh.create.CreatePrompts;
@@ -17,11 +18,14 @@ import vangogh.create.CreateReply;
 import vangogh.create.CreateStore;
 import vangogh.create.ParsedConcept;
 import vangogh.create.ProjectsReply;
+import vangogh.create.RootReply;
 import vangogh.create.SaveDraft;
 import vangogh.create.StoreFailure;
 import vangogh.error.FetchError;
 import vangogh.llm.LlmClient;
 import vangogh.llm.LlmConfig;
+import vangogh.storage.CreateRootRepository;
+import vangogh.storage.Database;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -41,6 +45,11 @@ import java.util.function.Supplier;
  * deleting and revealing are small local operations and run synchronously on
  * the UI thread, the Windows Krema constraint.
  *
+ * <p>The concept folder is read per command, never captured at launch: the
+ * user can point Concepts at another folder while the app runs, and every
+ * command must use the folder the page is showing. Files stay outside the
+ * database; the one row records where they live.
+ *
  * <p>The one-slot handoffs use {@link LatestResult}; this controller never
  * declares its own result slot.
  */
@@ -48,7 +57,8 @@ public class CreateController {
 
     private static final int IO_THREADS = 2;
 
-    private final CreateStore store;
+    private final ConceptRoots roots;
+    private final Option<CreateRootRepository> repository;
     private final CreateEngine engine;
     private final Supplier<Either<FetchError, LlmConfig>> config;
     private final ExecutorService executor;
@@ -58,19 +68,29 @@ public class CreateController {
     private final LatestResult<Either<FetchError, Concept>> pendingCreate = new LatestResult<>();
     private final LatestResult<Either<FetchError, Concept>> pendingAdjust = new LatestResult<>();
 
-    public CreateController() {
-        this(CreateStore.defaults(), new LlmClient()::complete, LlmConfig::load,
+    /** Production: the stored folder, defaulting to Documents/VanGogh. */
+    public CreateController(Database database) {
+        this(ConceptRoots.persisted(new CreateRootRepository(database)),
+                Option.some(new CreateRootRepository(database)),
+                new LlmClient()::complete, LlmConfig::load,
                 Executors.newFixedThreadPool(IO_THREADS));
     }
 
-    /** Test seam: temp root, stubbed model, injected config and pool. */
-    CreateController(CreateStore store, CreateEngine engine,
+    /** Test seam: fixed root, stubbed model, injected config and pool. */
+    CreateController(ConceptRoots roots, Option<CreateRootRepository> repository,
+                     CreateEngine engine,
                      Supplier<Either<FetchError, LlmConfig>> config,
                      ExecutorService executor) {
-        this.store = store;
+        this.roots = roots;
+        this.repository = repository;
         this.engine = engine;
         this.config = config;
         this.executor = executor;
+    }
+
+    /** A store for the folder in use right now. */
+    private CreateStore store() {
+        return new CreateStore(roots.current());
     }
 
     // ------------------------------------------------------------- projects
@@ -78,9 +98,52 @@ public class CreateController {
     /** Every folder that currently contains at least one concept. */
     @KremaCommand
     public ProjectsReply loadProjects() {
-        return store.listProjects().fold(
-                failure -> ProjectsReply.error(failure.message()),
-                projects -> ProjectsReply.ok(store.root().toString(), projects));
+        String root = roots.current().toString();
+        String fallback = CreateStore.defaultRoot().toString();
+        return store().listProjects().fold(
+                failure -> "unavailable".equals(failure.status())
+                        ? ProjectsReply.unavailable(root, fallback)
+                        : ProjectsReply.error(failure.message(), root, fallback),
+                projects -> ProjectsReply.ok(root, fallback, projects));
+    }
+
+    // --------------------------------------------------------- concept folder
+
+    /** Use the folder the user picked, after checking it can hold concepts. */
+    @KremaCommand
+    public RootReply chooseConceptRoot(String path) {
+        Path candidate = null;
+        if (path != null && !path.isBlank()) {
+            try {
+                candidate = Path.of(path.trim());
+            } catch (RuntimeException bad) {
+                return RootReply.invalid("that is not a folder path");
+            }
+        }
+        Either<StoreFailure, Path> checked = roots.check(candidate);
+        if (checked.isLeft()) {
+            return RootReply.invalid(checked.getLeft().message());
+        }
+        Path folder = checked.get();
+        Either<FetchError, Path> saved = repository
+                .map(storage -> storage.set(folder))
+                .getOrElse(Either.right(folder));
+        return saved.fold(
+                error -> RootReply.error(FetchError.uiMessage(error)),
+                stored -> RootReply.ok(stored.toString(), CreateStore.defaultRoot().toString()));
+    }
+
+    /** Forget the choice: concepts go back to Documents/VanGogh. */
+    @KremaCommand
+    public RootReply useDefaultConceptRoot() {
+        Path fallback = CreateStore.defaultRoot();
+        if (repository.isDefined()) {
+            Either<FetchError, Integer> cleared = repository.get().clear();
+            if (cleared.isLeft()) {
+                return RootReply.error(FetchError.uiMessage(cleared.getLeft()));
+            }
+        }
+        return RootReply.ok(fallback.toString(), fallback.toString());
     }
 
     // ------------------------------------------------------------ generation
@@ -90,7 +153,10 @@ public class CreateController {
     public int requestCreate(CreateDraft draft) {
         int generation = createGeneration.incrementAndGet();
         pendingCreate.clear();
-        Future.of(executor, () -> generate(draft))
+        // The run belongs to the folder it started in: a folder switch while the
+        // model is running must not move the result into another tree.
+        CreateStore store = store();
+        Future.of(executor, () -> generate(draft, store))
                 .onComplete(result -> pendingCreate.park(generation,
                         result.isFailure()
                                 ? Either.left(new FetchError.Transport(
@@ -113,7 +179,7 @@ public class CreateController {
                         concept -> new CreateReply(generation, "done", null, concept)));
     }
 
-    private Either<FetchError, Concept> generate(CreateDraft draft) {
+    private Either<FetchError, Concept> generate(CreateDraft draft, CreateStore store) {
         Option<ConceptKind> kind = ConceptKind.fromId(draft.kind());
         if (kind.isEmpty()) {
             return Either.left(new FetchError.BadInput("template", "choose one of the five templates"));
@@ -175,6 +241,7 @@ public class CreateController {
             return Either.left(new FetchError.BadInput("adjust", "write what to change"));
         }
 
+        CreateStore store = store();
         return store.readConcept(draft.path())
                 .mapLeft(CreateController::asFetchError)
                 .flatMap(concept -> {
@@ -188,12 +255,13 @@ public class CreateController {
                                             CreatePrompts.adjustUser(concept, draft.note()))
                                     .flatMap(reply -> ConceptParser.parse(reply, kind.get())
                                             .mapLeft(error -> error))
-                                    .flatMap(parsed -> overwrite(concept, parsed)));
+                                    .flatMap(parsed -> overwrite(concept, parsed, store)));
                 });
     }
 
     /** Adjust overwrites the file and keeps no history. */
-    private Either<FetchError, Concept> overwrite(Concept concept, ParsedConcept parsed) {
+    private Either<FetchError, Concept> overwrite(Concept concept, ParsedConcept parsed,
+                                                 CreateStore store) {
         SaveDraft save = new SaveDraft(
                 concept.path(),
                 parsed.title().isBlank() ? concept.title() : parsed.title(),
@@ -209,21 +277,21 @@ public class CreateController {
 
     @KremaCommand
     public ConceptReply loadConcept(String path) {
-        return store.readConcept(path).fold(
+        return store().readConcept(path).fold(
                 failure -> new ConceptReply(failure.status(), failure.message(), null),
                 concept -> new ConceptReply("ok", null, concept));
     }
 
     @KremaCommand
     public ConceptReply saveConcept(SaveDraft draft) {
-        return store.saveConcept(draft).fold(
+        return store().saveConcept(draft).fold(
                 failure -> new ConceptReply(failure.status(), failure.message(), null),
                 concept -> new ConceptReply("ok", null, concept));
     }
 
     @KremaCommand
     public ActionReply deleteConcept(String path) {
-        return store.deleteConcept(path).fold(
+        return store().deleteConcept(path).fold(
                 failure -> new ActionReply(failure.status(), failure.message(), path),
                 deleted -> new ActionReply("ok", null, path));
     }
@@ -232,7 +300,7 @@ public class CreateController {
     @KremaCommand
     public ActionReply revealConcept(String path) {
         try {
-            Path file = store.absolute(path);
+            Path file = store().absolute(path);
             String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
             List<String> command;
             if (os.contains("mac")) {

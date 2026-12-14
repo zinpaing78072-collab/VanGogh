@@ -18,12 +18,14 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The concept filesystem: {@code <Documents>/VanGogh/<Project>/<kind-folder>/<slug>.md}.
+ * The concept filesystem: {@code <root>/<Project>/<kind-folder>/<slug>.md},
+ * where the root is the folder the user picked (default
+ * {@code <Documents>/VanGogh}).
  *
  * <p>Markdown is the truth. There is no project metadata file and no database
- * row: a project is a folder that contains at least one concept, and it stops
- * being listed (without being deleted) when its last concept goes away. Paths
- * crossing this class are checked to stay inside the root.
+ * row per project: a project is a folder that contains at least one concept,
+ * and it stops being listed (without being deleted) when its last concept goes
+ * away. Paths crossing this class are checked to stay inside the root.
  */
 public final class CreateStore {
 
@@ -33,9 +35,13 @@ public final class CreateStore {
         this.root = root.toAbsolutePath().normalize();
     }
 
-    /** Production root: the OS Documents folder, then {@code VanGogh}. */
+    /** The folder used when the user has not picked one. */
+    public static Path defaultRoot() {
+        return documents().resolve("VanGogh");
+    }
+
     public static CreateStore defaults() {
-        return new CreateStore(documents().resolve("VanGogh"));
+        return new CreateStore(defaultRoot());
     }
 
     public Path root() {
@@ -44,11 +50,16 @@ public final class CreateStore {
 
     // ------------------------------------------------------------- projects
 
+    /**
+     * Every non-empty project folder. A folder that is not there is reported as
+     * unavailable rather than as an empty list: the page has to say which folder
+     * went missing instead of showing a fresh library.
+     */
     public Either<StoreFailure, List<Project>> listProjects() {
+        if (!Files.isDirectory(root)) {
+            return Either.left(StoreFailure.unavailable());
+        }
         return Try.of(() -> {
-            if (!Files.isDirectory(root)) {
-                return List.<Project>of();
-            }
             List<Project> projects = new ArrayList<>();
             try (DirectoryStream<Path> folders = Files.newDirectoryStream(root)) {
                 for (Path folder : folders) {
@@ -140,7 +151,7 @@ public final class CreateStore {
     private Either<StoreFailure, Concept> read(String relativePath) throws IOException {
         io.vavr.control.Option<Path> resolved = resolve(relativePath);
         if (resolved.isEmpty()) {
-            return Either.left(StoreFailure.badInput("that path is outside the VanGogh folder"));
+            return Either.left(StoreFailure.badInput("that path is outside the concept folder"));
         }
         Path target = resolved.get();
         if (!Files.isRegularFile(target)) {
@@ -190,6 +201,9 @@ public final class CreateStore {
             List<String> seeds,
             String angle) {
         return Try.of(() -> {
+            if (!Files.isDirectory(root)) {
+                throw new IllegalArgumentException("your concept folder is not available");
+            }
             Path folder = existingProject
                     ? existingFolder(destination).getOrElseThrow(() ->
                             new IllegalArgumentException("that project folder is no longer here"))
@@ -223,7 +237,7 @@ public final class CreateStore {
     private Either<StoreFailure, Concept> save(SaveDraft draft) throws IOException {
         io.vavr.control.Option<Path> resolved = resolve(draft.path());
         if (resolved.isEmpty()) {
-            return Either.left(StoreFailure.badInput("that path is outside the VanGogh folder"));
+            return Either.left(StoreFailure.badInput("that path is outside the concept folder"));
         }
         Path file = resolved.get();
         if (!Files.isRegularFile(file)) {
@@ -265,7 +279,7 @@ public final class CreateStore {
         return Try.of(() -> {
             io.vavr.control.Option<Path> resolved = resolve(relativePath);
             if (resolved.isEmpty()) {
-                throw new IllegalArgumentException("that path is outside the VanGogh folder");
+                throw new IllegalArgumentException("that path is outside the concept folder");
             }
             if (!Files.deleteIfExists(resolved.get())) {
                 return Either.<StoreFailure, String>left(StoreFailure.vanished());
@@ -281,7 +295,7 @@ public final class CreateStore {
     /** Absolute path for Reveal in Finder, or empty when it escapes the root. */
     public Path absolute(String relativePath) {
         return resolve(relativePath).getOrElseThrow(() ->
-                new IllegalArgumentException("that path is outside the VanGogh folder"));
+                new IllegalArgumentException("that path is outside the concept folder"));
     }
 
     private io.vavr.control.Option<Path> existingFolder(String destination) {

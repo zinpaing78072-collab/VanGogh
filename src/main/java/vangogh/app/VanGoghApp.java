@@ -66,7 +66,8 @@ public class VanGoghApp {
         LocalMusicController localMusicController = new LocalMusicController(localMusicService);
         LocalGameService localGameService = new LocalGameService(libraryService.database());
         LocalGameController localGameController = new LocalGameController(localGameService);
-        CreateController createController = new CreateController();
+        CreateController createController =
+                new CreateController(libraryService.database());
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
