@@ -1,0 +1,250 @@
+---
+title: "Accounts — mail setup and the signup ceremony"
+date: 2026-12-08
+project: "[[VanGogh]]"
+tags: [account, mail, smtp, otp, sqlite]
+status: current
+---
+
+# Accounts — mail setup and the signup ceremony
+
+First run shows an account gate: one profile per machine, confirmed by a
+six-digit code mailed over **SMTP**. The same transport covers a local Mailpit
+sink, a consumer mailbox with an app password and any relay, so there is no API
+key to hold and no second provider to wire.
+
+This slice ships signup, sign-in and sign-out; password reset is slice 4.
+
+## Quick start
+
+SMTP needs three things: a server, a sender address and — for a real provider —
+credentials.
+
+1. Pick the mailbox the codes will come from. On Gmail, the account needs
+   **2-Step Verification**, then <https://myaccount.google.com/apppasswords> →
+   create an app password named `Van Gogh` and copy the 16 letters. Check the
+   avatar on that page is the account you mean: an app password belongs to
+   whichever Google account is signed in there.
+2. Write the values to `~/.van-gogh/mail.conf`
+   (`%USERPROFILE%\.van-gogh\mail.conf` on Windows):
+
+   ```ini
+   # ~/.van-gogh/mail.conf — never commit this file
+   smtpHost = smtp.gmail.com
+   smtpPort = 587
+   smtpTls = starttls
+   smtpUser = you@gmail.com
+   smtpPassword = abcdefghijklmnop
+   from = you@gmail.com
+   ```
+
+   Gmail prints an app password as four groups of four (`abcd efgh ijkl mnop`);
+   spaces are stripped when the file is read, so either form works.
+
+   The same file can be written by a script: `scripts/setup-mail.sh` on
+   macOS/Linux, `powershell -ExecutionPolicy Bypass -File scripts\setup-mail.ps1`
+   on Windows. Both ask for the address and the app password (hidden), write the
+   file with owner-only permissions and check the login without sending mail.
+   Every key is listed in `scripts/mail.conf.example`.
+3. Restart the app. There is no in-app mail settings screen and the file is read
+   once at startup, so an edit while the app runs changes nothing until the next
+   launch.
+
+The password stays on the Java side: no reply contains it. The page sees the
+outcome and, when a send fails, the server's own reply — never the credential.
+
+## Config file
+
+`MailConfig` reads `~/.van-gogh/mail.conf`, the same `key=value` shape as
+`llm.conf`: `#`/`;` comments, `=` split at the first occurrence, blank values
+ignored, CRLF and a UTF-8 BOM tolerated. **Environment variables are not
+consulted** — the values typed into the file are the values the sender uses. A
+missing file is a normal state, not an error: the config simply has no server.
+
+| File key | Default | Meaning |
+|---|---|---|
+| `smtpHost` | — | SMTP server host; without it nothing can be sent |
+| `smtpPort` | `587` | SMTP port (Mailpit's default is 1025; implicit TLS usually uses 465) |
+| `smtpUser` | — | Login name; when blank the session sends unauthenticated |
+| `smtpPassword` | — | Login password or provider app password; spaces are stripped |
+| `smtpTls` | `starttls` | `starttls`, `ssl` (implicit TLS) or `none` (a local sink) |
+| `from` | `smtpUser` | Sender address; a blank value falls back to the login name |
+
+A `host` with no `from` and no `smtpUser` is not a configured sender. A
+`provider` line and Resend's `apiKey` are unknown keys now: they parse
+cleanly and do nothing, so an old file cannot silently select a transport that
+is no longer shipped.
+
+To test the login without sending mail, run `node scripts/check-smtp.mjs`. It
+prints the server's own answer and never the password; exit codes are 0
+accepted, 1 refused, 2 network or TLS, 3 missing keys.
+
+## The signup ceremony
+
+The page sends name, email and password to `requestSignUp`; the service mails a
+code and parks the pending signup in memory. `VerifyCodeView` posts the six
+digits back, and `confirmSignUp` claims the profile row, writes the session and
+answers with the profile.
+
+The code rules are constants in `OtpCode`:
+
+| Rule | Value | Constant |
+|---|---|---|
+| Code lifetime | 10 minutes (600 s) | `TTL_SECONDS` |
+| Wrong guesses before the code dies | 5 | `MAX_ATTEMPTS` |
+| Wait between sends | 60 s | `RESEND_COOLDOWN_SECONDS` |
+| Sends per user per hour | 5 | `SEND_CAP_PER_HOUR` |
+
+- **Six digits, one live code.** A resend issues a new row, and only the newest
+  unconsumed row can be confirmed; the old code stops working immediately.
+- **Expiry is not a guess.** An expired code answers `CODE_INVALID` without
+  spending an attempt. The fifth wrong guess answers `TOO_MANY_ATTEMPTS`, and a
+  locked code rejects even the correct digits.
+- **The cooldown is measured from the newest mail**, and a resend inside it
+  answers `resend: wait a minute before requesting another code`. The hourly
+  cap counts spent rows too; it exists to stop the app being used as a relay,
+  not to pace the UI.
+- **Mail goes out before the row is issued.** A failed first send leaves no live
+  code and no claimed profile. A failed *resend* leaves the previous code valid
+  until its own 10 minutes run out, because that code was already delivered.
+- **The password is hashed, never stored.** 8–128 characters, no composition
+  rules, no trimming, checked against a bundled breach list, then Argon2id
+  (`PasswordHasher`). Codes are stored as salted HMAC-SHA256 (`OtpCode`), never
+  in the clear.
+
+The outcomes the page can print:
+
+| Outcome | Text |
+|---|---|
+| Email already claimed | `that email already has an account` |
+| Wrong or expired code | `that code is wrong or has expired` |
+| Fifth wrong guess, or hourly cap | `too many attempts — request a new code` |
+| Password too short / long / common | `choose a longer password` / `choose a shorter password` / `that password is too common` |
+
+## Troubleshooting `EMAIL_NOT_CONFIGURED`
+
+The page prints exactly:
+
+```
+email is not configured; see docs/account.md
+```
+
+That means the sender has no server or no sender address: `mail.conf` is
+missing, `smtpHost` is blank, and neither `from` nor `smtpUser` names an
+address. Create the file as in Quick start, check the key names are spelled as
+in the table (they are case-sensitive) and the values sit after `=` on the same
+line, then relaunch. Tighten permissions with
+`chmod 600 ~/.van-gogh/mail.conf`.
+
+Other failures render the server's own reply:
+
+| Text | Meaning |
+|---|---|
+| `mail send failed: … 535 5.7.8 Username and Password not accepted …` | The login was refused. Recreate the app password for *this* address, or check the account password changed recently |
+| `mail send failed: … Connection refused / timed out` | Wrong host or port, the server is down, or the network blocks it |
+| `mail send failed: … 550 …` | The recipient was rejected; check the address typed |
+| `mail send failed: … PKIX / certificate` | TLS could not be established; try `smtpTls = ssl` on port 465 or fix the machine's trust store |
+
+If the signup form says `that email already has an account`, the one profile
+row is already claimed. Sign in with the password instead; if it is forgotten,
+slice 4's reset is not built yet, so the recovery is to sign out and try again,
+or move `~/.van-gogh/vangogh.db` aside (which also loses lists and favourites).
+Do not hand-edit the row.
+
+## Where the state lives
+
+All persisted account state is in `~/.van-gogh/vangogh.db` (one SQLite file,
+WAL mode), migrated by Flyway from `db/migration`:
+
+- `user` — one seeded row with `id = 1`. Signup claims it: `email`,
+  `name` and `password_hash` are written once, and a partial unique index on
+  `email` enforces one account per address.
+- `password_reset` — one row per mailed code: the HMAC hash, `created_at`,
+  `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a *live
+  signup code* exists only while `user.email IS NULL`, and slice 4 will reuse it
+  for reset codes once the profile is claimed. Spent rows are never deleted —
+  they are what the hourly send cap counts.
+- `session` — `CHECK (id = 1)`, so it is a switch, not a history: one row means
+  logged in, no row means logged out. Signing out deletes it.
+
+## Signing in, signing out, and the session rule
+
+A confirmed signup writes the session row. Settings → Account → **Sign out**
+deletes it, and the gate then opens on the sign-in form (email and password).
+A relaunch reads the row back and opens straight into the app — there is no
+ask-on-launch yet.
+
+What the two flows promise:
+
+- Signing in checks the stored Argon2id hash off the UI thread. A wrong
+  password, an unknown address and an unclaimed row all answer the same
+  `email or password is incorrect`, so the gate never says which addresses
+  exist.
+- A hash issued with older parameters is rewritten on the next good password,
+  so raising the cost reaches the rows that already exist.
+- Signing out is one DELETE and is idempotent: the command answers at once, and
+  a machine with no session still reports signed out. The profile row, lists,
+  favorites and downloads stay where they are.
+- A relaunch *during* signup loses the in-memory pending signup (name, email
+  and password hash), so the gate starts signup again; the next send supersedes
+  the old code.
+
+Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`),
+change-password wired to the stored hash (the profile dialog's password step is
+still a local mock), and editing the email. Slice 4 adds password reset.
+
+## Testing without an outside provider
+
+Mailpit is a local SMTP server with a web inbox: the signup code is real, but it
+never leaves the machine. This is the way to demo or develop offline.
+
+1. Install and run it. It is one static binary, so the release archive is the
+   quickest way; on an older macOS `brew` tries to build it from source (Go,
+   LLVM, Rust) and can upgrade unrelated packages on the way.
+
+   ```bash
+   mkdir -p ~/.van-gogh/bin
+   curl -sSL https://github.com/axllent/mailpit/releases/latest/download/mailpit-darwin-amd64.tar.gz \
+     | tar -xz -C ~/.van-gogh/bin mailpit
+   ~/.van-gogh/bin/mailpit          # SMTP on :1025, web inbox on :8025
+   ```
+
+   On Apple silicon use `mailpit-darwin-arm64`. `brew install mailpit` works too
+   where a bottle exists. The defaults are already 1025 and 8025, so no flags
+   are needed.
+
+2. Point `mail.conf` at it:
+
+   ```ini
+   # ~/.van-gogh/mail.conf
+   smtpHost = 127.0.0.1
+   smtpPort = 1025
+   smtpTls = none
+   from = onboarding@localhost
+   ```
+
+3. Restart the app, sign up, and open <http://localhost:8025>. The mail with the
+   six-digit code is in the inbox.
+
+The flow is unchanged: the same `OtpCode` row, the same 10-minute expiry, the
+same five guesses and 60 s cooldown. Only `mail.conf` changed.
+
+A real provider uses the same keys — Gmail with an app password:
+
+```ini
+smtpHost = smtp.gmail.com
+smtpPort = 587
+smtpUser = you@gmail.com
+smtpPassword = your-app-password
+smtpTls = starttls
+from = you@gmail.com
+```
+
+**Demo only:** a local sink prints the code in plain text on your machine. Keep
+the real mailbox in `mail.conf` and do not ship a file that points at a sink.
+
+## Proof
+
+`mvn test` is fully offline (the sender is faked) and `cd frontend && npm run
+verify` covers the page. The real end-to-end proof is one signup mail reaching a
+real inbox with a real `mail.conf` — a human step, because it needs the secret.

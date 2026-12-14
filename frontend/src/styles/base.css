@@ -1827,3 +1827,206 @@ html[data-hiatus="true"] .app-shell * {
 }
 
 .surprise-btn svg { width: 15px; height: 15px; }
+
+/* ----------------------------------------------------------- account gate */
+
+/* The first screen when no account is signed in: one card over the shared
+   backdrop, with no sidebar and no header. `App` renders this instead of the
+   shell, so the grid never paints behind it. Themes repaint it by overriding
+   the role tokens only — the block reflows nothing. */
+.account-gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 32px 20px;
+}
+
+.account-card {
+    width: 100%;
+    max-width: 440px;
+    padding: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a88);
+    color: var(--text);
+    backdrop-filter: var(--blur-glass);
+    -webkit-backdrop-filter: var(--blur-glass);
+}
+
+.account-splash {
+    text-align: center;
+    padding: 24px 0;
+}
+
+.account-eyebrow {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin: 0 0 10px;
+}
+
+.account-title {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0 0 8px;
+}
+
+.account-sub {
+    color: var(--text-soft);
+    font-size: 14px;
+    margin: 0 0 22px;
+}
+
+.account-sub strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.account-splash-line {
+    color: var(--text-muted);
+    font-size: 14px;
+    margin: 0;
+}
+
+.account-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.account-head {
+    margin: 0 0 4px;
+}
+
+.account-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.account-label {
+    color: var(--label);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.account-input {
+    width: 100%;
+    padding: 11px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: var(--panel-inset);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+}
+
+.account-input::placeholder {
+    color: var(--placeholder);
+}
+
+.account-input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+    border-color: var(--focus);
+}
+
+.account-code {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.32em;
+    text-align: center;
+}
+
+.account-hint {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin: 0;
+}
+
+/* The form's one message line: empty by default, tinted when it speaks. The
+   line always occupies its height so the card does not jump on an error. */
+.account-line {
+    min-height: 20px;
+    color: var(--text-soft);
+    font-size: 13px;
+    margin: 0;
+}
+
+.account-line.is-error { color: var(--danger); }
+.account-line.is-notice { color: var(--success); }
+
+.account-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.account-btn {
+    padding: 10px 18px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text-soft);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.account-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.account-btn.primary {
+    border-color: var(--accent-a55);
+    background-color: var(--accent-a12);
+    color: var(--accent-hover);
+}
+
+.account-btn.primary:hover:not(:disabled) {
+    border-color: var(--accent);
+    background-color: var(--accent-hover-a22);
+}
+
+.account-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.account-btn:focus-visible,
+.account-link:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.account-placeholder {
+    text-align: left;
+}
+
+.account-foot {
+    margin-top: 2px;
+}
+
+.account-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.account-link:hover { color: var(--accent-hover); }

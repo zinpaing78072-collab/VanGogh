@@ -34,6 +34,12 @@
  *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
+ *   invoke("loadAccount", {})                 → { status, error, account, notice }
+ *   invoke("requestSignUp", { email, password, name }) → generation
+ *   invoke("requestResendSignUpCode", {})     → generation
+ *   invoke("requestConfirmSignUp", { code })  → generation
+ *   invoke("pollSignUp", { generation })      → the gate reply; "pending" while
+ *                                               the worker has not parked yet
  *   invoke("loadLocalGames", {})              → { status, error, games }
  *   invoke("addLocalGame", { …draft })        → the whole local index
  *   invoke("addLocalGameFolder", { path })    → the whole local index
@@ -68,6 +74,19 @@
  *   error           an error reply (the red error state)
  *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
  *   noposters       done, artwork never arrives (every card shows its placeholder)
+ *   signup          first run: the gate opens on the signup form
+ *   verify          the same first-run signup as `signup`; kept so a human's
+ *                   preview URL stays stable (the code screen is only reached by
+ *                   submitting the form, which mails the code)
+ *   signuperror     the signup form's mail send fails (no mail.conf configured)
+ *   signin          claimed profile with no session: the gate opens on the
+ *                   sign-in form and accepts the one password below
+ *
+ * The four gate scenarios are independent of the content ones: every other
+ * scenario (including the default) stays signed in as the fixture account, so
+ * a content check keeps its shell. The page can only reach the code screen
+ * through `requestSignUp` — no launch reply opens it directly — so the signup
+ * flows start on the signup form, and the sign-in flow on `signin`.
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -2783,6 +2802,203 @@
         return Math.max(min, Math.min(max, parsed));
     }
 
+    // ---------------------------------------------------------------- account
+
+    /* The gate, shaped like AccountController: the launch read answers a screen
+     * synchronously, and every request bumps one generation and parks one
+     * outcome. The page drains pollSignUp until it answers something other than
+     * "pending", so two pending polls are the mock's copy of the IO worker's
+     * head start — the same cadence the frontend's own account test fakes. */
+
+    var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror", "signin"];
+    var SIGNUP_CODE = "123456";
+    /* The sign-in scenario starts signed out; this is the one password it
+     * accepts, the same one the gate tests type. */
+    var SIGNIN_PASSWORD = "Starry-Night-1889";
+    var INVALID_CREDENTIALS = "email or password is incorrect";
+    var CODE_SENT_NOTICE = "check your inbox for the code";
+    // The real FetchError.uiMessage strings, so the page's lines read exactly
+    // as they do against the shipped controller.
+    var CODE_INVALID = "that code is wrong or has expired";
+    var EMAIL_NOT_CONFIGURED = "email is not configured; see docs/account.md";
+
+    var account = {
+        // A gate scenario always loads unclaimed, so loadAccount answers
+        // "signup" and the page's code screen only opens through requestSignUp.
+        pending: false,
+        pendingName: "",
+        pendingEmail: "",
+        claimed: null,      // the confirmed AccountView once the code lands
+        status: "idle",     // the last account reply the mock answered
+        generation: 0,
+        slot: null,         // { generation, polls, outcome } — one in flight
+        loads: 0,
+        signUps: 0,
+        resends: 0,
+        confirms: 0,
+        signedIn: scenario !== "signin",
+        signIns: 0,
+        signOuts: 0
+    };
+
+    function accountReply(status, extra) {
+        return Object.assign(
+            { status: status, error: null, account: null, notice: null },
+            extra || {}
+        );
+    }
+
+    /** A fresh AccountView, so a reply can never alias the fixture table. */
+    function accountView(source) {
+        return {
+            id: source.id,
+            name: source.name,
+            email: source.email,
+            createdAt: source.createdAt
+        };
+    }
+
+    /** Who a signed-in launch answers with: the fixture, or the confirmed row. */
+    function signedInAccount() {
+        return account.claimed ? accountView(account.claimed) : accountView(fixtures.account);
+    }
+
+    /** A gate scenario starts unclaimed; every content scenario stays signed in. */
+    function gateScenario() {
+        return ACCOUNT_SCENARIOS.indexOf(scenario) >= 0;
+    }
+
+    function loadAccountMock() {
+        account.loads += 1;
+        var reply;
+        if (scenario === "signin") {
+            // The sign-in scenario is the claimed-profile-no-session launch.
+            reply = account.signedIn
+                ? accountReply("ok", { account: signedInAccount() })
+                : accountReply("signed-out");
+        } else {
+            reply = gateScenario() && !account.claimed
+                ? accountReply("signup")
+                : accountReply("ok", { account: signedInAccount() });
+        }
+        account.status = reply.status;
+        console.log("[preview] loadAccount → " + reply.status + " scenario=" + scenario);
+        return reply;
+    }
+
+    /** One request, one generation, one parked outcome (LatestResult's slot). */
+    function parkAccount(outcome) {
+        account.generation += 1;
+        account.slot = { generation: account.generation, polls: 0, outcome: outcome };
+        account.status = "pending";
+        return account.generation;
+    }
+
+    function requestSignUpMock(args) {
+        args = args || {};
+        account.signUps += 1;
+
+        if (scenario === "signuperror") {
+            // A missing mail.conf leaves nothing written and no code live, so a
+            // later resend still has no parked signup to work on.
+            console.log("[preview] signup refused: " + EMAIL_NOT_CONFIGURED);
+            return parkAccount(accountReply("error", { error: EMAIL_NOT_CONFIGURED }));
+        }
+
+        account.pending = true;
+        account.pendingName = String(args.name || "");
+        account.pendingEmail = String(args.email || "");
+        console.log("[preview] signup code sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestResendSignUpCodeMock() {
+        account.resends += 1;
+        if (!account.pending) {
+            // AccountService.resendSignUpCode's BadInput("signup", "start again").
+            return parkAccount(accountReply("error", { error: "signup: start again" }));
+        }
+        console.log("[preview] signup code re-sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestConfirmSignUpMock(args) {
+        account.confirms += 1;
+        var code = String((args && args.code) || "").trim();
+
+        if (!account.pending || code !== SIGNUP_CODE) {
+            console.log("[preview] signup confirm refused: " + code);
+            return parkAccount(accountReply("error", { error: CODE_INVALID }));
+        }
+
+        account.pending = false;
+        account.claimed = {
+            id: fixtures.account.id,
+            name: account.pendingName || "Vincent",
+            email: account.pendingEmail || fixtures.account.email,
+            // The database stamps the row at signup, in epoch seconds.
+            createdAt: Math.floor(Date.now() / 1000)
+        };
+        console.log("[preview] signup confirmed as " + account.claimed.name);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    function requestSignInMock(args) {
+        args = args || {};
+        account.signIns += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+        var password = String(args.password || "");
+
+        if (password !== SIGNIN_PASSWORD
+            || email !== String(fixtures.account.email).toLowerCase()) {
+            console.log("[preview] signin refused for " + email);
+            return parkAccount(accountReply("error", { error: INVALID_CREDENTIALS }));
+        }
+
+        account.signedIn = true;
+        account.claimed = account.claimed || accountView(fixtures.account);
+        console.log("[preview] signin accepted for " + email);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    /* AccountController.pollSignIn answers from the same slot as pollSignUp. */
+    function pollSignInMock(args) {
+        return pollSignUpMock(args);
+    }
+
+    /** One DELETE on the Java side, so it answers at once and parks nothing. */
+    function requestSignOutMock() {
+        account.signOuts += 1;
+        account.signedIn = false;
+        account.pending = false;
+        account.slot = null;
+        account.status = "signed-out";
+        console.log("[preview] signed out");
+        return accountReply("signed-out");
+    }
+
+    function pollSignUpMock(args) {
+        var generation = args && args.generation;
+        var slot = account.slot;
+
+        // LatestResult only hands a caller its own generation; a superseded
+        // drain keeps seeing pending, exactly like a cleared slot.
+        if (!slot || slot.generation !== generation) {
+            return accountReply("pending");
+        }
+
+        slot.polls += 1;
+        if (slot.polls <= 2) {
+            return accountReply("pending");
+        }
+
+        // Consumed once, like LatestResult.take.
+        account.slot = null;
+        account.status = slot.outcome.status;
+        console.log("[preview] signup drain settled: " + slot.outcome.status);
+        return slot.outcome;
+    }
+
     window.krema = {
         invoke: function (command, args) {
             var form;
@@ -2973,6 +3189,30 @@
             if (command === "pollHomeArt") {
                 return Promise.resolve(pollHomeArtMock());
             }
+            if (command === "loadAccount") {
+                return Promise.resolve(loadAccountMock());
+            }
+            if (command === "requestSignUp") {
+                return Promise.resolve(requestSignUpMock(args));
+            }
+            if (command === "requestResendSignUpCode") {
+                return Promise.resolve(requestResendSignUpCodeMock());
+            }
+            if (command === "requestConfirmSignUp") {
+                return Promise.resolve(requestConfirmSignUpMock(args));
+            }
+            if (command === "pollSignUp") {
+                return Promise.resolve(pollSignUpMock(args));
+            }
+            if (command === "requestSignIn") {
+                return Promise.resolve(requestSignInMock(args));
+            }
+            if (command === "pollSignIn") {
+                return Promise.resolve(pollSignInMock(args));
+            }
+            if (command === "requestSignOut") {
+                return Promise.resolve(requestSignOutMock());
+            }
             if (command === "loadSavedSearches") {
                 return Promise.resolve(loadSavedSearchesMock());
             }
@@ -3115,7 +3355,14 @@
                 themeSaves: theme.saves,
                 themeConfigPath: THEME_CONFIG_PATH,
                 backdropSaves: backdrop.saves,
-                backdrops: backdrop.tunings
+                backdrops: backdrop.tunings,
+                accountStatus: account.status,
+                accountLoads: account.loads,
+                accountSignUps: account.signUps,
+                accountResends: account.resends,
+                accountConfirms: account.confirms,
+                accountSignIns: account.signIns,
+                accountSignOuts: account.signOuts
             };
         }
     };

@@ -1,8 +1,9 @@
 import { DOMAINS } from "../bridge/domains";
-import type { HomeSet, SongLyricsReply } from "../bridge/types";
+import type { AccountReply, AccountView, HomeSet, SongLyricsReply } from "../bridge/types";
 import { itemKey } from "../lib/library";
 import { emptyArtifact, emptyBrowse, getState, setState } from "./store";
 import type {
+  AccountState,
   AnySession,
   AppState,
   BrowseState,
@@ -20,6 +21,7 @@ import type {
   LocalBook,
   LocalGame,
   ProfileFields,
+  ProfileState,
   QueryKind,
   SavedSearch,
   Sessions,
@@ -929,16 +931,23 @@ export function cancelProfileEdit(): void {
 export function saveProfileEdit(fields: ProfileFields): void {
   setState((state) => {
     if (!state.profile.editing) return state;
+    const name = fields.name.trim() || state.profile.name;
     return {
       ...state,
       profile: {
         ...state.profile,
-        name: fields.name.trim() || state.profile.name,
+        name,
         username: fields.username.trim() || state.profile.username,
         email: fields.email.trim() || state.profile.email,
         photo: fields.photo,
         editing: false,
       },
+      // The signed-in identity is what the profile header paints, so a rename
+      // has to reach the account user too. Slice 3 replaces this session-scoped
+      // patch with a real rename command; until then the edit lives in memory.
+      account: state.account.user
+        ? { ...state.account, user: { ...state.account.user, name } }
+        : state.account,
     };
   });
 }
@@ -1267,6 +1276,32 @@ export function activeSession(): AnySession {
   return state.sessions[state.activeDomain];
 }
 
+// ------------------------------------------------------------------- account
+
+function patchAccount(
+  state: AppState,
+  patch: (account: AccountState) => AccountState
+): AppState {
+  const account = patch(state.account);
+  return account === state.account ? state : { ...state, account };
+}
+
+/**
+ * The launch read (or the error card's Retry) is in flight. `busy` clears here
+ * because a load supersedes any in-flight submit and no drain is left to clear
+ * the form's button.
+ */
+export function startAccountLoad(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "loading",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
 // --------------------------------------------------------------------- create
 
 /** A saved work as a seed: title, year and whatever metadata already exists. */
@@ -1363,6 +1398,146 @@ export function openCreate(options?: {
   );
 }
 
+/**
+ * The signed-in account is the identity the profile page edits, so the sketch's
+ * name, email and start date move with it. Without this the header paints the
+ * account while Edit Profile prefills the old fixture, and a save would write
+ * the fixture name back over the account. The username and photo stay the
+ * sketch's until slice 3 wires real profile commands.
+ */
+function profileFromAccount(profile: ProfileState, account: AccountView): ProfileState {
+  return {
+    ...profile,
+    name: account.name || profile.name,
+    email: account.email || profile.email,
+    createdAt: Number.isFinite(account.createdAt)
+      ? new Date(account.createdAt * 1000).toISOString()
+      : profile.createdAt,
+  };
+}
+
+/** Enter the shell for {@code user}: the gate slides away and the sketch aligns. */
+function signedIn(state: AppState, user: AccountView): AppState {
+  return {
+    ...state,
+    account: {
+      ...state.account,
+      status: "signed-in",
+      user,
+      error: null,
+      notice: "",
+      busy: false,
+    },
+    profile: profileFromAccount(state.profile, user),
+  };
+}
+
+/** `loadAccount` settled: paint the gate screen the Java side chose. */
+export function finishAccountLoad(reply: AccountReply): void {
+  setState((state) => {
+    const account = state.account;
+    switch (reply.status) {
+      case "ok":
+        return reply.account
+          ? signedIn(state, reply.account)
+          : {
+              ...state,
+              account: {
+                ...account,
+                status: "error",
+                error: "The account reply carried no user.",
+                busy: false,
+              },
+            };
+      case "signup":
+        return {
+          ...state,
+          account: { ...account, status: "signup", user: null, error: null, busy: false },
+        };
+      case "signed-out":
+        return {
+          ...state,
+          account: { ...account, status: "signed-out", user: null, error: null, busy: false },
+        };
+      case "error":
+        return {
+          ...state,
+          account: {
+            ...account,
+            status: "error",
+            error: reply.error || "Could not read the account.",
+            busy: false,
+          },
+        };
+      default:
+        return {
+          ...state,
+          account: {
+            ...account,
+            status: "error",
+            error: "Unexpected account reply: " + reply.status,
+            busy: false,
+          },
+        };
+    }
+  });
+}
+
+/** A form submit started: disable its button and clear the last message. */
+export function startAccountBusy(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      busy: true,
+      error: null,
+      notice: "",
+    }))
+  );
+}
+
+/** A form submit failed. The screen stays; the message sits under the fields. */
+export function failAccount(error: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({ ...account, error, busy: false }))
+  );
+}
+
+/** The code went out for a first-run signup: keep the address on the form. */
+export function accountSignUpSent(email: string, notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "verify",
+      pendingEmail: email,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** The mailed code was correct: the shell may mount. */
+export function accountConfirmed(user: AccountView): void {
+  setState((state) => signedIn(state, user));
+}
+
+/**
+ * A claimed profile with no session: the gate's sign-in form. Signing out lands
+ * here too, so the half-finished signup state goes with the session.
+ */
+export function accountSignedOut(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
 export function openProjects(): void {
   guardCreateExit(() =>
     setState((state) => (state.view === "projects" ? state : { ...state, view: "projects" }))
@@ -1439,6 +1614,17 @@ function openCreateAt(patch: (create: AppState["create"]) => AppState["create"])
   );
 }
 
+/** A resend landed: stay on the code screen and say what happened. */
+export function accountNotice(notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
 /** A blank new-project name, for the Projects screen's New project button. */
 export function beginNewCreateProject(): void {
   openCreateAt((create) => ({
@@ -1558,6 +1744,23 @@ export function failCreateLoad(error: string): void {
   );
 }
 
+/**
+ * Back from the code screen. There is no `clearPending` command in this slice:
+ * the next `requestSignUp` replaces the Java-side pending signup, so only the
+ * page's copy of the address is dropped.
+ */
+export function accountBackToSignUp(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signup",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
 /**
  * The chosen folder is not on disk. Deliberately not an empty list: an empty
  * folder is a normal start, a missing one is not, and the page has to say which

@@ -394,6 +394,19 @@ class Page {
         return JSON.parse(await this.evaluate(DOM_STATS));
     }
 
+    /** The launch read is asynchronous now: the first paint is either the
+     *  gate's splash or, once `loadAccount` answers, the shell or a gate
+     *  screen. Every test starts here so none races that decision — settle the
+     *  splash before anything reads the page, then let the test wait for the
+     *  screen it needs. */
+    async boot(timeoutMs) {
+        await this.waitFor(`(() => {
+            if (document.getElementById("sidebarNav") !== null) return true;
+            return document.getElementById("accountGate") !== null
+                && document.getElementById("accountLoading") === null;
+        })()`, timeoutMs);
+    }
+
     /** Emulate a viewport — the only way to exercise a CSS breakpoint without
      *  relaunching the browser with a different --window-size. */
     async resize(width, height) {
@@ -835,7 +848,363 @@ async function shapeInvariants(page, selector) {
     ];
 }
 
+// --------------------------------------------------------------- the account
+
+// The identity both gate tests type in. The mock answers the confirmation with
+// the row the signup created, so the profile must paint this name, not the
+// fixture the default launch is signed in as.
+const SIGN_UP_NAME = "Vincent";
+
+/** Assign a value the way typing does, through React's tracked setter. */
+function typeInto(page, id, value) {
+    return page.evaluate(`(() => {
+        const el = document.getElementById(${JSON.stringify(id)});
+        const setter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype, "value").set;
+        setter.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    })()`);
+}
+
+/**
+ * Reach the code screen. No launch reply opens it directly — the store only
+ * enters "verify" after a signup parks `code-sent` — so every gate flow drives
+ * the real form once, exactly like a first run.
+ */
+async function submitSignUpForm(page, name) {
+    await page.waitFor(`document.getElementById("signupForm") !== null`);
+    await typeInto(page, "signupName", name);
+    await typeInto(page, "signupEmail", "vincent@example.com");
+    await typeInto(page, "signupPassword", "Starry-Night-1889");
+    await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+    await page.waitFor(`document.getElementById("signupCode") !== null`);
+}
+
 const TESTS = [
+    {
+        name: "account: first run opens signup and nothing else mounts",
+        path: "/movie-page/index.html?scenario=signup",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+
+            const gate = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                home: !!document.getElementById("homeView"),
+                fields: ["signupName", "signupEmail", "signupPassword"].map((id) => {
+                    const el = document.getElementById(id);
+                    return el ? el.tagName + ":" + el.type : "missing";
+                }),
+                submit: !!document.getElementById("signupSubmit")
+            })`));
+
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const code = JSON.parse(await page.evaluate(`JSON.stringify({
+                form: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                field: !!document.getElementById("signupCode"),
+                maxLength: (document.getElementById("signupCode") || { maxLength: 0 }).maxLength,
+                resend: ((document.getElementById("signupResend") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the gate is on screen and the shell never mounted",
+                    gate.gate && !gate.sidebar && !gate.search && !gate.home,
+                    gate.gate + " / sidebar " + gate.sidebar + " / search " + gate.search
+                        + " / home " + gate.home),
+                check("the form asks for a name, an email and a password",
+                    gate.submit
+                        && gate.fields.join(",") === "INPUT:text,INPUT:email,INPUT:password",
+                    gate.submit + " / " + gate.fields.join(",")),
+                check("submitting sends the signup and opens the code screen",
+                    code.form && code.signupGone && code.field,
+                    code.form + " / form gone " + code.signupGone),
+                check("the code field takes exactly six digits", code.maxLength === 6,
+                    code.maxLength),
+                check("one signup request settled as code-sent",
+                    code.stats.accountSignUps === 1 && code.stats.accountStatus === "code-sent",
+                    code.stats.accountSignUps + " / " + code.stats.accountStatus),
+                check("the cooldown waits for a send, not the mount",
+                    code.resend === "Resend code", code.resend)
+            ];
+        }
+    },
+    {
+        name: "account: the code screen confirms with the mailed code",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            // A wrong code stays on the screen, under the field, with what the
+            // user typed still in it.
+            await typeInto(page, "signupCode", "000000");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupCodeLine").textContent.length > 0`);
+
+            const wrong = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupCodeLine").textContent,
+                kept: document.getElementById("signupCode").value,
+                onCode: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null
+            })`));
+
+            // The mailed code opens the shell, and the account the signup just
+            // created — not the fixture identity — paints the profile.
+            await typeInto(page, "signupCode", "123456");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null
+                && document.getElementById("accountGate") === null`);
+
+            // The header pill opens the account menu; Profile is its first row.
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("account-popover") !== null`);
+            await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")`);
+
+            const signedIn = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: document.getElementById("accountGate") === null,
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                name: ((document.getElementById("profileName") || {}).textContent || "").trim(),
+                member: ((document.getElementById("profileMember") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            // Edit Profile prefills from the same identity the header paints:
+            // a dialog showing the fixture's John under a Vincent heading is a
+            // save that silently renames the account back.
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            const edit = JSON.parse(await page.evaluate(`JSON.stringify({
+                name: document.getElementById("editDisplayName").value,
+                email: document.getElementById("editEmail").value,
+                createdAt: document.getElementById("accountCreatedAt").textContent.trim()
+            })`));
+            await page.evaluate(
+                `document.querySelector('#editProfileDialog [data-close="edit"]').click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+
+            return [
+                check("a wrong code reports under the field and keeps what was typed",
+                    wrong.error.indexOf("wrong or has expired") !== -1
+                        && wrong.kept === "000000" && wrong.onCode && !wrong.shell,
+                    wrong.error + " / kept " + wrong.kept + " / on code " + wrong.onCode),
+                check("the mailed code mounts the shell",
+                    signedIn.gate && signedIn.sidebar && signedIn.search,
+                    signedIn.gate + " / sidebar " + signedIn.sidebar
+                        + " / search " + signedIn.search),
+                check("the profile is the account just confirmed, not the sketch's",
+                    signedIn.name === SIGN_UP_NAME, signedIn.name),
+                check("the account carries the signup's own start date",
+                    /^Member since [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(signedIn.member)
+                        && signedIn.member.indexOf("March 14, 2024") < 0,
+                    signedIn.member),
+                check("Edit Profile prefills the account the header paints",
+                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                        && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
+                        && edit.createdAt.indexOf("March 14, 2024") < 0,
+                    edit.name + " / " + edit.email + " / " + edit.createdAt),
+                check("two confirms settled: the guess refused, the code accepted",
+                    signedIn.stats.accountConfirms === 2
+                        && signedIn.stats.accountStatus === "ok",
+                    signedIn.stats.accountConfirms + " / " + signedIn.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a resend keeps the code screen and reports",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                resends: window.__preview.stats().accountResends,
+                label: document.getElementById("signupResend").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("signupResend").click(); true`);
+            await page.waitFor(
+                `window.__preview.stats().accountResends > ${before.resends}`);
+            // The 60 s cooldown only starts on a real send, so its label is the
+            // proof the code-sent reply reached the page. Never the exact number.
+            await page.waitFor(`document.getElementById("signupResend").textContent
+                .indexOf("Resend in ") === 0`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                onCode: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                shell: document.getElementById("sidebarNav") !== null,
+                notice: document.getElementById("accountNotice").textContent,
+                error: document.getElementById("signupCodeLine").textContent,
+                label: document.getElementById("signupResend").textContent.trim(),
+                disabled: document.getElementById("signupResend").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("Resend is pressable before any resend",
+                    before.label === "Resend code", before.label),
+                check("a resend reports on the code screen, which stays put",
+                    after.onCode && after.signupGone && !after.shell,
+                    after.onCode + " / form gone " + after.signupGone
+                        + " / shell " + after.shell),
+                check("the notice says the code went out again",
+                    after.notice.indexOf("check your inbox") !== -1 && after.error === "",
+                    after.notice + " / error " + after.error),
+                check("the page starts its cooldown on the send",
+                    after.label.indexOf("Resend in ") === 0 && after.disabled,
+                    after.label + " / disabled " + after.disabled),
+                check("one resend counted, settled as code-sent",
+                    after.stats.accountResends === before.resends + 1
+                        && after.stats.accountStatus === "code-sent",
+                    after.stats.accountResends + " / " + after.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a missing mail config reports on the signup form",
+        path: "/movie-page/index.html?scenario=signuperror",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+            await typeInto(page, "signupName", SIGN_UP_NAME);
+            await typeInto(page, "signupEmail", "vincent@example.com");
+            await typeInto(page, "signupPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupError").textContent.length > 0`);
+
+            const failed = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupError").textContent,
+                name: document.getElementById("signupName").value,
+                onForm: !!document.getElementById("signupForm"),
+                code: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                busy: document.getElementById("signupSubmit").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a failed send reports the shipped mail-config message",
+                    failed.error.indexOf("email is not configured") !== -1
+                        && failed.error.indexOf("docs/account.md") !== -1,
+                    failed.error),
+                check("the form stays put with what was typed",
+                    failed.onForm && !failed.code && !failed.shell
+                        && failed.name === SIGN_UP_NAME,
+                    failed.onForm + " / code " + failed.code + " / shell " + failed.shell),
+                check("the button is pressable again after the failure",
+                    !failed.busy && failed.stats.accountStatus === "error",
+                    failed.busy + " / " + failed.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a signed-out launch opens the sign-in form",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                signup: !!document.getElementById("signupForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: !!document.getElementById("signinEmail"),
+                password: !!document.getElementById("signinPassword")
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "not-the-password");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinError").textContent.length > 0`);
+
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signinError").textContent,
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: document.getElementById("signinEmail").value,
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const accepted = JSON.parse(await page.evaluate(`JSON.stringify({
+                shell: document.getElementById("sidebarNav") !== null,
+                gateGone: document.getElementById("accountGate") === null,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a signed-out launch shows the sign-in form and nothing else",
+                    opened.gate && opened.form && !opened.signup && !opened.shell
+                        && opened.email && opened.password,
+                    opened.form + " / signup " + opened.signup + " / shell " + opened.shell),
+                check("a wrong password reports on the form and keeps the address",
+                    refused.error === "email or password is incorrect"
+                        && refused.form && !refused.shell
+                        && refused.email === "john@example.com",
+                    refused.error + " / " + refused.email),
+                check("the refusal is an error reply, not a stuck drain",
+                    refused.status === "error", refused.status),
+                check("the right password opens the shell",
+                    accepted.shell && accepted.gateGone
+                        && accepted.stats.accountSignIns === 2,
+                    accepted.shell + " / gate gone " + accepted.gateGone
+                        + " / sign-ins " + accepted.stats.accountSignIns)
+            ];
+        }
+    },
+    {
+        name: "account: Settings signs out back to the gate",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("settingsView").classList.contains("hidden")`);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                card: !!document.getElementById("accountCard"),
+                name: document.getElementById("accountSettingName").textContent,
+                email: document.getElementById("accountSettingEmail").textContent,
+                button: document.getElementById("settingsSignOut").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsSignOut").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                error: document.getElementById("signinError").textContent,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the Account card names the signed-in profile",
+                    before.card && before.name === "John"
+                        && before.email === "john@example.com"
+                        && before.button === "Sign out",
+                    before.name + " / " + before.email + " / " + before.button),
+                check("Sign out replaces the shell with the sign-in form",
+                    after.gate && after.form && !after.shell,
+                    after.form + " / shell " + after.shell),
+                check("the form arrives clean, with no stale error",
+                    after.error === "", after.error),
+                check("one sign-out request reached the controller",
+                    after.stats.accountSignOuts === 1, after.stats.accountSignOuts)
+            ];
+        }
+    },
     {
         name: "home: four rails paint from the cached set",
         path: "/movie-page/index.html",
@@ -5530,6 +5899,7 @@ async function run() {
 
             let assertions = [];
             try {
+                await page.boot();
                 assertions = await test.run(page);
             } catch (err) {
                 assertions = [check("test crashed: " + err.message, false)];

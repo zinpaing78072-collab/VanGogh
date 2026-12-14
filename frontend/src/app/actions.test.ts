@@ -31,6 +31,8 @@ import {
   openArtifact,
   openDetail,
   openMyMusic,
+  accountConfirmed,
+  accountSignedOut,
   openProfile,
   openProfilePassword,
   openProjects,
@@ -46,7 +48,7 @@ import {
   startProfileEdit,
   toggleAi,
 } from "./actions";
-import { getState, resetStore } from "./store";
+import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
 
@@ -371,6 +373,70 @@ describe("profile round-trip", () => {
     expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
+  });
+
+  it("also moves the signed-in account name the profile header paints", () => {
+    setState((state) => ({
+      ...state,
+      account: {
+        ...state.account,
+        status: "signed-in",
+        user: { id: 1, name: "John", email: "john@example.com", createdAt: 1710408060 },
+      },
+    }));
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({ name: " Vincent ", username: "", email: "", photo: null });
+
+    expect(getState().profile.name).toBe("Vincent");
+    expect(getState().account.user?.name).toBe("Vincent");
+  });
+
+  it("aligns the editable sketch with the account that just confirmed", () => {
+    accountConfirmed({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+    });
+
+    const profile = getState().profile;
+    expect(profile.name).toBe("Vincent");
+    expect(profile.email).toBe("vincent@example.com");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
+    expect(getState().account.status).toBe("signed-in");
+  });
+
+  it("clears the half-finished signup when the session ends", () => {
+    setState((state) => ({
+      ...state,
+      account: {
+        ...state.account,
+        status: "verify",
+        pendingEmail: "vincent@example.com",
+        notice: "check your inbox for the code",
+        error: "boom",
+        busy: true,
+      },
+    }));
+
+    accountSignedOut();
+
+    expect(getState().account.status).toBe("signed-out");
+    expect(getState().account.user).toBeNull();
+    expect(getState().account.pendingEmail).toBe("");
+    expect(getState().account.notice).toBe("");
+    expect(getState().account.error).toBeNull();
+    expect(getState().account.busy).toBe(false);
+  });
+
+  it("leaves the account alone when no user is signed in", () => {
+    openProfile();
+    startProfileEdit();
+    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null });
+
+    expect(getState().profile.name).toBe("Vincent");
+    expect(getState().account.user).toBeNull();
   });
 
   it("cancels without touching the stored identity", () => {

@@ -102,6 +102,7 @@ rules.
 | Feature inventory, roadmap decisions | `docs/features.md` |
 | Wiring a content domain | `architecture.md` |
 | LLM engine config and errors | `docs/llm-engine.md` |
+| Account signup, mail setup, OTP rules | `docs/account.md` |
 | Themes, role tokens, adding a skin | `docs/themes.md` |
 | Top-bar components per screen | `docs/top-bar.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |

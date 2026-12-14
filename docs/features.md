@@ -153,13 +153,18 @@ contract.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
   the backdrop's brightness and blur per skin. See `docs/themes.md`.
+- **Accounts, first-run signup.** One profile per machine: name, email and
+  password, confirmed by a six-digit code mailed over SMTP. A code lasts
+  ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
+  five per hour. A relaunch resumes the stored session; Settings → Account signs
+  out, and the gate then asks for the email and password. See `docs/account.md`.
 - **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
   The Game hiatus card turns hiatus mode off, or lets music keep playing while
-  it is on. **Profile** keeps
-  its identity in the session store and ships the hand-drawn page with Edit
-  Profile and Change Password dialogs; password verification and OTP delivery are
-  a clearly labelled local mock until accounts land. Notifications, `Menu` and
-  `Library` are shell chrome.
+  it is on. **Profile** shows the signed-up name and member date from the
+  session store and ships the hand-drawn page with Edit Profile and Change
+  Password dialogs; password verification and OTP delivery are a clearly
+  labelled local mock until slice 3. Notifications, `Menu` and `Library` are
+  shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)
@@ -184,5 +189,8 @@ Course presentation is the goal; these are decisions, not options:
 - **SQLite from day one**, one file under `~/.van-gogh/`, so login/profiles can
   ride on real tables later.
 
-**Parked:** accounts/login (storage is designed to absorb them). **Backlog:**
+**Accounts:** slice 2 ships first-run signup and the stored session, and slice 3
+has started with sign-in and sign-out; still slice 3: change-password, editing
+the email in the profile editor, and the ask-on-launch `autoResume` setting;
+slice 4 adds password reset. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

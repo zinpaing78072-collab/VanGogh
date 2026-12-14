@@ -33,6 +33,8 @@ import { useSavedSearches } from "../hooks/useSavedSearches";
 import { useCreate } from "../hooks/useCreate";
 import { useEscape } from "../hooks/useEscape";
 import { useNarrowSidebar } from "../hooks/useNarrowSidebar";
+import { useAccount } from "../hooks/useAccount";
+import { AccountGate } from "../components/account/AccountGate";
 import { Sidebar } from "../components/shell/Sidebar";
 import { Header } from "../components/shell/Header";
 import { BrowseView } from "../components/browse/BrowseView";
@@ -63,6 +65,29 @@ import { GameDetailView } from "../components/detail/game/GameDetailView";
 import { cn } from "../lib/cn";
 
 export function App() {
+  const status = useStore((state) => state.account.status);
+  // The launch read. Nothing below the gate mounts until it settles.
+  useAccount();
+
+  return (
+    <>
+      <div className="backdrop" aria-hidden="true">
+        <div className="sky" />
+      </div>
+      <div className="veil" aria-hidden="true" />
+
+      {status === "signed-in" ? <Shell /> : <AccountGate />}
+    </>
+  );
+}
+
+/**
+ * The signed-in app: sidebar, header and the views. It is a child of `App`, not
+ * the same component, so the gate can hold the screen without any shell hook
+ * mounting — `useContent`, `useHome`, `useLibrary`, `useArtwork`, `useDetail`
+ * and the Escape bindings all start only once the account is signed in.
+ */
+function Shell() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
   const detailReturn = useStore((state) => state.detailReturn);

@@ -13,6 +13,7 @@
  *           LyricsLine.java, RelatedSong.java
  *   vangogh/book/Book.java, BookDetail.java
  *   vangogh/controller/*Controller.java (the reply wrappers)
+ *   vangogh/controller/AccountReply.java
  *   vangogh/llm/LlmConfig.java, vangogh/theme/ThemeConfig.java
  */
 
@@ -386,6 +387,36 @@ export interface HomeSaveReply {
   error: string | null;
   /** The cached images the new set can still show, already pruned. */
   art: Record<string, string>;
+}
+
+// -------------------------------------------------------------------- account
+
+/**
+ * vangogh/controller/AccountReply.java — the gate's screen string. `ok` carries
+ * the account and `code-sent` the notice; `pending` only ever comes from
+ * `pollSignUp` while its worker is still running.
+ */
+export type AccountStatus =
+  "pending" | "ok" | "code-sent" | "signup" | "signed-out" | "error";
+
+/** vangogh/controller/AccountReply.java AccountView — no secret is part of it. */
+export interface AccountView {
+  id: number;
+  name: string;
+  email: string;
+  /** Epoch seconds (the database's `created_at`), Java's `long`. */
+  createdAt: number;
+}
+
+/**
+ * vangogh/controller/AccountReply.java — one answer for every account command.
+ * Gson emits JSON null for absent fields, so everything optional is `| null`.
+ */
+export interface AccountReply {
+  status: AccountStatus;
+  error: string | null;
+  account: AccountView | null;
+  notice: string | null;
 }
 
 // ------------------------------------------------------------ saved searches
@@ -1002,6 +1033,18 @@ export interface CommandMap {
     reply: HomeSaveReply;
   };
 
+  // account
+  loadAccount: { args: Record<string, never>; reply: AccountReply };
+  requestSignUp: {
+    args: { email: string; password: string; name: string };
+    reply: number;
+  };
+  requestResendSignUpCode: { args: Record<string, never>; reply: number };
+  requestConfirmSignUp: { args: { code: string }; reply: number };
+  pollSignUp: { args: { generation: number }; reply: AccountReply };
+  requestSignIn: { args: { email: string; password: string }; reply: number };
+  pollSignIn: { args: { generation: number }; reply: AccountReply };
+  requestSignOut: { args: Record<string, never>; reply: AccountReply };
   // my searches
   loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
   saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };
