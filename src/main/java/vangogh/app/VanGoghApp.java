@@ -18,8 +18,11 @@ import vangogh.controller.ThemeController;
 import vangogh.library.LibraryService;
 import vangogh.localbooks.LocalBookService;
 import vangogh.localgames.LocalGameService;
+import vangogh.localmovies.LocalMoviePosters;
 import vangogh.localmovies.LocalMovieService;
 import vangogh.localmusic.LocalMusicService;
+import vangogh.movie.TmdbMovieService;
+import vangogh.net.ApiKeys;
 import build.krema.core.Krema;
 
 /**
@@ -72,7 +75,10 @@ public class VanGoghApp {
         LocalBookService localBookService = new LocalBookService(libraryService.database());
         LocalBookController localBookController = new LocalBookController(localBookService);
         LocalMovieService localMovieService = new LocalMovieService(libraryService.database());
-        LocalMovieController localMovieController = new LocalMovieController(localMovieService);
+        LocalMoviePosters localMoviePosters = new LocalMoviePosters(
+                libraryService.database(), new TmdbMovieService(ApiKeys.tmdb()));
+        LocalMovieController localMovieController = new LocalMovieController(
+                localMovieService, localMoviePosters);
         Krema.app()
                 .title("Van Gogh")
                 .identifier("van-gogh.krema")
@@ -87,6 +93,7 @@ public class VanGoghApp {
                     bookController.setEventEmitter(events);
                     libraryController.setEventEmitter(events);
                     homeController.setEventEmitter(events);
+                    localMovieController.setEventEmitter(events);
                 })
                 .commands(controller, gameController, musicController, geniusController, bookController,
                         settingsController, themeController, libraryController, homeController,

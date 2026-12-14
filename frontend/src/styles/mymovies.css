@@ -164,24 +164,18 @@
     gap: 16px;
 }
 
+/* The shelf card is the movie grid's poster card: `movie-card` supplies the
+ * shell (glass, lift, entrance stagger) and `card-poster` the long 2:3 frame,
+ * so My Movies reads like the catalogue. Only the state pill and the progress
+ * bar are additions a catalogue card does not need. */
 .mm-card {
-    display: grid;
-    grid-template-rows: minmax(0, 1fr);
-    overflow: hidden;
     text-align: left;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-}
-
-.mm-card:hover {
-    border-color: var(--border-strong);
-    background: var(--panel-hover);
 }
 
 .mm-card-open {
-    display: grid;
-    grid-template-rows: auto 1fr;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
     width: 100%;
     padding: 0;
     text-align: left;
@@ -201,14 +195,28 @@
     border-color: var(--border-strong);
 }
 
-/* A film frame is 16:9, unlike the 3:4 book cover. */
+/* `card-poster` owns the 2:3 ratio; this only paints and clips the frame. */
 .mm-card-art {
     position: relative;
     display: block;
     width: 100%;
-    aspect-ratio: 16 / 9;
     overflow: hidden;
     background: linear-gradient(135deg, var(--placeholder-from) 0%, var(--bg) 100%);
+}
+
+/* The TMDB poster fills the frame like any catalogue card image. */
+.mm-card-img {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.25, 1);
+}
+
+.movie-card:hover .mm-card-img {
+    transform: scale(1.06);
 }
 
 .mm-card-fallback {
@@ -250,26 +258,14 @@
     border-color: var(--danger);
 }
 
+/* `card-info` pads and borders the copy; these keep the long title and the
+ * progress bar inside the narrowest track. */
 .mm-card-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 11px 12px 13px;
     min-width: 0;
 }
 
-.mm-card-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 .mm-card-meta {
-    font-size: 12px;
-    color: var(--text-muted);
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

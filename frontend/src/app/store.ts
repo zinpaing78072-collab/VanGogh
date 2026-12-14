@@ -89,6 +89,7 @@ export function emptyMyMovies(): MyMoviesState {
     baseUrl: "",
     selectedKey: null,
     notice: "",
+    art: {},
   };
 }
 

@@ -8,6 +8,8 @@ import {
   loadLocalMovieEpisodes,
   loadLocalMovieFiles,
   loadLocalMovies,
+  pollLocalMoviePosters,
+  refreshLocalMoviePosters,
   removeLocalMovie,
   resolveLocalMovieDrop,
   saveLocalMovieEpisodeProgress,
@@ -21,9 +23,10 @@ import {
   failMyMovies,
   finishMyMovies,
   noticeMyMovies,
+  setMyMovieArt,
   startMyMoviesLoad,
 } from "../app/actions";
-import { useStore } from "../app/store";
+import { getState, useStore } from "../app/store";
 import type {
   LocalMovie,
   LocalMovieDraft,
@@ -35,6 +38,7 @@ import type {
   LocalMoviesReply,
 } from "../bridge/types";
 import { messageOf } from "../lib/format";
+import { streamArt } from "../lib/artStream";
 
 /**
  * My Movies lifecycle.
@@ -80,6 +84,43 @@ export function useMyMovies(): void {
       cancelled = true;
     };
   }, []);
+}
+
+const POSTER_POLL_MS = 150;
+
+/**
+ * The shelf's poster stream. A local row is a file, not a catalogue entry, so
+ * the Java side matches its title on TMDB once and caches the image in
+ * {@code local_movie_poster}. The stream starts only while My Movies is
+ * visible, like My Lists' artwork, so a launch never searches for a page the
+ * user has not opened; the cached side answers a re-open without the network.
+ */
+export function useMyMoviePosters(hidden: boolean, count: number): void {
+  useEffect(() => {
+    if (hidden || count === 0) return;
+    let cancelled = false;
+    void streamArt({
+      arm: refreshLocalMoviePosters,
+      poll: pollLocalMoviePosters,
+      stale: () => cancelled,
+      pollMs: POSTER_POLL_MS,
+      missing: posterMissing,
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hidden, count]);
+}
+
+/** A row still waiting for its poster: the stream's reason to retry once. */
+function posterMissing(): boolean {
+  const { myMovies } = getState();
+  return myMovies.rows.some((row) => !myMovies.art[row.key]);
+}
+
+/** The localMoviePoster event handler: `id` is the row key. */
+export function recordMyMoviePoster(key: string, dataUri: string): void {
+  setMyMovieArt(key, dataUri);
 }
 
 async function write(

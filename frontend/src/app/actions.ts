@@ -698,6 +698,21 @@ export function selectMyMovie(key: string | null): void {
   );
 }
 
+/** One poster from the localMoviePoster drain; same URI is a no-op. */
+export function setMyMovieArt(key: string, dataUri: string): void {
+  setState((state) =>
+    state.myMovies.art[key] === dataUri
+      ? state
+      : {
+          ...state,
+          myMovies: {
+            ...state.myMovies,
+            art: { ...state.myMovies.art, [key]: dataUri },
+          },
+        }
+  );
+}
+
 // -------------------------------------------------------------- my searches
 
 /**

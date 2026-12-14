@@ -49,6 +49,8 @@
  *   invoke("loadLocalMovieFiles", { key })    → { status, files, movies }
  *   invoke("selectLocalMovieFile", { … })     → { status, files, movies }
  *   invoke("saveLocalMovieProgress", { … })   → the whole local index
+ *   invoke("refreshLocalMoviePosters", {})    → poster count, or -1
+ *   invoke("pollLocalMoviePosters", {})       → one drain step, or -1
  *   invoke("loadLocalMovieEpisodes", { key }) → { status, episodes, movies }
  *   invoke("setLocalMovieKind", { … })        → { status, episodes, movies }
  *   invoke("addLocalMovieEpisodes", { … })    → { status, episodes, movies }
@@ -2116,6 +2118,35 @@
         return localMoviesReply();
     }
 
+    // My Movies shelf posters: the window matches each row's title on TMDB and
+    // caches the image, which the preview cannot reach. The mock paints a 2:3
+    // fixture instead and streams it through the same drain commands, so the
+    // card markup, the ratio and the hover behave exactly as in the window.
+    var localMovieArtQueue = [];
+    var localMovieArtDone = true;
+
+    function refreshLocalMoviePostersMock() {
+        localMovieArtQueue = localMovies.map(function (movie) {
+            return { id: movie.key, dataUri: svgCover(movie.title, 500, 750, hueOf(movie.key)) };
+        });
+        localMovieArtDone = localMovieArtQueue.length === 0;
+        return localMovieArtDone ? -1 : localMovieArtQueue.length;
+    }
+
+    function pollLocalMoviePostersMock() {
+        if (localMovieArtDone) {
+            return -1;
+        }
+        for (var i = 0; i < 2 && localMovieArtQueue.length > 0; i++) {
+            emit("localMoviePoster", localMovieArtQueue.shift());
+        }
+        if (localMovieArtQueue.length === 0) {
+            localMovieArtDone = true;
+            return -1;
+        }
+        return localMovieArtQueue.length;
+    }
+
     function addLocalMovieMock(args) {
         args = args || {};
         var key = String(args.key || "");
@@ -3260,6 +3291,12 @@
             }
             if (command === "saveLocalMovieProgress") {
                 return Promise.resolve(saveLocalMovieProgressMock(args));
+            }
+            if (command === "refreshLocalMoviePosters") {
+                return Promise.resolve(refreshLocalMoviePostersMock());
+            }
+            if (command === "pollLocalMoviePosters") {
+                return Promise.resolve(pollLocalMoviePostersMock());
             }
             if (command === "loadLocalMovieEpisodes") {
                 return Promise.resolve(loadLocalMovieEpisodesMock(args));

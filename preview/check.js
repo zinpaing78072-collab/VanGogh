@@ -5290,6 +5290,10 @@ const TESTS = [
                 '!document.getElementById("myMoviesView").classList.contains("hidden")');
             await page.waitFor(
                 'document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length === 4');
+            // The shelf streams each row's poster the way the window does; the
+            // preview paints a 2:3 fixture in place of the TMDB image.
+            await page.waitFor(
+                'document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img").length === 4');
 
             const opened = JSON.parse(await page.evaluate(`JSON.stringify({
                 visible: !document.getElementById("myMoviesView").classList.contains("hidden"),
@@ -5308,6 +5312,15 @@ const TESTS = [
                 frames: [...document.querySelectorAll("#myMoviesView .mm-card-art")]
                     .map((art) => Math.round(art.getBoundingClientRect().height))
                     .filter((height) => height > 0).length,
+                art: (() => {
+                    const box = document.querySelector("#myMoviesView .mm-card-art")
+                        .getBoundingClientRect();
+                    return Math.round((box.height / box.width) * 100) / 100;
+                })(),
+                covers: [...document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img")]
+                    .filter((img) => img.src.startsWith("data:image")).length,
+                coverFit: getComputedStyle(
+                    document.querySelector("#myMoviesView .mm-card img.mm-card-img")).objectFit,
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
@@ -5521,10 +5534,14 @@ const TESTS = [
                 check("the nav bar carries the three watch lanes",
                     opened.lanes === "Shelf,Watching,Unwatched" && opened.addToggle,
                     opened.lanes + " / + " + opened.addToggle),
-                check("every indexed row paints a 16:9 card with its video state",
+                check("every indexed row paints the movie grid's tall poster card",
                     opened.cards === 4 && opened.states === "ready,ready,ready,missing"
-                        && opened.frames === 4,
-                    opened.cards + " / " + opened.states + " / " + opened.frames + " frames"),
+                        && opened.frames === 4 && Math.abs(opened.art - 1.5) <= 0.02,
+                    opened.cards + " / " + opened.states + " / " + opened.frames
+                        + " frames / ratio " + opened.art),
+                check("each shelf card shows its cached poster as a cover",
+                    opened.covers === 4 && opened.coverFit === "cover",
+                    opened.covers + " covers / fit " + opened.coverFit),
                 check("a card opens My Movies' own detail, not the TMDB page",
                     detail.title === "Metropolis" && detail.state === "ready"
                         && detail.kind === "movie",

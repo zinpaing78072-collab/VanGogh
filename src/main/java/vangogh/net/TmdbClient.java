@@ -52,6 +52,18 @@ public class TmdbClient {
         return send(url);
     }
 
+    /**
+     * Film-or-show search for a title the page only knows as text. My Movies'
+     * rows are local files, so the shelf has no TMDB id to look a poster up by;
+     * the multi search answers movie and TV results in one call.
+     */
+    public Try<ApiResponse> searchMulti(String query) {
+        String url = BASE + "/search/multi?api_key=" + apiKey
+                + "&query=" + URLEncoder.encode(query, StandardCharsets.UTF_8)
+                + "&language=en-US&page=1&include_adult=false";
+        return send(url);
+    }
+
     public Try<ApiResponse> trending() {
         String url = BASE + "/trending/movie/week?api_key=" + apiKey
                 + "&language=en-US";

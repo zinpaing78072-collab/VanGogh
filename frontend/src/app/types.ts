@@ -260,6 +260,8 @@ export interface MyMoviesState {
   selectedKey: string | null;
   /** One line above the grid: a link/play failure that is not a load error. */
   notice: string;
+  /** Row key → poster data URI, filled by the localMoviePoster drain. */
+  art: Record<string, string>;
 }
 
 /**

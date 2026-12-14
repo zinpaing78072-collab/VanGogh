@@ -386,11 +386,12 @@ time, and a folder import first asks whether the folder is a film or a series.
 |---|---|---|
 | Index | `src/main/java/vangogh/storage/LocalMovieRepository` | `local_movie` rows: list, find, byFile, idempotent add, link, setFile, setKind, saveProgress, restoreProgress, remove, clear |
 | Episodes | `src/main/java/vangogh/storage/LocalMovieEpisodeRepository` | `local_movie_episode` rows: list in ordinal order, one-set saveAll with progress kept, episode progress, removeAll |
+| Posters | `src/main/java/vangogh/storage/LocalMoviePosterRepository`, `localmovies/LocalMoviePosters` | `local_movie_poster` bytes cache: TMDB `/search/multi` title match, first film-or-show result with a poster, session negative cache for unmatched titles |
 | Files | `src/main/java/vangogh/localmovies/LocalMovieFiles` | bounded video walk, state calculation, path validation, title/relative labels, natural episode order |
 | Server | `src/main/java/vangogh/localmovies/LocalVideoServer` | loopback `/video` route with a per-launch token, allowlist, CORS and byte ranges |
 | Service | `src/main/java/vangogh/localmovies/LocalMovieService` | catalogue add, file/folder import, link/re-link, picker, selected video, progress, episode index, kind switch, dropped-name resolution |
-| Controller | `src/main/java/vangogh/controller/LocalMovieController` | synchronous `@KremaCommand` surface; a write returns the reloaded library and base URL |
-| Page store | `frontend/src/app/store.ts` (`myMovies` slice), `hooks/useMyMovies.ts`, `lib/myMovies.ts` | rows, selected row, base URL, writes, labels, player URL, resume second |
+| Controller | `src/main/java/vangogh/controller/LocalMovieController` | synchronous `@KremaCommand` surface for writes (reloaded library + base URL); poster refresh/poll drain emits `localMoviePoster` keyed by row |
+| Page store | `frontend/src/app/store.ts` (`myMovies` slice), `hooks/useMyMovies.ts`, `lib/myMovies.ts` | rows, selected row, base URL, poster art map, writes, labels, player URL, resume second |
 | Player | `frontend/src/components/mymovies/VideoPlayer.tsx`, `PlayerControls.tsx`, `hooks/usePlayerPrefs.ts` | one Video.js instance per source, resume seek frozen per file, five-second progress writes, skip handle, ←/→ skip, ↑/↓ volume, F full screen, auto-next and default-volume preferences |
 | View | `frontend/src/components/mymovies/MyMoviesView.tsx`, `MyMovieDetail.tsx` and `MovieDialogs.tsx` | shelf grid, the film detail, the series watch page, folder-kind and keep-episode dialogs |
 
@@ -450,8 +451,11 @@ time, and a folder import first asks whether the folder is a film or a series.
   cover is a 16:9 thumbnail beside the copy rather than a separate still, so
   opening the player keeps it as a compact thumbnail in the rail instead of
   hiding a duplicate frame.
-- The shelf grid packs cards from 176px (140px below 720px), so a wide window
-  fits more film frames per row without changing the 16:9 card shape.
+- The shelf grid packs cards from 176px (140px below 720px). Each card is the
+  movie catalogue's tall poster card (`movie-card` + `card-poster` + `card-info`)
+  with the state pill and progress bar added, so My Movies reads like the movie
+  grid. The cover comes from a TMDB title match cached in `local_movie_poster`;
+  an unmatched row keeps the monogram placeholder.
 
 ### Rules
 
@@ -495,7 +499,15 @@ time, and a folder import first asks whether the folder is a film or a series.
   keeps the rows and reports one line. Episode commands answer with the library
   and the rail in one reply.
 - `local_movie` schema changes go through a new migration; V8 creates the table
-  with the watch-progress columns, and V9 adds `kind` plus `local_movie_episode`.
+  with the watch-progress columns, V9 adds `kind` plus `local_movie_episode`,
+  and V10 adds `local_movie_poster` keyed by `(user_id, movie_key)` with a
+  cascade foreign key so dropping a row drops its cached poster.
+- Shelf posters stream asynchronously like every other artwork surface: the page
+  arms `refreshLocalMoviePosters` only while My Movies is visible, polls
+  `pollLocalMoviePosters` (emits `localMoviePoster` `{id: rowKey, dataUri}`),
+  and the IO pool does the TMDB search and image fetch. A cached row never
+  touches the network; a transport failure is retried later, an empty match is
+  remembered for the session.
 
 ### Where the page lives
 
@@ -528,5 +540,6 @@ detail and then the grid.
 - `src/main/resources/db/migration/V6__local_game_launch.sql` — saved launch files
 - `src/main/resources/db/migration/V7__local_book.sql` — local PDF rows and reading progress
 - `src/main/resources/db/migration/V8__local_movie.sql` — local video rows and watch progress
-- `src/main/resources/db/migration/V9__local_movie_series.sql` — film/series kind and the episode table
+- `src/main/resources/db/migration/V9__local_movie_series.sql` - film/series kind and the episode table
+- `src/main/resources/db/migration/V10__local_movie_poster.sql` - cached TMDB shelf posters for local movie rows
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

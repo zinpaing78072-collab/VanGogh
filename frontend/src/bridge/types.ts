@@ -967,6 +967,10 @@ export interface CommandMap {
     args: { key: string; position: number; duration: number };
     reply: LocalMoviesReply;
   };
+  /** Starts a shelf-poster stream; -1 when there is nothing to resolve. */
+  refreshLocalMoviePosters: { args: Record<string, never>; reply: number };
+  /** One poster drain step; -1 when the stream is complete. */
+  pollLocalMoviePosters: { args: Record<string, never>; reply: number };
   loadLocalMovieEpisodes: {
     args: { key: string };
     reply: LocalMovieEpisodesReply;
@@ -1045,6 +1049,8 @@ export interface EventMap {
   libraryArt: ArtworkPayload;
   /** Home rail artwork; `id` is `form:sourceId`. */
   homeArt: ArtworkPayload;
+  /** My Movies shelf poster; `id` is the row key. */
+  localMoviePoster: ArtworkPayload;
 }
 
 export type EventName = keyof EventMap;

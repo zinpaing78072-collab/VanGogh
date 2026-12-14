@@ -264,4 +264,82 @@ class LocalMovieControllerTest {
         assertEquals(java.util.List.of(), removed.movies());
         assertTrue(Files.isRegularFile(file), "removing a row never touches the file");
     }
+
+    // -------------------------------------------------------------- posters
+
+    /** Captures the events the drain emits instead of talking to a webview. */
+    static class TestEventEmitter extends build.krema.core.event.EventEmitter {
+        final java.util.List<build.krema.core.event.KremaEvent> emitted =
+                new java.util.ArrayList<>();
+
+        TestEventEmitter() {
+            super(null);
+        }
+
+        @Override
+        public void emit(String name, Object payload) {
+            emitted.add(new build.krema.core.event.KremaEvent(name, payload));
+        }
+    }
+
+    @Test
+    void thePosterDrainStreamsOneCachedImagePerRow() throws Exception {
+        Path file = temp.resolve("shelf-film.webm");
+        Files.write(file, "video".getBytes(StandardCharsets.UTF_8));
+
+        database = Database.open(temp.resolve("posters.db"));
+        service = new LocalMovieService(database);
+        var tmdb = new vangogh.movie.TmdbMovieService(new vangogh.net.TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<vangogh.net.ApiResponse> searchMulti(String query) {
+                return io.vavr.control.Try.success(new vangogh.net.ApiResponse(200, """
+                    {"page":1,"results":[
+                      {"id":42,"media_type":"movie","title":"Film","poster_path":"/poster.jpg"}
+                    ]}
+                    """, null));
+            }
+
+            @Override
+            public io.vavr.control.Option<String> loadPosterDataUri(String posterUrl) {
+                return io.vavr.control.Option.some("data:image/jpeg;base64,cG9zdGVy");
+            }
+        });
+        var controller = new LocalMovieController(service,
+                new vangogh.localmovies.LocalMoviePosters(database, tmdb));
+        TestEventEmitter events = new TestEventEmitter();
+        controller.setEventEmitter(events);
+
+        String key = controller.addLocalMovieFile(file.toString())
+                .movies().get(0).key();
+
+        assertEquals(1, controller.refreshLocalMoviePosters(), "one row, one lookup");
+        int outstanding = controller.pollLocalMoviePosters();
+        for (int i = 0; i < 300 && outstanding >= 0; i++) {
+            Thread.sleep(10);
+            outstanding = controller.pollLocalMoviePosters();
+        }
+        assertEquals(-1, outstanding, "the drain finishes");
+
+        assertEquals(1, events.emitted.size());
+        var event = events.emitted.get(0);
+        assertEquals("localMoviePoster", event.name());
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Object> payload = (java.util.Map<String, Object>) event.payload();
+        assertEquals(key, payload.get("id"));
+        assertEquals("data:image/jpeg;base64,cG9zdGVy", payload.get("dataUri"));
+
+        // The lookup wrote the image before the drain finished: a re-open reads
+        // the cache instead of searching TMDB again.
+        assertTrue(new vangogh.storage.LocalMoviePosterRepository(database)
+                .byKey(new vangogh.storage.UserRepository(database).local().get().id(), key)
+                .get().isDefined());
+    }
+
+    @Test
+    void anEmptyShelfHasNoPosterStream() {
+        LocalMovieController empty = controller();
+
+        assertEquals(-1, empty.refreshLocalMoviePosters());
+        assertEquals(-1, empty.pollLocalMoviePosters());
+    }
 }

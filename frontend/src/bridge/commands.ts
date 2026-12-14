@@ -530,6 +530,16 @@ export function saveLocalMovieProgress(
   return invoke("saveLocalMovieProgress", { key, position, duration });
 }
 
+/** Starts the shelf's poster stream; -1 when there is nothing to resolve. */
+export function refreshLocalMoviePosters(): Promise<number> {
+  return invoke("refreshLocalMoviePosters", {});
+}
+
+/** One poster drain step; -1 when the stream is complete. */
+export function pollLocalMoviePosters(): Promise<number> {
+  return invoke("pollLocalMoviePosters", {});
+}
+
 /** The episode rail in display order, with the current one flagged. */
 export function loadLocalMovieEpisodes(key: string): Promise<LocalMovieEpisodesReply> {
   return invoke("loadLocalMovieEpisodes", { key });

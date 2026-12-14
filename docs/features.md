@@ -163,7 +163,11 @@ contract.
   and sets the default volume, both remembered for every later film and episode,
   and the resume second stays frozen per file so a skip never recreates the
   running player. Arrow keys skip by the
-  same step, up and down nudge the volume, and F toggles full screen. Cards pack
+  same step, up and down nudge the volume, and F toggles full screen. The shelf
+  uses the movie catalogue's tall 2:3 poster card: each row's title is matched
+  on TMDB once and the first film-or-show result with a poster is fetched and
+  cached as bytes in `local_movie_poster`, so a re-open costs no network; an
+  unmatched title keeps the monogram placeholder. Cards pack
   from 176px (140px below 720px), so more film frames fit across a wide shelf.
   Escape
   closes the film player first, then the detail. The nav bar follows My Music's:

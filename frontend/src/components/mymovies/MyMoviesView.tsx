@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import {
   clearMyMoviesNotice,
   openProfile,
@@ -12,6 +12,7 @@ import {
   addFileToMyMovies,
   addFolderToMyMovies,
   useMyMovies,
+  useMyMoviePosters,
   useSelectedMovie,
 } from "../../hooks/useMyMovies";
 import { cn } from "../../lib/cn";
@@ -54,12 +55,30 @@ const LANE_TITLES: Record<MovieLane, string> = {
   unwatched: "Unwatched",
 };
 
-function CardArt({ movie }: { movie: LocalMovie }) {
+/**
+ * The card's artwork. A local row has no catalogue poster, so the page asks
+ * the Java side to resolve its title on TMDB once; `art` is that cached image
+ * for this row. A row that never matched, or a decode failure, keeps the
+ * monogram — the same honest placeholder the book and game cards use.
+ */
+function CardArt({ movie, art }: { movie: LocalMovie; art?: string }) {
+  const [failedArt, setFailedArt] = useState<string | null>(null);
+  const show = Boolean(art) && failedArt !== art;
   return (
-    <span className="mm-card-art">
-      <span className="mm-card-fallback" aria-hidden="true">
+    <span className="mm-card-art card-poster">
+      <span className={cn("mm-card-fallback", show && "hidden")} aria-hidden="true">
         {monogram(movie.title)}
       </span>
+      {show ? (
+        <img
+          className="mm-card-img"
+          alt={`${movie.title} poster`}
+          src={art}
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailedArt(art ?? null)}
+        />
+      ) : null}
       <span className={cn("mm-state", `state-${movie.state}`)}>
         {STATE_LABELS[movie.state]}
       </span>
@@ -67,14 +86,30 @@ function CardArt({ movie }: { movie: LocalMovie }) {
   );
 }
 
-function Card({ movie, onOpen }: { movie: LocalMovie; onOpen: () => void }) {
+/**
+ * The shelf card is the movie grid's poster card: the shared `.movie-card`
+ * shell, a 2:3 poster, then the title. The state pill and the progress bar are
+ * the two things a catalogue card does not need.
+ */
+function Card({
+  movie,
+  art,
+  index,
+  onOpen,
+}: {
+  movie: LocalMovie;
+  art?: string;
+  index: number;
+  onOpen: () => void;
+}) {
   const progress = progressLabel(movie);
   const percent = percentLabel(movie.progress);
   return (
     <article
-      className={cn("mm-card", movie.state === "ready" && "is-ready")}
+      className={cn("movie-card mm-card", movie.state === "ready" && "is-ready")}
       data-movie={movie.key}
       data-state={movie.state}
+      style={{ "--i": index } as CSSProperties}
     >
       <button
         type="button"
@@ -82,10 +117,10 @@ function Card({ movie, onOpen }: { movie: LocalMovie; onOpen: () => void }) {
         aria-label={`${movie.title}, ${STATE_LABELS[movie.state]}, ${progress}`}
         onClick={onOpen}
       >
-        <CardArt movie={movie} />
-        <span className="mm-card-copy">
-          <span className="mm-card-title">{movie.title}</span>
-          <span className="mm-card-meta">
+        <CardArt movie={movie} art={art} />
+        <span className="card-info mm-card-copy">
+          <span className="card-title mm-card-title">{movie.title}</span>
+          <span className="card-meta mm-card-meta">
             {movie.kind === "series"
               ? "TV series"
               : movie.folder
@@ -113,10 +148,13 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
   const error = useStore((state) => state.myMovies.error);
   const notice = useStore((state) => state.myMovies.notice);
   const rows = useStore((state) => state.myMovies.rows);
+  const art = useStore((state) => state.myMovies.art);
   const selected = useSelectedMovie();
   const [adding, setAdding] = useState<"file" | "folder" | null>(null);
   const [folderAsk, setFolderAsk] = useState(false);
   const [lane, setLane] = useState<MovieLane>("shelf");
+
+  useMyMoviePosters(hidden, rows.length);
 
   const sorted = sortMovies(rows);
   const unlinked = rows.filter((row) => row.state !== "ready").length;
@@ -291,7 +329,7 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
               <div className="mm-grid" aria-busy="true">
                 {Array.from({ length: 6 }, (_, index) => (
                   <div key={index} className="mm-card mm-card-skeleton">
-                    <span className="mm-card-art" />
+                    <span className="mm-card-art card-poster" />
                     <span className="mm-card-copy">
                       <span className="skeleton-line" style={{ width: "72%" }} />
                       <span className="skeleton-line" style={{ width: "46%" }} />
@@ -311,7 +349,13 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
             {visible.length ? (
               <div className="mm-grid" id="myMoviesGrid">
                 {visible.map((movie) => (
-                  <Card key={movie.key} movie={movie} onOpen={() => selectMyMovie(movie.key)} />
+                  <Card
+                    key={movie.key}
+                    movie={movie}
+                    art={art[movie.key]}
+                    index={sorted.indexOf(movie)}
+                    onOpen={() => selectMyMovie(movie.key)}
+                  />
                 ))}
               </div>
             ) : null}
