@@ -285,6 +285,20 @@ describe("AccountGate", () => {
     expect(screen.getByLabelText("Password")).toBeTruthy();
   });
 
+  it("opens the shell on F8 without a sign-in round trip", () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.keyDown(window, { key: "F8" });
+
+    expect(getState().account.status).toBe("signed-in");
+    expect(getState().account.user).toMatchObject({
+      name: "Dev",
+      email: "dev@localhost",
+    });
+    expect(calls).toEqual([]);
+  });
+
   it("signs in through requestSignIn and drains to the shell", async () => {
     seed("signed-out");
     render(<AccountGate />);
