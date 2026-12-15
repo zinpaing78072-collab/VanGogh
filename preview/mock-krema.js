@@ -10,7 +10,9 @@
  *   invoke("poll<Form>Data", { generation })  → { status, items?, error? }
  *   invoke("poll<Form>Art", {})               → remaining posters, −1 when done
  *   invoke("requestSongDetail", { id })       → song-detail generation
- *   invoke("pollSongDetail", { generation })  → { status, detail?, artDataUri?, error? }
+ *   invoke("pollSongDetail", { generation })  → { status, detail?, error? }
+ *   invoke("pollSongDetailArt", {})           → remaining song art, −1 when done
+ *   invoke("pollSongDetailLyrics", {})        → { status, error, lines, timed }
  *   invoke("requestMovieDetail", { id })      → movie-detail generation
  *   invoke("pollMovieDetail", { generation }) → { status, detail?, error? }
  *   invoke("pollMovieDetailArt", {})          → remaining detail art, −1 when done
@@ -32,8 +34,49 @@
  *   invoke("saveCollection", { …draft })      → the whole page (lists + shelves)
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
+ *   invoke("loadAccount", {})                 → { status, error, account, notice }
+ *   invoke("requestSignUp", { email, password, name }) → generation
+ *   invoke("requestResendSignUpCode", {})     → generation
+ *   invoke("requestConfirmSignUp", { code })  → generation
+ *   invoke("pollSignUp", { generation })      → the gate reply; "pending" while
+ *                                               the worker has not parked yet
+ *   invoke("loadLocalGames", {})              → { status, error, games }
+ *   invoke("addLocalGame", { …draft })        → the whole local index
+ *   invoke("addLocalGameFolder", { path })    → the whole local index
+ *   invoke("linkLocalGameFolder", { key, path }) → the whole local index
+ *   invoke("removeLocalGame", { key })        → the whole local index
+ *   invoke("playLocalGame", { key })          → { status, error } (never launches)
+ *   invoke("loadLocalMovies", {})             → { status, error, baseUrl, movies }
+ *   invoke("addLocalMovie", { key, title })   → the whole local index
+ *   invoke("addLocalMovieFile", { path })     → the whole local index
+ *   invoke("addLocalMovieFolder", { path, kind }) → the whole local index
+ *   invoke("linkLocalMovie", { key, path, kind }) → the whole local index
+ *   invoke("removeLocalMovie", { key })       → the whole local index
+ *   invoke("loadLocalMovieFiles", { key })    → { status, files, movies }
+ *   invoke("selectLocalMovieFile", { … })     → { status, files, movies }
+ *   invoke("saveLocalMovieProgress", { … })   → the whole local index
+ *   invoke("refreshLocalMoviePosters", {})    → poster count, or -1
+ *   invoke("pollLocalMoviePosters", {})       → one drain step, or -1
+ *   invoke("loadLocalMovieEpisodes", { key }) → { status, episodes, movies }
+ *   invoke("setLocalMovieKind", { … })        → { status, episodes, movies }
+ *   invoke("addLocalMovieEpisodes", { … })    → { status, episodes, movies }
+ *   invoke("selectLocalMovieEpisode", { … })  → { status, episodes, movies }
+ *   invoke("saveLocalMovieEpisodeProgress", { … }) → { status, episodes, movies }
+ *   invoke("resolveLocalMovieDrop", { … })    → { status, path }
+ *   invoke("loadSavedSearches", {})           → { status, error, entries }
+ *   invoke("saveSavedSearch", { …draft })     → the whole list, or "duplicate"
+ *   invoke("loadProjects", {})                 → { status, root, defaultRoot, projects }
+ *   invoke("requestCreate", { …draft })        → generation (kicks off a run)
+ *   invoke("pollCreate", { generation })       → { status, concept?, error? }
+ *   invoke("requestAdjust", { path, note })    → generation (rewrites in place)
+ *   invoke("pollAdjust", { generation })       → { status, concept?, error? }
+ *   invoke("loadConcept", { path })            → { status, concept?, error? }
+ *   invoke("saveConcept", { …draft })          → { status, concept?, error? }
+ *   invoke("deleteConcept", { path })          → { status, path }
+ *   invoke("revealConcept", { path })          → { status, path } (never reveals)
  *   on("<artEvent>", handler)                 → { payload: { id, dataUri }, timestamp }
  *   on("movieDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
+ *   on("musicDetailArt", handler)             → { payload: { slot, dataUri }, timestamp }
  *   on("gameDetailArt", handler)              → { payload: { slot, dataUri }, timestamp }
  *   on("libraryArt", handler)                 → { payload: { id, dataUri }, timestamp }
  *
@@ -48,6 +91,19 @@
  *   error           an error reply (the red error state)
  *   errorafterfirst the first request succeeds, later ones error (a failed refresh)
  *   noposters       done, artwork never arrives (every card shows its placeholder)
+ *   signup          first run: the gate opens on the signup form
+ *   verify          the same first-run signup as `signup`; kept so a human's
+ *                   preview URL stays stable (the code screen is only reached by
+ *                   submitting the form, which mails the code)
+ *   signuperror     the signup form's mail send fails (no mail.conf configured)
+ *   signin          claimed profile with no session: the gate opens on the
+ *                   sign-in form and accepts the one password below
+ *
+ * The four gate scenarios are independent of the content ones: every other
+ * scenario (including the default) stays signed in as the fixture account, so
+ * a content check keeps its shell. The page can only reach the code screen
+ * through `requestSignUp` — no launch reply opens it directly — so the signup
+ * flows start on the signup form, and the sign-in flow on `signin`.
  *
  * ?theme=<id> starts the mock with that theme stored, so either skin can be
  * inspected without clicking through Settings (unknown ids fall back to starry,
@@ -90,6 +146,14 @@
         pollGeniusMusicPosters: "music",
         pollBookCovers: "book"
     };
+    // The re-arm is the same drain retried: the mock answers with what is still
+    // queued, exactly like the Java side (which re-fetches only its misses).
+    var FORM_BY_ART_REFRESH = {
+        refreshMoviePosters: "movie",
+        refreshGamePosters: "game",
+        refreshGeniusMusicPosters: "music",
+        refreshBookCovers: "book"
+    };
     var EVENT_BY_FORM = {
         movie: "poster",
         game: "gamePoster",
@@ -123,7 +187,20 @@
 
     // Detail has its own generation counter, like the real controller: opening
     // a song must not supersede the browse request (or its artwork stream).
-    var detail = { gen: 0, polls: 0, status: "idle", id: null };
+    // The hero art streams through musicDetailArt after the detail is delivered.
+    var detail = {
+        gen: 0,
+        polls: 0,
+        status: "idle",
+        id: null,
+        value: null,
+        delivered: false,
+        artQueue: null,
+        artEmitted: 0,
+        artDone: false,
+        lyricsPolls: 0,
+        lyrics: null
+    };
 
     // Movie detail is its own pair too (poster, headshots, stills and similar
     // posters stream as data URIs through the movieDetailArt event).
@@ -171,9 +248,9 @@
     // contract as SettingsController — the key never comes back out, and a
     // blank key on save keeps the stored one.
     var llm = {
-        baseUrl: "https://openrouter.ai/api/v1",
-        model: "baidu/ernie-5.5-flash-preview:free",
-        timeoutSeconds: 60,
+        baseUrl: "https://api.groq.com/openai/v1",
+        model: "llama-3.3-70b-versatile",
+        timeoutSeconds: 30,
         titles: 10,
         temperature: 0.7,
         apiKey: null,
@@ -372,6 +449,29 @@
             if (generation) artDone[generation] = true;
             return -1;
         }
+        return drainArtQueue(generation, form);
+    }
+
+    /**
+     * Re-arm for a form. The fixtures' unfetchable card (movie 278) has no
+     * artwork URL, so there is nothing to retry: answer with what the first
+     * stream still owes, so the page drains it instead of skipping the poll.
+     */
+    function refreshArtMock(form) {
+        var current = byForm[form];
+        var generation = current && current.gen;
+        if (!generation || !delivered[generation] || scenario === "noposters") {
+            return -1;
+        }
+        if (artQueue[generation] !== null) {
+            return artQueue[generation].length === 0 ? -1 : artQueue[generation].length;
+        }
+        var queue = buildArtQueue(generation, form);
+        artQueue[generation] = queue;
+        return queue.length === 0 ? -1 : queue.length;
+    }
+
+    function drainArtQueue(generation, form) {
         if (artQueue[generation] === null) {
             artQueue[generation] = buildArtQueue(generation, form);
         }
@@ -432,7 +532,6 @@
             pageviews: 2364330,
             lyricsState: "complete",
             artUrl: "",
-            lyrics: dummy.lyrics || [],
             durationSeconds: dummy.durationSeconds || 252,
             audioUrl: dummy.audioUrl || "",
             related: related,
@@ -466,7 +565,14 @@
             gen: detail.gen + 1,
             polls: 0,
             status: "pending",
-            id: (args && args.id) || null
+            id: (args && args.id) || null,
+            value: null,
+            delivered: false,
+            artQueue: null,
+            artEmitted: 0,
+            artDone: false,
+            lyricsPolls: 0,
+            lyrics: null
         };
         console.log("[preview] song detail request gen=" + detail.gen + " id=" + detail.id);
         return detail.gen;
@@ -492,13 +598,362 @@
             return { generation: generation, status: "error", error: "No song fixture for id " + detail.id, detail: null };
         }
         detail.status = "done";
+        detail.value = song;
+        detail.delivered = true;
         console.log("[preview] song detail done gen=" + generation + " title=" + song.title);
         return {
             generation: generation,
             status: "done",
-            detail: song,
-            artDataUri: svgCover(song.title, 600, 600, hueOf(song.id))
+            detail: song
         };
+    }
+
+    function pollSongDetailArt() {
+        if (!detail.delivered || !detail.value || scenario === "noposters") {
+            detail.artDone = true;
+            return -1;
+        }
+        if (detail.artQueue === null) {
+            detail.artQueue = [{
+                slot: "art",
+                dataUri: svgCover(detail.value.title, 600, 600, hueOf(detail.value.id))
+            }];
+        }
+
+        var batch = detail.artQueue.splice(0, 2);
+        batch.forEach(function (entry) {
+            detail.artEmitted += 1;
+            emit("musicDetailArt", { slot: entry.slot, dataUri: entry.dataUri });
+        });
+
+        if (detail.artQueue.length === 0) {
+            detail.artDone = true;
+            return -1;
+        }
+        return detail.artQueue.length;
+    }
+
+    /* LRCLIB's answer, idempotent like the real controller: the once-resolved
+     * reply keeps answering, so a page that comes back still paints lyrics. */
+    var SONG_LYRICS = [
+        { time: "0:12", text: "Starlight on the water, city lights below," },
+        { time: "0:20", text: "we were only passing through the afterglow." },
+        { time: "0:28", text: "Every quiet corner keeps a little flame," },
+        { time: "0:36", text: "every open window calls me by my name." },
+        { time: "0:46", text: "Hold the night a little longer," },
+        { time: "0:54", text: "let the morning wait its turn." },
+        { time: "1:02", text: "We are made of borrowed light and slow-burning embers," },
+        { time: "1:12", text: "painted in the colours that the sky remembers." }
+    ];
+
+    function pollSongDetailLyrics() {
+        if (!detail.delivered || !detail.value) {
+            return { status: "pending", error: null, lines: [], timed: false };
+        }
+        if (detail.lyrics) {
+            return detail.lyrics;
+        }
+        detail.lyricsPolls += 1;
+        if (detail.lyricsPolls <= (scenario === "slow" ? 20 : 1)) {
+            return { status: "pending", error: null, lines: [], timed: false };
+        }
+        if (scenario === "error") {
+            detail.lyrics = { status: "error", error: "Simulated lyrics lookup failure (scenario=error).", lines: [], timed: false };
+        } else if (scenario === "nolyrics") {
+            detail.lyrics = { status: "notfound", error: null, lines: [], timed: false };
+        } else {
+            detail.lyrics = { status: "found", error: null, lines: SONG_LYRICS, timed: true };
+        }
+        console.log("[preview] song lyrics " + detail.lyrics.status + " gen=" + detail.gen);
+        return detail.lyrics;
+    }
+
+// ------------------------------------------------------------------ create
+    // Concepts live under <Documents>/VanGogh/<Project>/<kind-folder>/. The mock
+    // keeps the same shape in memory so the page can run its real save, delete
+    // and drain paths without touching a file.
+
+    var CREATE_FIELDS = {
+        world: ["Rule one", "Rule two", "Rule three", "Tension", "Key place"],
+        faction: ["Creed", "Method", "Leverage", "Weakness"],
+        character: ["Role", "Want", "Need", "Wound", "Voice"],
+        storyline: ["Premise", "Beat 1", "Beat 2", "Beat 3", "Beat 4", "Beat 5", "Turn"],
+        conflict: ["Sides", "Stakes", "Flashpoint"]
+    };
+    var CREATE_FOLDERS = {
+        world: "worlds", faction: "factions", character: "characters",
+        storyline: "storylines", conflict: "conflicts"
+    };
+    var createDefaultRoot = "~/Documents/VanGogh";
+    var createRoot = createDefaultRoot;
+    var createGeneration = 0;
+    var createSlot = null;
+    var adjustGeneration = 0;
+    var adjustSlot = null;
+
+    function createSlug(text) {
+        return String(text || "untitled").toLowerCase()
+            .replace(/['\u2019]/g, "")
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "") || "untitled";
+    }
+
+    function createSummary(concept) {
+        return {
+            path: concept.path,
+            kind: concept.kind,
+            title: concept.title,
+            excerpt: concept.prose[0] || "",
+            fieldCount: concept.fields.length,
+            created: concept.created,
+            modified: concept.modified
+        };
+    }
+
+    function makeCreateConcept(project, kind, title, fields, prose, seeds, angle) {
+        var folder = CREATE_FOLDERS[kind] || "concepts";
+        var slug = createSlug(title);
+        var now = new Date().toISOString();
+        return {
+            path: project + "/" + folder + "/" + slug + ".md",
+            project: project,
+            kind: kind,
+            title: title,
+            fields: fields,
+            prose: prose,
+            raw: "",
+            seeds: seeds || [],
+            angle: angle || "",
+            created: now,
+            modified: Date.now()
+        };
+    }
+
+    var createProjects = [
+        {
+            name: "Field Notes",
+            modified: Date.now() - 3600000,
+            concepts: [
+                makeCreateConcept("Field Notes", "character", "Mira Voss, the Water Auditor",
+                    [
+                        { label: "Role", value: "Keeper of the city's ration ledger." },
+                        { label: "Want", value: "To keep the numbers honest." },
+                        { label: "Need", value: "To admit the ledger is a lie." },
+                        { label: "Wound", value: "Her mother's name was struck from it." },
+                        { label: "Voice", value: "Precise, dry, apologises for arithmetic." }
+                    ],
+                    ["Mira has spent nineteen years checking a river against a book.",
+                        "She keeps her mother's page folded inside the cover."],
+                    ["Dune"], "Keep it dry"),
+                makeCreateConcept("Field Notes", "world", "The Receipt River",
+                    [
+                        { label: "Rule one", value: "Water is currency." },
+                        { label: "Rule two", value: "Every drop is signed for." },
+                        { label: "Rule three", value: "The archive is underwater." },
+                        { label: "Tension", value: "The pumps are failing." },
+                        { label: "Key place", value: "A drowned station." }
+                    ],
+                    ["The city floats on a river of receipts.",
+                        "Nobody remembers who signed the first one."],
+                    ["Inception"], "")
+            ]
+        }
+    ];
+
+    function conceptRootReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot
+        };
+    }
+
+    function createFind(path) {
+        for (var i = 0; i < createProjects.length; i++) {
+            var project = createProjects[i];
+            for (var j = 0; j < project.concepts.length; j++) {
+                if (project.concepts[j].path === path) {
+                    return { project: project, concept: project.concepts[j] };
+                }
+            }
+        }
+        return null;
+    }
+
+    function cloneCreateConcept(concept) {
+        return JSON.parse(JSON.stringify(concept));
+    }
+
+    function projectsReply() {
+        return {
+            status: "ok",
+            error: null,
+            root: createRoot,
+            defaultRoot: createDefaultRoot,
+            projects: createProjects.map(function (project) {
+                return {
+                    name: project.name,
+                    modified: project.modified,
+                    concepts: project.concepts.map(createSummary)
+                };
+            })
+        };
+    }
+
+    function createProjectFor(destination, existing) {
+        var name = String(destination || "").trim() || "Untitled Project";
+        if (existing) {
+            for (var i = 0; i < createProjects.length; i++) {
+                if (createProjects[i].name === name) return createProjects[i];
+            }
+        }
+        var base = name;
+        var candidate = base;
+        var n = 2;
+        while (createProjects.some(function (project) { return project.name === candidate; })) {
+            candidate = base + " (" + n + ")";
+            n += 1;
+        }
+        var project = { name: candidate, modified: Date.now(), concepts: [] };
+        createProjects.push(project);
+        return project;
+    }
+
+    function requestCreateMock(args) {
+        createGeneration += 1;
+        createSlot = {
+            generation: createGeneration,
+            polls: 0,
+            draft: args || {},
+            concept: null
+        };
+        console.log("[preview] create request gen=" + createGeneration);
+        return createGeneration;
+    }
+
+    function pollCreateMock(args) {
+        var generation = args && args.generation;
+        if (!createSlot || generation !== createSlot.generation) {
+            if (generation !== createGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        createSlot.polls += 1;
+        if (createSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        if (!createSlot.concept) {
+            var draft = createSlot.draft;
+            var kind = draft.kind || "character";
+            var labels = CREATE_FIELDS[kind] || CREATE_FIELDS.character;
+            var seed = (draft.seeds && draft.seeds[0] && draft.seeds[0].title) || "the seed";
+            var title = "Untitled " + kind.charAt(0).toUpperCase() + kind.slice(1);
+            var project = createProjectFor(draft.destination, draft.existingProject);
+            var fields = labels.map(function (label) {
+                return { label: label, value: label + " drawn from " + seed + "." };
+            });
+            var concept = makeCreateConcept(project.name, kind, title, fields,
+                ["A first paragraph shaped by " + seed + ".",
+                    "A second paragraph that turns the tension once."],
+                (draft.seeds || []).map(function (entry) { return entry.title; }),
+                draft.angle || "");
+            project.concepts.unshift(concept);
+            project.modified = concept.modified;
+            createSlot.concept = concept;
+        }
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(createSlot.concept)
+        };
+    }
+
+    function requestAdjustMock(args) {
+        adjustGeneration += 1;
+        adjustSlot = {
+            generation: adjustGeneration,
+            polls: 0,
+            path: args && args.path,
+            note: args && args.note
+        };
+        console.log("[preview] adjust request gen=" + adjustGeneration);
+        return adjustGeneration;
+    }
+
+    function pollAdjustMock(args) {
+        var generation = args && args.generation;
+        if (!adjustSlot || generation !== adjustSlot.generation) {
+            if (generation !== adjustGeneration) {
+                return { generation: generation, status: "superseded", error: null, concept: null };
+            }
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        adjustSlot.polls += 1;
+        if (adjustSlot.polls < 2) {
+            return { generation: generation, status: "pending", error: null, concept: null };
+        }
+        var found = createFind(adjustSlot.path);
+        if (!found) {
+            return { generation: generation, status: "error", error: "That file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.prose = concept.prose.length ? concept.prose.slice() : [""];
+        concept.prose[0] = concept.prose[0] + " (" + adjustSlot.note + ")";
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return {
+            generation: generation,
+            status: "done",
+            error: null,
+            concept: cloneCreateConcept(concept)
+        };
+    }
+
+    function loadConceptMock(args) {
+        var found = createFind(args && args.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        return { status: "ok", error: null, concept: cloneCreateConcept(found.concept) };
+    }
+
+    function saveConceptMock(args) {
+        var draft = args || {};
+        var found = createFind(draft.path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", concept: null };
+        }
+        var concept = found.concept;
+        concept.title = String(draft.title || concept.title);
+        concept.fields = (draft.fields || []).map(function (field) {
+            return { label: field.label, value: field.value };
+        });
+        concept.prose = (draft.prose || []).slice();
+        concept.raw = String(draft.raw || "");
+        concept.modified = Date.now();
+        found.project.modified = concept.modified;
+        return { status: "ok", error: null, concept: cloneCreateConcept(concept) };
+    }
+
+    function deleteConceptMock(args) {
+        var path = args && args.path;
+        var found = createFind(path);
+        if (!found) {
+            return { status: "vanished", error: "This file is no longer here.", path: path };
+        }
+        found.project.concepts = found.project.concepts.filter(function (concept) {
+            return concept.path !== path;
+        });
+        found.project.modified = Date.now();
+        if (found.project.concepts.length === 0) {
+            createProjects = createProjects.filter(function (project) {
+                return project.name !== found.project.name;
+            });
+        }
+        return { status: "ok", error: null, path: path };
     }
 
     // ----------------------------------------------------------- movie detail
@@ -1223,6 +1678,180 @@
         return home.artQueue.length;
     }
 
+    // ------------------------------------------------------------ my searches
+
+    var searches = {
+        entries: [],
+        seeded: false,
+        loads: 0,
+        saves: 0,
+        replaces: 0,
+        duplicates: 0
+    };
+
+    function cloneSavedSearch(entry) {
+        return {
+            id: entry.id,
+            name: entry.name,
+            query: entry.query,
+            scope: entry.scope,
+            kind: entry.kind,
+            savedAt: entry.savedAt,
+            shelves: JSON.parse(JSON.stringify(entry.shelves)),
+            art: Object.assign({}, entry.art)
+        };
+    }
+
+    /* The real store persists artwork with each entry, so a saved set opens
+     * with no request. The fixture ships cards only, so the first load paints
+     * the same generated art every other surface shows. */
+    function seedSearches() {
+        if (searches.seeded) {
+            return;
+        }
+        searches.seeded = true;
+        (fixtures.savedSearches || []).forEach(function (entry) {
+            var art = {};
+            Object.keys(entry.shelves || {}).forEach(function (form) {
+                (entry.shelves[form] || []).forEach(function (item) {
+                    var id = item[ID_FIELD[form]];
+                    var uri = artFor(form, item);
+                    if (id != null && uri) {
+                        art[form + ":" + id] = uri;
+                    }
+                });
+            });
+            searches.entries.push({
+                id: entry.id,
+                name: entry.name,
+                query: entry.query || "",
+                scope: entry.scope,
+                kind: entry.kind || "search",
+                savedAt: entry.savedAt || new Date().toISOString(),
+                shelves: JSON.parse(JSON.stringify(entry.shelves)),
+                art: art
+            });
+        });
+    }
+
+    function searchesReply() {
+        return {
+            status: "ok",
+            error: null,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    function searchesProblem(status, message) {
+        return {
+            status: status,
+            error: message,
+            entries: searches.entries.map(cloneSavedSearch)
+        };
+    }
+
+    /* Same shape rule as SavedSearch.usable: a Home entry claims all four
+     * shelves, a tab entry claims its own. An empty array is a real answer. */
+    function savedShelfShapeOk(scope, shelves) {
+        if (!shelves) {
+            return false;
+        }
+        if (scope === "home") {
+            return ["movie", "music", "book", "game"].every(function (form) {
+                return Array.isArray(shelves[form]);
+            });
+        }
+        return Array.isArray(shelves[scope]);
+    }
+
+    /* The Java store keeps only data-URI images; the preview also shows
+     * relative fixture paths, so this is the lenient version of the same
+     * filter (a `form:id` key with a non-empty string under the size cap). */
+    function savedArt(input) {
+        var art = {};
+        if (!input) {
+            return art;
+        }
+        Object.keys(input).forEach(function (key) {
+            var uri = input[key];
+            var colon = key.indexOf(":");
+            var form = colon > 0 ? key.slice(0, colon) : "";
+            if (["movie", "music", "book", "game"].indexOf(form) >= 0
+                && typeof uri === "string" && uri.length > 0 && uri.length <= 1000000) {
+                art[key] = uri;
+            }
+        });
+        return art;
+    }
+
+    function loadSavedSearchesMock() {
+        seedSearches();
+        searches.loads += 1;
+        return searchesReply();
+    }
+
+    function saveSavedSearchMock(args) {
+        seedSearches();
+        args = args || {};
+        searches.saves += 1;
+
+        var name = String(args.name || "").trim();
+        if (!name) {
+            return searchesProblem("error", "Give this search a name.");
+        }
+
+        var id = String(args.id || "").trim();
+        var scope = String(args.scope || "").toLowerCase();
+        var shelves = args.shelves || null;
+        if (["home", "movie", "music", "book", "game"].indexOf(scope) < 0
+            || !savedShelfShapeOk(scope, shelves)) {
+            return searchesProblem("error", "This search has no shelves to save.");
+        }
+
+        var byId = -1;
+        var byName = -1;
+        var key = name.toLowerCase();
+        searches.entries.forEach(function (entry, index) {
+            if (id && entry.id === id) {
+                byId = index;
+            }
+            if (index !== byId && entry.name.trim().toLowerCase() === key) {
+                byName = index;
+            }
+        });
+
+        // A new name that already exists is a question, not a write.
+        if (byId < 0 && byName >= 0 && !args.replace) {
+            searches.duplicates += 1;
+            console.log("[preview] saved search duplicate: " + name);
+            return { status: "duplicate", error: null, entries: searches.entries.map(cloneSavedSearch) };
+        }
+
+        var target = byId >= 0 ? byId : (args.replace ? byName : -1);
+        var frozen = {
+            name: name,
+            query: args.query || "",
+            scope: scope,
+            kind: String(args.kind || "search").toLowerCase() || "search",
+            shelves: JSON.parse(JSON.stringify(shelves)),
+            art: savedArt(args.art)
+        };
+
+        if (target >= 0) {
+            var old = searches.entries[target];
+            // Replacing keeps the entry's identity and the day it was saved.
+            searches.entries[target] = Object.assign({ id: old.id, savedAt: old.savedAt }, frozen);
+            searches.replaces += 1;
+            console.log("[preview] saved search replaced: " + name);
+        } else {
+            var entryId = id || ("preview-search-" + (searches.entries.length + 1) + "-" + Date.now());
+            searches.entries.push(Object.assign(
+                { id: entryId, savedAt: new Date().toISOString() }, frozen));
+            console.log("[preview] saved search saved: " + name + " scope=" + scope);
+        }
+        return searchesReply();
+    }
+
     function cloneLibraryItem(item) {
         var copy = {};
         Object.keys(item).forEach(function (key) { copy[key] = item[key]; });
@@ -1282,6 +1911,1265 @@
         return libraryReply();
     }
 
+    // The preview has no Java index behind it: an empty local_song keeps the
+    // demo library in My Music and lets the song detail's lookup show its
+    // honest "not found" state instead of an unmocked-command error.
+    function loadLocalMusicMock() {
+        return { status: "ok", error: null, baseUrl: "", songs: [] };
+    }
+
+    // The preview never has rows, so a tag write is a no-op acknowledgement
+    // rather than an unmocked-command error.
+    function saveLocalSongTagsMock() {
+        return { status: "ok", error: null, saved: 0 };
+    }
+
+    // My Books: a tiny in-memory index so the shelf paints real cards and the
+    // add/link/remove round-trips work. The preview has no loopback reader
+    // server, so the reader button shows its honest unavailable hint instead of
+    // loading a PDF that cannot exist here.
+    var localBooksBaseUrl = "";
+    var localBooks = [
+        {
+            key: "openlibrary:OL1W",
+            title: "The Left Hand of Darkness",
+            author: "Ursula K. Le Guin",
+            year: 1969,
+            coverUrl: "",
+            folder: null,
+            file: null,
+            addedAt: 1735689600,
+            lastReadAt: 0,
+            lastPage: 0,
+            pageCount: 0,
+            progress: 0,
+            state: "unlinked"
+        },
+        {
+            key: "folder:C:/Books/Le Guin",
+            title: "Le Guin shelf",
+            author: "Ursula K. Le Guin",
+            year: 0,
+            coverUrl: "",
+            folder: "C:/Books/Le Guin",
+            file: "C:/Books/Le Guin/darkness.pdf",
+            addedAt: 1735776000,
+            lastReadAt: 1736294400,
+            lastPage: 42,
+            pageCount: 320,
+            progress: 0.13125,
+            state: "ready"
+        },
+        {
+            key: "file:C:/Books/poems.pdf",
+            title: "poems.pdf",
+            author: "",
+            year: 0,
+            coverUrl: "",
+            folder: null,
+            file: "C:/Books/poems.pdf",
+            addedAt: 1735862400,
+            lastReadAt: 0,
+            lastPage: 0,
+            pageCount: 0,
+            progress: 0,
+            state: "ready"
+        }
+    ];
+    var localBookFiles = {
+        "folder:C:/Books/Le Guin": [
+            {
+                path: "C:/Books/Le Guin/darkness.pdf",
+                name: "darkness.pdf",
+                relative: "darkness.pdf",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Books/Le Guin/dispossessed.pdf",
+                name: "dispossessed.pdf",
+                relative: "dispossessed.pdf",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ],
+        "file:C:/Books/poems.pdf": [
+            {
+                path: "C:/Books/poems.pdf",
+                name: "poems.pdf",
+                relative: "poems.pdf",
+                custom: true,
+                selected: true,
+                recommended: false
+            }
+        ]
+    };
+    var localBookProgressSaves = 0;
+
+    function cloneLocalBook(book) {
+        return Object.assign({}, book);
+    }
+
+    function localBooksReply() {
+        return {
+            status: "ok",
+            error: null,
+            baseUrl: localBooksBaseUrl,
+            books: localBooks.map(cloneLocalBook)
+        };
+    }
+
+    function localBookFilesReply(key) {
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === key) found = book;
+        });
+        if (!found) {
+            return {
+                status: "error",
+                error: "That book is not in My Books.",
+                key: key,
+                files: [],
+                books: []
+            };
+        }
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localBookFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            books: localBooks.map(cloneLocalBook)
+        };
+    }
+
+    function baseNameMock(path) {
+        return String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled book";
+    }
+
+    function loadLocalBooksMock() {
+        return localBooksReply();
+    }
+
+    function addLocalBookMock(args) {
+        args = args || {};
+        if (!args.key) {
+            return { status: "error", error: "The book has no catalogue id.", baseUrl: "", books: [] };
+        }
+        if (!localBooks.some(function (book) { return book.key === args.key; })) {
+            localBooks.push({
+                key: String(args.key),
+                title: args.title || "Untitled book",
+                author: args.author || "",
+                year: Number(args.year) || 0,
+                coverUrl: args.coverUrl || "",
+                folder: null,
+                file: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "unlinked"
+            });
+        }
+        return localBooksReply();
+    }
+
+    function addLocalBookFileMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a PDF first.", baseUrl: "", books: [] };
+        }
+        var key = "file:" + args.path;
+        if (!localBooks.some(function (book) { return book.key === key; })) {
+            localBooks.push({
+                key: key,
+                title: baseNameMock(args.path),
+                author: "",
+                year: 0,
+                coverUrl: "",
+                folder: null,
+                file: String(args.path),
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localBookFiles[key] = [
+                {
+                    path: String(args.path),
+                    name: baseNameMock(args.path),
+                    relative: baseNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function addLocalBookFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a book folder first.", baseUrl: "", books: [] };
+        }
+        var key = "folder:" + args.path;
+        if (!localBooks.some(function (book) { return book.key === key; })) {
+            var first = String(args.path).replace(/[\\/]+$/, "") + "/book.pdf";
+            localBooks.push({
+                key: key,
+                title: baseNameMock(args.path),
+                author: "",
+                year: 0,
+                coverUrl: "",
+                folder: String(args.path),
+                file: first,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastReadAt: 0,
+                lastPage: 0,
+                pageCount: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localBookFiles[key] = [
+                {
+                    path: first,
+                    name: "book.pdf",
+                    relative: "book.pdf",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function linkLocalBookMock(args) {
+        args = args || {};
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!found) {
+            return { status: "error", error: "That book is not in My Books.", baseUrl: "", books: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "Choose a PDF or folder first.", baseUrl: "", books: [] };
+        }
+        var isPdf = /\.pdf$/i.test(args.path);
+        if (isPdf) {
+            found.file = String(args.path);
+            found.state = "ready";
+            localBookFiles[found.key] = [
+                {
+                    path: String(args.path),
+                    name: baseNameMock(args.path),
+                    relative: baseNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        } else {
+            found.folder = String(args.path);
+            found.file = String(args.path).replace(/[\\/]+$/, "") + "/book.pdf";
+            found.state = "ready";
+            localBookFiles[found.key] = [
+                {
+                    path: found.file,
+                    name: "book.pdf",
+                    relative: "book.pdf",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        return localBooksReply();
+    }
+
+    function removeLocalBookMock(args) {
+        args = args || {};
+        localBooks = localBooks.filter(function (book) { return book.key !== args.key; });
+        delete localBookFiles[args.key];
+        return localBooksReply();
+    }
+
+    function loadLocalBookFilesMock(args) {
+        args = args || {};
+        return localBookFilesReply(args.key);
+    }
+
+    function selectLocalBookFileMock(args) {
+        args = args || {};
+        var files = localBookFiles[args.key] || [];
+        var chosen = null;
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+            if (file.selected) chosen = file;
+        });
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!chosen || !found) {
+            return {
+                status: "error",
+                error: "That PDF is not in this book's folder.",
+                key: args.key,
+                files: [],
+                books: []
+            };
+        }
+        found.file = chosen.path;
+        found.state = "ready";
+        return localBookFilesReply(args.key);
+    }
+
+    function saveLocalBookProgressMock(args) {
+        args = args || {};
+        localBookProgressSaves += 1;
+        var found = null;
+        localBooks.forEach(function (book) {
+            if (book.key === args.key) found = book;
+        });
+        if (!found) {
+            return { status: "error", error: "That book is not in My Books.", baseUrl: "", books: [] };
+        }
+        var page = Math.max(0, Number(args.page) || 0);
+        var count = Math.max(0, Number(args.pageCount) || 0);
+        found.lastPage = page;
+        found.pageCount = count;
+        found.progress = count > 0 ? Math.min(1, page / count) : 0;
+        found.lastReadAt = Math.floor(Date.now() / 1000);
+        return localBooksReply();
+    }
+
+    // My Movies: a tiny in-memory index so the shelf paints real cards and the
+    // add/link/remove round-trips work. The preview has no loopback player
+    // server, so Watch shows its honest unavailable hint instead of loading a
+    // video that cannot exist here.
+    var localMoviesBaseUrl = "";
+    var localMovies = [
+        {
+            key: "folder:C:/Films/Metropolis",
+            title: "Metropolis",
+            folder: "C:/Films/Metropolis",
+            file: "C:/Films/Metropolis/metropolis.mkv",
+            kind: "movie",
+            addedAt: 1735776000,
+            lastWatchedAt: 1736294400,
+            positionSeconds: 1860,
+            durationSeconds: 9180,
+            progress: 0.2026,
+            state: "ready"
+        },
+        {
+            key: "file:C:/Films/short-film.mp4",
+            title: "short-film",
+            folder: null,
+            file: "C:/Films/short-film.mp4",
+            kind: "movie",
+            addedAt: 1735862400,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "ready"
+        },
+        {
+            key: "folder:C:/Films/Andor",
+            title: "Andor",
+            folder: "C:/Films/Andor",
+            file: "C:/Films/Andor/Episode 1.mp4",
+            kind: "series",
+            addedAt: 1735600000,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "ready"
+        },
+        {
+            key: "folder:C:/Films/Gone",
+            title: "Gone",
+            folder: "C:/Films/Gone",
+            file: null,
+            kind: "movie",
+            addedAt: 1735689600,
+            lastWatchedAt: 0,
+            positionSeconds: 0,
+            durationSeconds: 0,
+            progress: 0,
+            state: "missing"
+        }
+    ];
+    var localMovieFiles = {
+        "folder:C:/Films/Metropolis": [
+            {
+                path: "C:/Films/Metropolis/metropolis.mkv",
+                name: "metropolis.mkv",
+                relative: "metropolis.mkv",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Films/Metropolis/extras/restoration.mp4",
+                name: "restoration.mp4",
+                relative: "extras/restoration.mp4",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ],
+        "file:C:/Films/short-film.mp4": [
+            {
+                path: "C:/Films/short-film.mp4",
+                name: "short-film.mp4",
+                relative: "short-film.mp4",
+                custom: true,
+                selected: true,
+                recommended: false
+            }
+        ]
+    };
+    var localMovieProgressSaves = 0;
+    var localMovieEpisodes = {
+        "folder:C:/Films/Andor": [
+            {
+                path: "C:/Films/Andor/Episode 1.mp4",
+                title: "Episode 1",
+                ordinal: 1,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2940,
+                progress: 0,
+                selected: true,
+                state: "ready"
+            },
+            {
+                path: "C:/Films/Andor/Episode 2.mp4",
+                title: "Episode 2",
+                ordinal: 2,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2880,
+                progress: 0,
+                selected: false,
+                state: "ready"
+            },
+            {
+                path: "C:/Films/Andor/Episode 10.mp4",
+                title: "Episode 10",
+                ordinal: 3,
+                addedAt: 1735600000,
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 2760,
+                progress: 0,
+                selected: false,
+                state: "ready"
+            }
+        ]
+    };
+
+    function cloneLocalMovie(movie) {
+        return Object.assign({}, movie);
+    }
+
+    function localMoviesReply() {
+        return {
+            status: "ok",
+            error: null,
+            baseUrl: localMoviesBaseUrl,
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function localMovieFilesReply(key) {
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === key) found = movie;
+        });
+        if (!found) {
+            return {
+                status: "error",
+                error: "That movie is not in My Movies.",
+                key: key,
+                files: [],
+                movies: []
+            };
+        }
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localMovieFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function movieNameMock(path) {
+        return String(path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled movie";
+    }
+
+    function movieTitleMock(path) {
+        return movieNameMock(path).replace(/\.[^.]+$/, "").replace(/_/g, " ");
+    }
+
+    function loadLocalMoviesMock() {
+        return localMoviesReply();
+    }
+
+    // My Movies shelf posters: the window matches each row's title on TMDB and
+    // caches the image, which the preview cannot reach. The mock paints a 2:3
+    // fixture instead and streams it through the same drain commands, so the
+    // card markup, the ratio and the hover behave exactly as in the window.
+    var localMovieArtQueue = [];
+    var localMovieArtDone = true;
+
+    function refreshLocalMoviePostersMock() {
+        localMovieArtQueue = localMovies.map(function (movie) {
+            return { id: movie.key, dataUri: svgCover(movie.title, 500, 750, hueOf(movie.key)) };
+        });
+        localMovieArtDone = localMovieArtQueue.length === 0;
+        return localMovieArtDone ? -1 : localMovieArtQueue.length;
+    }
+
+    function pollLocalMoviePostersMock() {
+        if (localMovieArtDone) {
+            return -1;
+        }
+        for (var i = 0; i < 2 && localMovieArtQueue.length > 0; i++) {
+            emit("localMoviePoster", localMovieArtQueue.shift());
+        }
+        if (localMovieArtQueue.length === 0) {
+            localMovieArtDone = true;
+            return -1;
+        }
+        return localMovieArtQueue.length;
+    }
+
+    function addLocalMovieMock(args) {
+        args = args || {};
+        var key = String(args.key || "");
+        if (!key) {
+            return { status: "error", error: "No movie to add.", baseUrl: "", movies: [] };
+        }
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            localMovies.push({
+                key: key,
+                title: String(args.title || "Untitled movie"),
+                folder: null,
+                file: null,
+                kind: "movie",
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "unlinked"
+            });
+        }
+        return localMoviesReply();
+    }
+
+    function addLocalMovieFileMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a video first.", baseUrl: "", movies: [] };
+        }
+        var key = "file:" + args.path;
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            localMovies.push({
+                key: key,
+                title: movieTitleMock(args.path),
+                folder: null,
+                file: String(args.path),
+                kind: "movie",
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localMovieFiles[key] = [
+                {
+                    path: String(args.path),
+                    name: movieNameMock(args.path),
+                    relative: movieNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        }
+        return localMoviesReply();
+    }
+
+    function addLocalMovieFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a movie folder first.", baseUrl: "", movies: [] };
+        }
+        var key = "folder:" + args.path;
+        var kind = args.kind === "series" ? "series" : "movie";
+        if (!localMovies.some(function (movie) { return movie.key === key; })) {
+            var first = String(args.path).replace(/[\\/]+$/, "") + "/movie.mp4";
+            localMovies.push({
+                key: key,
+                title: movieTitleMock(args.path),
+                folder: String(args.path),
+                file: first,
+                kind: kind,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastWatchedAt: 0,
+                positionSeconds: 0,
+                durationSeconds: 0,
+                progress: 0,
+                state: "ready"
+            });
+            localMovieFiles[key] = [
+                {
+                    path: first,
+                    name: "movie.mp4",
+                    relative: "movie.mp4",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+            if (kind === "series") {
+                localMovieEpisodes[key] = [
+                    {
+                        path: first,
+                        title: "movie",
+                        ordinal: 1,
+                        addedAt: Math.floor(Date.now() / 1000),
+                        lastWatchedAt: 0,
+                        positionSeconds: 0,
+                        durationSeconds: 0,
+                        progress: 0,
+                        selected: true,
+                        state: "ready"
+                    }
+                ];
+            }
+        }
+        return localMoviesReply();
+    }
+
+    function linkLocalMovieMock(args) {
+        args = args || {};
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!found) {
+            return { status: "error", error: "That movie is not in My Movies.", baseUrl: "", movies: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "Choose a video or folder first.", baseUrl: "", movies: [] };
+        }
+        var kind = args.kind === "series" || args.kind === "movie" ? args.kind : found.kind;
+        found.kind = kind;
+        var isFile = /\.(mp4|m4v|mov|webm|ogv|mkv|avi|wmv|mpg|mpeg|m2ts|ts)$/i.test(args.path);
+        if (isFile) {
+            found.file = String(args.path);
+            found.folder = null;
+            found.state = "ready";
+            localMovieFiles[found.key] = [
+                {
+                    path: String(args.path),
+                    name: movieNameMock(args.path),
+                    relative: movieNameMock(args.path),
+                    custom: true,
+                    selected: true,
+                    recommended: false
+                }
+            ];
+        } else {
+            found.folder = String(args.path);
+            found.file = String(args.path).replace(/[\\/]+$/, "") + "/movie.mp4";
+            found.state = "ready";
+            localMovieFiles[found.key] = [
+                {
+                    path: found.file,
+                    name: "movie.mp4",
+                    relative: "movie.mp4",
+                    custom: false,
+                    selected: true,
+                    recommended: true
+                }
+            ];
+        }
+        if (kind === "series") {
+            localMovieEpisodes[found.key] = mergeMovieEpisodes(
+                found.key, found.file ? [found.file] : []);
+        } else {
+            delete localMovieEpisodes[found.key];
+        }
+        return localMoviesReply();
+    }
+
+    function removeLocalMovieMock(args) {
+        args = args || {};
+        localMovies = localMovies.filter(function (movie) { return movie.key !== args.key; });
+        delete localMovieFiles[args.key];
+        delete localMovieEpisodes[args.key];
+        return localMoviesReply();
+    }
+
+    function loadLocalMovieFilesMock(args) {
+        args = args || {};
+        return localMovieFilesReply(args.key);
+    }
+
+    function selectLocalMovieFileMock(args) {
+        args = args || {};
+        var files = localMovieFiles[args.key] || [];
+        var chosen = null;
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+            if (file.selected) chosen = file;
+        });
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!chosen || !found) {
+            return {
+                status: "error",
+                error: "That video is not in this movie's folder.",
+                key: args.key,
+                files: [],
+                movies: []
+            };
+        }
+        found.file = chosen.path;
+        found.state = "ready";
+        return localMovieFilesReply(args.key);
+    }
+
+    function saveLocalMovieProgressMock(args) {
+        args = args || {};
+        localMovieProgressSaves += 1;
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === args.key) found = movie;
+        });
+        if (!found) {
+            return { status: "error", error: "That movie is not in My Movies.", baseUrl: "", movies: [] };
+        }
+        var position = Math.max(0, Number(args.position) || 0);
+        var duration = Math.max(0, Number(args.duration) || 0);
+        var safe = duration > 0 ? Math.min(position, duration) : position;
+        found.positionSeconds = safe;
+        found.durationSeconds = duration;
+        found.progress = duration > 0 ? Math.min(1, safe / duration) : 0;
+        found.lastWatchedAt = Math.floor(Date.now() / 1000);
+        return localMoviesReply();
+    }
+
+    // A series: the rail is the episode set. The mock keeps the same shape the
+    // Java view has, so the detail paints exactly as it does in the window.
+    function localMovieByKey(key) {
+        var found = null;
+        localMovies.forEach(function (movie) {
+            if (movie.key === key) found = movie;
+        });
+        return found;
+    }
+
+    function episodesError(key, message) {
+        return { status: "error", error: message, key: key, episodes: [], movies: [] };
+    }
+
+    function episodesReply(key) {
+        var found = localMovieByKey(key);
+        var episodes = (localMovieEpisodes[key] || []).map(function (episode) {
+            var copy = Object.assign({}, episode);
+            copy.selected = !!found && episode.path === found.file;
+            return copy;
+        });
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            episodes: episodes,
+            movies: localMovies.map(cloneLocalMovie)
+        };
+    }
+
+    function mergeMovieEpisodes(key, paths) {
+        var previous = {};
+        (localMovieEpisodes[key] || []).forEach(function (episode) {
+            previous[episode.path] = episode;
+        });
+        var unique = [];
+        paths.forEach(function (path) {
+            var text = String(path || "");
+            if (text && unique.indexOf(text) < 0) unique.push(text);
+        });
+        unique.sort(function (left, right) {
+            return movieNameMock(left).localeCompare(
+                movieNameMock(right), undefined, { numeric: true, sensitivity: "base" });
+        });
+        return unique.map(function (path, index) {
+            var old = previous[path] || {};
+            return {
+                path: path,
+                title: movieTitleMock(path),
+                ordinal: index + 1,
+                addedAt: old.addedAt || Math.floor(Date.now() / 1000),
+                lastWatchedAt: old.lastWatchedAt || 0,
+                positionSeconds: old.positionSeconds || 0,
+                durationSeconds: old.durationSeconds || 0,
+                progress: old.progress || 0,
+                selected: false,
+                state: old.state || "ready"
+            };
+        });
+    }
+
+    function loadLocalMovieEpisodesMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        if (found.kind === "series" && !localMovieEpisodes[args.key]) {
+            localMovieEpisodes[args.key] = mergeMovieEpisodes(
+                args.key, found.file ? [found.file] : []);
+        }
+        return episodesReply(args.key);
+    }
+
+    function setLocalMovieKindMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var kind = args.kind === "series" ? "series" : "movie";
+        found.kind = kind;
+        if (kind === "series") {
+            var paths = [found.file].concat(
+                (localMovieEpisodes[args.key] || []).map(function (episode) {
+                    return episode.path;
+                }));
+            localMovieEpisodes[args.key] = mergeMovieEpisodes(args.key, paths);
+        } else {
+            var chosen = args.path || found.file;
+            var kept = null;
+            (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+                if (episode.path === chosen) kept = episode;
+            });
+            found.file = chosen || null;
+            if (kept) {
+                found.positionSeconds = kept.positionSeconds;
+                found.durationSeconds = kept.durationSeconds;
+                found.progress = kept.progress;
+                found.lastWatchedAt = kept.lastWatchedAt;
+            }
+        }
+        return episodesReply(args.key);
+    }
+
+    function addLocalMovieEpisodesMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        if (found.kind !== "series") {
+            return episodesError(args.key, "movie: Switch this movie to a TV series first.");
+        }
+        var added = Array.isArray(args.paths) ? args.paths : [];
+        if (added.length === 0) {
+            return episodesError(args.key, "movie: Choose at least one video.");
+        }
+        var paths = (localMovieEpisodes[args.key] || [])
+            .map(function (episode) { return episode.path; })
+            .concat(found.file ? [found.file] : [])
+            .concat(added);
+        localMovieEpisodes[args.key] = mergeMovieEpisodes(args.key, paths);
+        if (!found.file && localMovieEpisodes[args.key].length > 0) {
+            found.file = localMovieEpisodes[args.key][0].path;
+        }
+        return episodesReply(args.key);
+    }
+
+    function selectLocalMovieEpisodeMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var chosen = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (episode.path === args.path) chosen = episode;
+        });
+        if (!chosen) {
+            return episodesError(args.key, "movie: That episode is not in this series.");
+        }
+        found.file = chosen.path;
+        found.positionSeconds = chosen.positionSeconds;
+        found.durationSeconds = chosen.durationSeconds;
+        found.progress = chosen.progress;
+        found.lastWatchedAt = chosen.lastWatchedAt;
+        return episodesReply(args.key);
+    }
+
+    function saveLocalMovieEpisodeProgressMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var chosen = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (episode.path === args.path) chosen = episode;
+        });
+        if (!chosen) {
+            return episodesError(args.key, "movie: That episode is not in this series.");
+        }
+        var position = Math.max(0, Number(args.position) || 0);
+        var duration = Math.max(0, Number(args.duration) || 0);
+        var safe = duration > 0 ? Math.min(position, duration) : position;
+        chosen.positionSeconds = safe;
+        chosen.durationSeconds = duration;
+        chosen.progress = duration > 0 ? Math.min(1, safe / duration) : 0;
+        chosen.lastWatchedAt = Math.floor(Date.now() / 1000);
+        found.file = chosen.path;
+        found.positionSeconds = chosen.positionSeconds;
+        found.durationSeconds = chosen.durationSeconds;
+        found.progress = chosen.progress;
+        found.lastWatchedAt = chosen.lastWatchedAt;
+        return episodesReply(args.key);
+    }
+
+    function resolveLocalMovieDropMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        var name = String(args.name || "");
+        if (!found || !name) return { status: "ok", error: null, path: null };
+        var matched = null;
+        (localMovieEpisodes[args.key] || []).forEach(function (episode) {
+            if (movieNameMock(episode.path).toLowerCase() === name.toLowerCase()) {
+                matched = episode.path;
+            }
+        });
+        if (!matched && found.folder) {
+            matched = found.folder.replace(/[\\/]+$/, "") + "/" + name;
+        }
+        return { status: "ok", error: null, path: matched };
+    }
+
+    // My Games: a tiny in-memory index so the destination paints real cards and
+    // the pill/removal round-trips work. Nothing is launched or written to disk.
+    var localGames = [
+        {
+            key: "thegamesdb:1024",
+            title: "Night Circuit",
+            year: 2021,
+            genre: "Racing",
+            coverUrl: "",
+            folder: "C:/Games/Night Circuit",
+            executable: "C:/Games/Night Circuit/NightCircuit.exe",
+            addedAt: 1735689600,
+            lastPlayedAt: 1736294400,
+            playtimeSeconds: 12240,
+            state: "ready",
+            running: false
+        },
+        {
+            key: "thegamesdb:2048",
+            title: "The Long Orchard",
+            year: 2018,
+            genre: "Adventure",
+            coverUrl: "",
+            folder: null,
+            executable: null,
+            addedAt: 1735776000,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "unlinked",
+            running: false
+        },
+        {
+            key: "folder:C:/Games/Old Harbour",
+            title: "Old Harbour",
+            year: 0,
+            genre: "",
+            coverUrl: "",
+            folder: "C:/Games/Old Harbour",
+            executable: null,
+            addedAt: 1735862400,
+            lastPlayedAt: 0,
+            playtimeSeconds: 0,
+            state: "missing",
+            running: false
+        }
+    ];
+    // The check suite presses Play twice and asserts one launch reached the mock.
+    var localGamePlays = 0;
+    var localGameStops = 0;
+    var localGameLaunchAdds = 0;
+    var localGameLaunchSelects = 0;
+
+    // Every launch file a row can start. The ready demo row lists the file
+    // detection picked plus a launcher; a drop or browse appends a custom one.
+    var localGameLaunchFiles = {
+        "thegamesdb:1024": [
+            {
+                path: "C:/Games/Night Circuit/NightCircuit.exe",
+                name: "NightCircuit.exe",
+                relative: "NightCircuit.exe",
+                custom: false,
+                selected: true,
+                recommended: true
+            },
+            {
+                path: "C:/Games/Night Circuit/Launcher.exe",
+                name: "Launcher.exe",
+                relative: "Launcher.exe",
+                custom: false,
+                selected: false,
+                recommended: false
+            }
+        ]
+    };
+
+    function localGamesReply() {
+        return {
+            status: "ok",
+            error: null,
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function localGameLaunchReply(key) {
+        return {
+            status: "ok",
+            error: null,
+            key: key,
+            files: (localGameLaunchFiles[key] || []).map(function (file) {
+                return Object.assign({}, file);
+            }),
+            games: localGames.map(function (game) { return Object.assign({}, game); })
+        };
+    }
+
+    function loadLocalGamesMock() {
+        return localGamesReply();
+    }
+
+    function addLocalGameMock(args) {
+        args = args || {};
+        if (!args.key) {
+            return { status: "error", error: "The game has no catalogue id.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            localGames.push({
+                key: String(args.key),
+                title: args.title || "Untitled game",
+                year: Number(args.year) || 0,
+                genre: args.genre || "",
+                coverUrl: args.coverUrl || "",
+                folder: null,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "unlinked",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function addLocalGameFolderMock(args) {
+        args = args || {};
+        if (!args.path) {
+            return { status: "error", error: "Choose a game folder first.", games: [] };
+        }
+        if (!localGames.some(function (game) { return game.folder === args.path; })) {
+            localGames.push({
+                key: "folder:" + args.path,
+                title: String(args.path).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || "Untitled game",
+                year: 0,
+                genre: "",
+                coverUrl: "",
+                folder: args.path,
+                executable: null,
+                addedAt: Math.floor(Date.now() / 1000),
+                lastPlayedAt: 0,
+                playtimeSeconds: 0,
+                state: "nofile",
+                running: false
+            });
+        }
+        return localGamesReply();
+    }
+
+    function linkLocalGameFolderMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        found.folder = args.path || found.folder;
+        found.executable = null;
+        found.state = "nofile";
+        localGameLaunchFiles[found.key] = [];
+        return localGamesReply();
+    }
+
+    function loadLocalGameLaunchFilesMock(args) {
+        args = args || {};
+        if (!localGames.some(function (game) { return game.key === args.key; })) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        return localGameLaunchReply(args.key);
+    }
+
+    function addLocalGameLaunchFileMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", key: args.key, files: [], games: [] };
+        }
+        if (!args.path) {
+            return { status: "error", error: "That launch file is not readable.", key: args.key, files: [], games: [] };
+        }
+        var files = localGameLaunchFiles[args.key] || [];
+        var name = String(args.path).split(/[\\/]/).pop();
+        var existing = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!existing) {
+            files.forEach(function (file) { file.selected = false; });
+            files.push({
+                path: String(args.path),
+                name: name,
+                relative: name,
+                custom: true,
+                selected: true,
+                recommended: false
+            });
+            localGameLaunchAdds += 1;
+        }
+        files.forEach(function (file) {
+            file.selected = file.path === args.path;
+        });
+        localGameLaunchFiles[args.key] = files;
+        found.executable = String(args.path);
+        found.state = "ready";
+        return localGameLaunchReply(args.key);
+    }
+
+    function selectLocalGameExecutableMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var chosen = files.filter(function (file) { return file.path === args.path; })[0];
+        if (!chosen) {
+            return {
+                status: "error",
+                error: "That launch file is not in the list.",
+                key: args.key,
+                files: [],
+                games: []
+            };
+        }
+        files.forEach(function (file) { file.selected = file.path === args.path; });
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (found) {
+            found.executable = chosen.path;
+            found.state = "ready";
+        }
+        localGameLaunchSelects += 1;
+        return localGameLaunchReply(args.key);
+    }
+
+    function resolveLocalGameDropMock(args) {
+        args = args || {};
+        var files = localGameLaunchFiles[args.key] || [];
+        var match = files.filter(function (file) {
+            return file.name.toLowerCase() === String(args.name || "").toLowerCase();
+        })[0];
+        return { status: "ok", error: null, path: match ? match.path : null };
+    }
+
+    function removeLocalGameMock(args) {
+        args = args || {};
+        localGames = localGames.filter(function (game) { return game.key !== args.key; });
+        return localGamesReply();
+    }
+
+    function playLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        var live = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+            if (game.running) live = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games." };
+        }
+        if (live) {
+            return {
+                status: "error",
+                error: live.key === found.key
+                    ? "This game is already running."
+                    : "Another game is already running. Stop it first.",
+                games: []
+            };
+        }
+        if (found.state === "ready") {
+            localGamePlays += 1;
+            found.lastPlayedAt = Math.floor(Date.now() / 1000);
+            found.running = true;
+            return localGamesReply();
+        }
+        return {
+            status: "error",
+            error: found.state === "unlinked"
+                ? "Link a game folder first."
+                : "No game file was found in this folder.",
+            games: []
+        };
+    }
+
+    function stopLocalGameMock(args) {
+        args = args || {};
+        var found = null;
+        localGames.forEach(function (game) {
+            if (game.key === args.key) found = game;
+        });
+        if (!found) {
+            return { status: "error", error: "That game is not in My Games.", games: [] };
+        }
+        if (!found.running) {
+            return { status: "error", error: "That game is not running.", games: [] };
+        }
+        found.running = false;
+        localGameStops += 1;
+        return localGamesReply();
+    }
+
     function refreshLibraryArtMock() {
         library.artQueue = library.items
             .filter(function (item) { return !!item.artUrl; })
@@ -1335,14 +3223,11 @@
             progress: Number(args.progress) || 0,
             note: args.note || "",
             savedAt: args.savedAt || new Date().toISOString(),
-            // Membership is derived from `saved`, never from the card: the real
-            // save path keeps the shelves a favorite already belongs to, and
-            // un-starring drops them all.
-            collectionIds: args.favorite
-                ? (Array.isArray(args.collectionIds)
-                    ? args.collectionIds.slice()
-                    : (previous ? (previous.collectionIds || []).slice() : []))
-                : []
+            // Membership is derived from `saved`, never from the card: the
+            // shelves a row already belongs to survive a star toggle.
+            collectionIds: Array.isArray(args.collectionIds)
+                ? args.collectionIds.slice()
+                : (previous ? (previous.collectionIds || []).slice() : [])
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -1437,9 +3322,6 @@
         })[0];
         if (!item) {
             return libraryError("key: That item is not in My Lists.");
-        }
-        if (!item.favorite) {
-            return libraryError("key: Only favorites can join a collection.");
         }
         var held = item.collectionIds || [];
         if (member && held.indexOf(id) < 0) {
@@ -1554,6 +3436,203 @@
         return Math.max(min, Math.min(max, parsed));
     }
 
+    // ---------------------------------------------------------------- account
+
+    /* The gate, shaped like AccountController: the launch read answers a screen
+     * synchronously, and every request bumps one generation and parks one
+     * outcome. The page drains pollSignUp until it answers something other than
+     * "pending", so two pending polls are the mock's copy of the IO worker's
+     * head start — the same cadence the frontend's own account test fakes. */
+
+    var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror", "signin"];
+    var SIGNUP_CODE = "123456";
+    /* The sign-in scenario starts signed out; this is the one password it
+     * accepts, the same one the gate tests type. */
+    var SIGNIN_PASSWORD = "Starry-Night-1889";
+    var INVALID_CREDENTIALS = "email or password is incorrect";
+    var CODE_SENT_NOTICE = "check your inbox for the code";
+    // The real FetchError.uiMessage strings, so the page's lines read exactly
+    // as they do against the shipped controller.
+    var CODE_INVALID = "that code is wrong or has expired";
+    var EMAIL_NOT_CONFIGURED = "email is not configured; see docs/account.md";
+
+    var account = {
+        // A gate scenario always loads unclaimed, so loadAccount answers
+        // "signup" and the page's code screen only opens through requestSignUp.
+        pending: false,
+        pendingName: "",
+        pendingEmail: "",
+        claimed: null,      // the confirmed AccountView once the code lands
+        status: "idle",     // the last account reply the mock answered
+        generation: 0,
+        slot: null,         // { generation, polls, outcome } — one in flight
+        loads: 0,
+        signUps: 0,
+        resends: 0,
+        confirms: 0,
+        signedIn: scenario !== "signin",
+        signIns: 0,
+        signOuts: 0
+    };
+
+    function accountReply(status, extra) {
+        return Object.assign(
+            { status: status, error: null, account: null, notice: null },
+            extra || {}
+        );
+    }
+
+    /** A fresh AccountView, so a reply can never alias the fixture table. */
+    function accountView(source) {
+        return {
+            id: source.id,
+            name: source.name,
+            email: source.email,
+            createdAt: source.createdAt
+        };
+    }
+
+    /** Who a signed-in launch answers with: the fixture, or the confirmed row. */
+    function signedInAccount() {
+        return account.claimed ? accountView(account.claimed) : accountView(fixtures.account);
+    }
+
+    /** A gate scenario starts unclaimed; every content scenario stays signed in. */
+    function gateScenario() {
+        return ACCOUNT_SCENARIOS.indexOf(scenario) >= 0;
+    }
+
+    function loadAccountMock() {
+        account.loads += 1;
+        var reply;
+        if (scenario === "signin") {
+            // The sign-in scenario is the claimed-profile-no-session launch.
+            reply = account.signedIn
+                ? accountReply("ok", { account: signedInAccount() })
+                : accountReply("signed-out");
+        } else {
+            reply = gateScenario() && !account.claimed
+                ? accountReply("signup")
+                : accountReply("ok", { account: signedInAccount() });
+        }
+        account.status = reply.status;
+        console.log("[preview] loadAccount → " + reply.status + " scenario=" + scenario);
+        return reply;
+    }
+
+    /** One request, one generation, one parked outcome (LatestResult's slot). */
+    function parkAccount(outcome) {
+        account.generation += 1;
+        account.slot = { generation: account.generation, polls: 0, outcome: outcome };
+        account.status = "pending";
+        return account.generation;
+    }
+
+    function requestSignUpMock(args) {
+        args = args || {};
+        account.signUps += 1;
+
+        if (scenario === "signuperror") {
+            // A missing mail.conf leaves nothing written and no code live, so a
+            // later resend still has no parked signup to work on.
+            console.log("[preview] signup refused: " + EMAIL_NOT_CONFIGURED);
+            return parkAccount(accountReply("error", { error: EMAIL_NOT_CONFIGURED }));
+        }
+
+        account.pending = true;
+        account.pendingName = String(args.name || "");
+        account.pendingEmail = String(args.email || "");
+        console.log("[preview] signup code sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestResendSignUpCodeMock() {
+        account.resends += 1;
+        if (!account.pending) {
+            // AccountService.resendSignUpCode's BadInput("signup", "start again").
+            return parkAccount(accountReply("error", { error: "signup: start again" }));
+        }
+        console.log("[preview] signup code re-sent to " + account.pendingEmail);
+        return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
+    }
+
+    function requestConfirmSignUpMock(args) {
+        account.confirms += 1;
+        var code = String((args && args.code) || "").trim();
+
+        if (!account.pending || code !== SIGNUP_CODE) {
+            console.log("[preview] signup confirm refused: " + code);
+            return parkAccount(accountReply("error", { error: CODE_INVALID }));
+        }
+
+        account.pending = false;
+        account.claimed = {
+            id: fixtures.account.id,
+            name: account.pendingName || "Vincent",
+            email: account.pendingEmail || fixtures.account.email,
+            // The database stamps the row at signup, in epoch seconds.
+            createdAt: Math.floor(Date.now() / 1000)
+        };
+        console.log("[preview] signup confirmed as " + account.claimed.name);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    function requestSignInMock(args) {
+        args = args || {};
+        account.signIns += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+        var password = String(args.password || "");
+
+        if (password !== SIGNIN_PASSWORD
+            || email !== String(fixtures.account.email).toLowerCase()) {
+            console.log("[preview] signin refused for " + email);
+            return parkAccount(accountReply("error", { error: INVALID_CREDENTIALS }));
+        }
+
+        account.signedIn = true;
+        account.claimed = account.claimed || accountView(fixtures.account);
+        console.log("[preview] signin accepted for " + email);
+        return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    /* AccountController.pollSignIn answers from the same slot as pollSignUp. */
+    function pollSignInMock(args) {
+        return pollSignUpMock(args);
+    }
+
+    /** One DELETE on the Java side, so it answers at once and parks nothing. */
+    function requestSignOutMock() {
+        account.signOuts += 1;
+        account.signedIn = false;
+        account.pending = false;
+        account.slot = null;
+        account.status = "signed-out";
+        console.log("[preview] signed out");
+        return accountReply("signed-out");
+    }
+
+    function pollSignUpMock(args) {
+        var generation = args && args.generation;
+        var slot = account.slot;
+
+        // LatestResult only hands a caller its own generation; a superseded
+        // drain keeps seeing pending, exactly like a cleared slot.
+        if (!slot || slot.generation !== generation) {
+            return accountReply("pending");
+        }
+
+        slot.polls += 1;
+        if (slot.polls <= 2) {
+            return accountReply("pending");
+        }
+
+        // Consumed once, like LatestResult.take.
+        account.slot = null;
+        account.status = slot.outcome.status;
+        console.log("[preview] signup drain settled: " + slot.outcome.status);
+        return slot.outcome;
+    }
+
     window.krema = {
         invoke: function (command, args) {
             var form;
@@ -1568,11 +3647,20 @@
             if (FORM_BY_ART[command]) {
                 return Promise.resolve(pollArt(FORM_BY_ART[command]));
             }
+            if (FORM_BY_ART_REFRESH[command]) {
+                return Promise.resolve(refreshArtMock(FORM_BY_ART_REFRESH[command]));
+            }
             if (command === "requestSongDetail") {
                 return Promise.resolve(requestDetail(args));
             }
             if (command === "pollSongDetail") {
                 return Promise.resolve(pollDetail(args));
+            }
+            if (command === "pollSongDetailArt") {
+                return Promise.resolve(pollSongDetailArt());
+            }
+            if (command === "pollSongDetailLyrics") {
+                return Promise.resolve(pollSongDetailLyrics());
             }
             if (command === "requestMovieDetail") {
                 return Promise.resolve(requestMovieDetail(args));
@@ -1619,6 +3707,140 @@
             if (command === "loadLibrary") {
                 return Promise.resolve(loadLibraryMock());
             }
+            if (command === "loadLocalMusic") {
+                return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "saveLocalSongTags") {
+                return Promise.resolve(saveLocalSongTagsMock());
+            }
+            if (command === "addLocalMusicFiles") {
+                // The preview has no Java index to write to; acknowledge the
+                // picked paths so the UI returns to the demo library.
+                return Promise.resolve(loadLocalMusicMock());
+            }
+            if (command === "loadLocalGames") {
+                return Promise.resolve(loadLocalGamesMock());
+            }
+            if (command === "addLocalGame") {
+                return Promise.resolve(addLocalGameMock(args));
+            }
+            if (command === "addLocalGameFolder") {
+                return Promise.resolve(addLocalGameFolderMock(args));
+            }
+            if (command === "linkLocalGameFolder") {
+                return Promise.resolve(linkLocalGameFolderMock(args));
+            }
+            if (command === "removeLocalGame") {
+                return Promise.resolve(removeLocalGameMock(args));
+            }
+            if (command === "playLocalGame") {
+                return Promise.resolve(playLocalGameMock(args));
+            }
+            if (command === "stopLocalGame") {
+                return Promise.resolve(stopLocalGameMock(args));
+            }
+            if (command === "loadLocalGameLaunchFiles") {
+                return Promise.resolve(loadLocalGameLaunchFilesMock(args));
+            }
+            if (command === "addLocalGameLaunchFile") {
+                return Promise.resolve(addLocalGameLaunchFileMock(args));
+            }
+            if (command === "selectLocalGameExecutable") {
+                return Promise.resolve(selectLocalGameExecutableMock(args));
+            }
+            if (command === "resolveLocalGameDrop") {
+                return Promise.resolve(resolveLocalGameDropMock(args));
+            }
+            if (command === "dialog:selectFolder" && args
+                && /concept folder/i.test(args.title || "")) {
+                // A real folder so the confirm dialog and the header can be walked
+                // in preview; every other folder picker cancels.
+                return Promise.resolve("~/Writing/Concepts");
+            }
+            if (command === "loadLocalBooks") {
+                return Promise.resolve(loadLocalBooksMock());
+            }
+            if (command === "addLocalBook") {
+                return Promise.resolve(addLocalBookMock(args));
+            }
+            if (command === "addLocalBookFile") {
+                return Promise.resolve(addLocalBookFileMock(args));
+            }
+            if (command === "addLocalBookFolder") {
+                return Promise.resolve(addLocalBookFolderMock(args));
+            }
+            if (command === "linkLocalBook") {
+                return Promise.resolve(linkLocalBookMock(args));
+            }
+            if (command === "removeLocalBook") {
+                return Promise.resolve(removeLocalBookMock(args));
+            }
+            if (command === "loadLocalBookFiles") {
+                return Promise.resolve(loadLocalBookFilesMock(args));
+            }
+            if (command === "selectLocalBookFile") {
+                return Promise.resolve(selectLocalBookFileMock(args));
+            }
+            if (command === "saveLocalBookProgress") {
+                return Promise.resolve(saveLocalBookProgressMock(args));
+            }
+            if (command === "loadLocalMovies") {
+                return Promise.resolve(loadLocalMoviesMock());
+            }
+            if (command === "addLocalMovie") {
+                return Promise.resolve(addLocalMovieMock(args));
+            }
+            if (command === "addLocalMovieFile") {
+                return Promise.resolve(addLocalMovieFileMock(args));
+            }
+            if (command === "addLocalMovieFolder") {
+                return Promise.resolve(addLocalMovieFolderMock(args));
+            }
+            if (command === "linkLocalMovie") {
+                return Promise.resolve(linkLocalMovieMock(args));
+            }
+            if (command === "removeLocalMovie") {
+                return Promise.resolve(removeLocalMovieMock(args));
+            }
+            if (command === "loadLocalMovieFiles") {
+                return Promise.resolve(loadLocalMovieFilesMock(args));
+            }
+            if (command === "selectLocalMovieFile") {
+                return Promise.resolve(selectLocalMovieFileMock(args));
+            }
+            if (command === "saveLocalMovieProgress") {
+                return Promise.resolve(saveLocalMovieProgressMock(args));
+            }
+            if (command === "refreshLocalMoviePosters") {
+                return Promise.resolve(refreshLocalMoviePostersMock());
+            }
+            if (command === "pollLocalMoviePosters") {
+                return Promise.resolve(pollLocalMoviePostersMock());
+            }
+            if (command === "loadLocalMovieEpisodes") {
+                return Promise.resolve(loadLocalMovieEpisodesMock(args));
+            }
+            if (command === "setLocalMovieKind") {
+                return Promise.resolve(setLocalMovieKindMock(args));
+            }
+            if (command === "addLocalMovieEpisodes") {
+                return Promise.resolve(addLocalMovieEpisodesMock(args));
+            }
+            if (command === "selectLocalMovieEpisode") {
+                return Promise.resolve(selectLocalMovieEpisodeMock(args));
+            }
+            if (command === "saveLocalMovieEpisodeProgress") {
+                return Promise.resolve(saveLocalMovieEpisodeProgressMock(args));
+            }
+            if (command === "resolveLocalMovieDrop") {
+                return Promise.resolve(resolveLocalMovieDropMock(args));
+            }
+            if (command === "dialog:openFile"
+                || command === "dialog:openFiles"
+                || command === "dialog:selectFolder") {
+                // Cancelling the picker is the honest preview behaviour.
+                return Promise.resolve(null);
+            }
             if (command === "refreshLibraryArt") {
                 return Promise.resolve(refreshLibraryArtMock());
             }
@@ -1651,6 +3873,78 @@
             }
             if (command === "pollHomeArt") {
                 return Promise.resolve(pollHomeArtMock());
+            }
+            if (command === "loadAccount") {
+                return Promise.resolve(loadAccountMock());
+            }
+            if (command === "requestSignUp") {
+                return Promise.resolve(requestSignUpMock(args));
+            }
+            if (command === "requestResendSignUpCode") {
+                return Promise.resolve(requestResendSignUpCodeMock());
+            }
+            if (command === "requestConfirmSignUp") {
+                return Promise.resolve(requestConfirmSignUpMock(args));
+            }
+            if (command === "pollSignUp") {
+                return Promise.resolve(pollSignUpMock(args));
+            }
+            if (command === "requestSignIn") {
+                return Promise.resolve(requestSignInMock(args));
+            }
+            if (command === "pollSignIn") {
+                return Promise.resolve(pollSignInMock(args));
+            }
+            if (command === "requestSignOut") {
+                return Promise.resolve(requestSignOutMock());
+            }
+            if (command === "loadSavedSearches") {
+                return Promise.resolve(loadSavedSearchesMock());
+            }
+            if (command === "saveSavedSearch") {
+                return Promise.resolve(saveSavedSearchMock(args));
+            }
+            if (command === "loadProjects") {
+                return Promise.resolve(projectsReply());
+            }
+            if (command === "chooseConceptRoot") {
+                // The canned library stays; only the folder label changes, so the
+                // header, the confirm and the caption can all be seen in preview.
+                if (!args || typeof args.path !== "string" || !args.path) {
+                    return Promise.resolve({
+                        status: "invalid", error: "no folder was picked", root: "", defaultRoot: ""
+                    });
+                }
+                createRoot = args.path.replace(/[\/]+$/, "");
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "useDefaultConceptRoot") {
+                createRoot = createDefaultRoot;
+                return Promise.resolve(conceptRootReply());
+            }
+            if (command === "requestCreate") {
+                return Promise.resolve(requestCreateMock(args));
+            }
+            if (command === "pollCreate") {
+                return Promise.resolve(pollCreateMock(args));
+            }
+            if (command === "requestAdjust") {
+                return Promise.resolve(requestAdjustMock(args));
+            }
+            if (command === "pollAdjust") {
+                return Promise.resolve(pollAdjustMock(args));
+            }
+            if (command === "loadConcept") {
+                return Promise.resolve(loadConceptMock(args));
+            }
+            if (command === "saveConcept") {
+                return Promise.resolve(saveConceptMock(args));
+            }
+            if (command === "deleteConcept") {
+                return Promise.resolve(deleteConceptMock(args));
+            }
+            if (command === "revealConcept") {
+                return Promise.resolve({ status: "ok", error: null, path: args && args.path });
             }
 
             console.warn("[preview] unmocked command: " + command);
@@ -1688,6 +3982,9 @@
                 detailGeneration: detail.gen,
                 detailStatus: detail.status,
                 detailPolls: detail.polls,
+                detailArtEmitted: detail.artEmitted,
+                detailArtDone: detail.artDone,
+                detailLyrics: detail.lyrics ? detail.lyrics.status : "pending",
                 movieDetailGeneration: movieDetail.gen,
                 movieDetailStatus: movieDetail.status,
                 movieDetailPolls: movieDetail.polls,
@@ -1712,6 +4009,10 @@
                 libraryItems: library.items.length,
                 libraryArtEmitted: library.artEmitted,
                 libraryArtDone: library.artDone,
+                localGamePlays: localGamePlays,
+                localGameStops: localGameStops,
+                localGameLaunchAdds: localGameLaunchAdds,
+                localGameLaunchSelects: localGameLaunchSelects,
                 homeLoads: home.loads,
                 homeSaves: home.saves,
                 homeArtEmitted: home.artEmitted,
@@ -1720,6 +4021,16 @@
                 homeRows: home.set ? ["movie", "music", "book", "game"].map(function (form) {
                     return ((home.set.rows && home.set.rows[form]) || []).length;
                 }) : [],
+                searchesLoads: searches.loads,
+                searchesSaves: searches.saves,
+                searchesReplaces: searches.replaces,
+                searchesDuplicates: searches.duplicates,
+                savedSearches: searches.entries.length,
+                savedShelfCounts: searches.entries.map(function (entry) {
+                    return Object.keys(entry.shelves || {}).reduce(function (sum, form) {
+                        return sum + (entry.shelves[form] || []).length;
+                    }, 0);
+                }),
                 settingsLoads: llm.loads,
                 settingsSaves: llm.saves,
                 settingsHasKey: !!llm.apiKey,
@@ -1729,7 +4040,14 @@
                 themeSaves: theme.saves,
                 themeConfigPath: THEME_CONFIG_PATH,
                 backdropSaves: backdrop.saves,
-                backdrops: backdrop.tunings
+                backdrops: backdrop.tunings,
+                accountStatus: account.status,
+                accountLoads: account.loads,
+                accountSignUps: account.signUps,
+                accountResends: account.resends,
+                accountConfirms: account.confirms,
+                accountSignIns: account.signIns,
+                accountSignOuts: account.signOuts
             };
         }
     };

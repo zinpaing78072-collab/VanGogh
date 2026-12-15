@@ -323,6 +323,18 @@
         { id: 4, name: "Long Haul", accent: "lime", blurb: "Games that eat the weekend." }
     ];
 
+    /* The one signed-in account. The gate's launch read answers with this by
+     * default, so every content scenario keeps its shell. The identity is the
+     * sketch's own (the profile page is painted from it), and `createdAt` is
+     * epoch seconds — the database's `created_at`, 2024-03-14T09:21:00Z — not
+     * milliseconds, because that is what Java's AccountView carries. */
+    var account = {
+        id: 1,
+        name: "John",
+        email: "john@example.com",
+        createdAt: 1710408060
+    };
+
     /* The cached Home set: four rows of resolved cards, the same shapes the
      * content sources hand the page. The sample file ships one; the preview
      * uses the fixtures so the rails match the grids. */
@@ -342,33 +354,63 @@
         }
     };
 
+    /* My Searches: frozen result sets, shaped exactly like the Java entry —
+     * one array of the page's own cards per form the query produced, plus the
+     * artwork keyed `form:id`. The fixture ships cards only; the mock fills in
+     * the artwork the backend would have stored, so a saved set paints without
+     * a request.
+     *
+     * The Home entry keeps all four shelves even when one is a real empty
+     * answer (`SavedSearch.usable` demands it); the tab entry keeps only the
+     * shelf that tab produced. */
+    var savedSearches = [
+        {
+            id: "preview-home-dreams",
+            name: "Dreams and deserts",
+            query: "dream",
+            scope: "home",
+            kind: "search",
+            savedAt: "2026-12-05T09:24:00Z",
+            shelves: {
+                movie: movies.slice(0, 2),
+                music: music.slice(0, 2),
+                book: books.slice(0, 2),
+                game: []
+            }
+        },
+        {
+            id: "preview-movie-trending",
+            name: "Trending now",
+            query: "",
+            scope: "movie",
+            kind: "trending",
+            savedAt: "2026-12-08T18:02:00Z",
+            shelves: {
+                movie: movies.slice(0, 5)
+            }
+        }
+    ];
+
     window.__previewFixtures = {
+        savedSearches: savedSearches,
         movie: movies,
         library: library,
         collections: collections,
+        account: account,
         homeSet: homeSet,
         game: games,
         music: music,
         book: books,
 
-        /* Song-detail dummy media: the real backend sends the same shape
-         * (DummyMedia) — lyrics lines + a fixed length + no audio — so the
-         * preview exercises the real detail view, not a lookalike. The rest is
-         * real-shaped Genius detail data: credits, About prose, listen links,
+        /* Song-detail dummy media: the real backend still sends a fixed length
+         * and no audio (DummyMedia), so the preview exercises the real detail
+         * view, not a lookalike. Lyrics are no longer on the detail: the mock's
+         * pollSongDetailLyrics streams them like the LRCLIB drain does. The rest
+         * is real-shaped Genius detail data: credits, About prose, listen links,
          * palette and community stats. */
         songDetail: {
             durationSeconds: 252,
             audioUrl: "",
-            lyrics: [
-                { time: "0:00", text: "Demo lyrics — the lyrics source is not connected yet." },
-                { time: "0:12", text: "Starlight on the water, city lights below," },
-                { time: "0:20", text: "we were only passing through the afterglow." },
-                { time: "0:28", text: "Every quiet corner keeps a little flame," },
-                { time: "0:36", text: "every open window calls me by my name." },
-                { time: "0:46", text: "Hold the night a little longer," },
-                { time: "0:54", text: "let the morning wait its turn." },
-                { time: "1:02", text: "Demo lyrics — end of placeholder." }
-            ],
             writers: ["Preview Writer", "Preview Composer"],
             producers: ["Preview Producer"],
             language: "English",

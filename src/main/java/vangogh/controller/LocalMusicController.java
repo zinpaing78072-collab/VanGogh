@@ -3,6 +3,8 @@ package vangogh.controller;
 import build.krema.core.KremaCommand;
 import vangogh.error.FetchError;
 import vangogh.localmusic.LocalMusicService;
+import vangogh.localmusic.LocalSongTagsBatch;
+import vangogh.storage.model.LocalSong;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -14,8 +16,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Reads and small writes are synchronous SQLite calls on the UI thread (the
  * Windows Krema constraint). Only a folder scan is asynchronous: the request
  * returns a generation and the page drains {@code pollLocalMusicScan} until the
- * walk finishes. Dropped-file uploads arrive in 1 MiB base64 chunks so a large
- * FLAC never becomes one giant IPC string.
+ * walk finishes. Files chosen in the native picker are indexed in place by
+ * {@code addLocalMusicFiles}; nothing is copied.
  */
 public class LocalMusicController {
 
@@ -35,11 +37,11 @@ public class LocalMusicController {
         this.local = local;
     }
 
-    /** Every indexed path plus the media-server prefix the page streams from. */
+    /** Every indexed row (path plus cached tags) and the media-server prefix. */
     @KremaCommand
     public LocalMusicReply loadLocalMusic() {
-        return local.list().fold(LocalMusicController::errorReply, uris ->
-                new LocalMusicReply("ok", null, local.baseUrl(), uris.toJavaList()));
+        return local.list().fold(LocalMusicController::errorReply, rows ->
+                new LocalMusicReply("ok", null, local.baseUrl(), rows.toJavaList()));
     }
 
     /** Starts a recursive scan; returns the generation to poll. */
@@ -74,42 +76,37 @@ public class LocalMusicController {
         return local.remove(uri).fold(LocalMusicController::fromError, removed -> reload());
     }
 
+    /**
+     * Saves the tags the page just read. The page batches a whole hydrate pass
+     * into one call, so a large import is one SQLite transaction rather than a
+     * command per track.
+     */
+    @KremaCommand
+    public LocalTagsReply saveLocalSongTags(LocalSongTagsBatch batch) {
+        return local.saveTags(batch.tags()).fold(
+                error -> new LocalTagsReply("error", FetchError.uiMessage(error), 0),
+                saved -> new LocalTagsReply("ok", null, saved));
+    }
+
     @KremaCommand
     public LocalMusicReply clearLocalMusic() {
         return local.clear().fold(LocalMusicController::fromError, removed -> reload());
     }
 
-    // ------------------------------------------------------- dropped files
-
+    /**
+     * Indexes files picked in the native dialog in place, then returns the
+     * reloaded library. The page hands over absolute paths, never file bytes,
+     * so the original file is what the media server streams.
+     */
     @KremaCommand
-    public LocalImportStartReply beginLocalMusicImport(String name) {
-        return local.beginImport(name).fold(
-                error -> new LocalImportStartReply("error", FetchError.uiMessage(error), null),
-                id -> new LocalImportStartReply("ok", null, id));
-    }
-
-    @KremaCommand
-    public LocalImportReply appendLocalMusicImport(String importId, String data) {
-        return local.appendImport(importId, data).fold(
-                error -> new LocalImportReply("error", FetchError.uiMessage(error), null),
-                ok -> new LocalImportReply("ok", null, null));
-    }
-
-    @KremaCommand
-    public LocalImportReply finishLocalMusicImport(String importId) {
-        return local.finishImport(importId).fold(
-                error -> new LocalImportReply("error", FetchError.uiMessage(error), null),
-                uri -> new LocalImportReply("ok", null, uri));
-    }
-
-    @KremaCommand
-    public void cancelLocalMusicImport(String importId) {
-        local.cancelImport(importId);
+    public LocalMusicReply addLocalMusicFiles(java.util.List<String> paths) {
+        return local.addFiles(paths).fold(
+                LocalMusicController::fromError, summary -> reload());
     }
 
     private LocalMusicReply reload() {
-        return local.list().fold(LocalMusicController::errorReply, uris ->
-                new LocalMusicReply("ok", null, local.baseUrl(), uris.toJavaList()));
+        return local.list().fold(LocalMusicController::errorReply, rows ->
+                new LocalMusicReply("ok", null, local.baseUrl(), rows.toJavaList()));
     }
 
     private static LocalMusicReply errorReply(FetchError error) {
@@ -121,13 +118,11 @@ public class LocalMusicController {
     }
 
     public record LocalMusicReply(
-            String status, String error, String baseUrl, java.util.List<String> songs) {}
+            String status, String error, String baseUrl, java.util.List<LocalSong> songs) {}
+
+    public record LocalTagsReply(String status, String error, int saved) {}
 
     public record LocalScanReply(
             int generation, String status, String error,
             String folder, int scanned, int added) {}
-
-    public record LocalImportStartReply(String status, String error, String importId) {}
-
-    public record LocalImportReply(String status, String error, String uri) {}
 }

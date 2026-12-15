@@ -66,6 +66,10 @@ class LlmClientTest {
         return new LlmConfig(baseUrl, "test-key", "test-model", 10, 5, 0.3);
     }
 
+    private static LlmConfig config(String baseUrl, String model) {
+        return new LlmConfig(baseUrl, "test-key", model, 10, 5, 0.3);
+    }
+
     private interface Handler {
         void handle(HttpExchange exchange) throws IOException;
     }
@@ -130,6 +134,30 @@ class LlmClientTest {
         assertEquals("system text", messages.get(0).getAsJsonObject().get("content").getAsString());
         assertEquals("user", messages.get(1).getAsJsonObject().get("role").getAsString());
         assertEquals("user text", messages.get(1).getAsJsonObject().get("content").getAsString());
+    }
+
+    @Test
+    void reasoningIsTurnedOffOnlyForModelsThatThinkByDefault() throws Exception {
+        List<String> bodies = new CopyOnWriteArrayList<>();
+        String baseUrl = serve(exchange -> {
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            answer(exchange, 200, replyBody("ok"));
+        });
+
+        LlmClient client = new LlmClient(new RecordingSleeper());
+        client.complete(config(baseUrl, "openai/gpt-oss-20b"), "s", "u");
+        client.complete(config(baseUrl, "llama-3.3-70b-versatile"), "s", "u");
+
+        // Groq's gpt-oss defaults to high effort and can spend the whole budget
+        // thinking, which arrives as "LLM payload unreadable".
+        JsonObject thinking = JsonParser.parseString(bodies.get(0)).getAsJsonObject();
+        assertEquals("low", thinking.get("reasoning_effort").getAsString());
+
+        // Every other model keeps the provider default: on Groq's Qwen, sending
+        // `low` would turn reasoning ON.
+        JsonObject plain = JsonParser.parseString(bodies.get(1)).getAsJsonObject();
+        assertFalse(plain.has("reasoning_effort"),
+                "a non-reasoning model must not be sent reasoning_effort: " + plain);
     }
 
     @Test

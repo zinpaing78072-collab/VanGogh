@@ -12,9 +12,10 @@ package vangogh.music;
  * this page is fetched synchronously — the controller resolves this on the IO
  * pool and hands it to the page through the {@code pollSongDetail} drain.
  *
- * <p>Lyrics, duration and audio are <b>dummy</b> for now ({@link DummyMedia}):
- * the Genius API serves no lyrics text, no track length and no stream. Swapping
- * in a real source later means replacing those three fields only.
+ * <p>Lyrics come from a separate source ({@code vangogh.music.LyricsService},
+ * LRCLIB) and arrive through their own drain after the detail is delivered, so
+ * the page never waits on the lyrics lookup. Duration and audio are still
+ * dummy ({@link DummyMedia}): the Genius API serves neither.
  */
 public record SongDetail(
         String id,
@@ -30,7 +31,6 @@ public record SongDetail(
         long pageviews,
         String lyricsState,
         String artUrl,
-        java.util.List<LyricsLine> lyrics,
         int durationSeconds,
         String audioUrl,
         java.util.List<RelatedSong> related,

@@ -113,7 +113,7 @@ public class LibraryController {
                 .fold(LibraryController::error, LibraryReply::ok);
     }
 
-    /** Files one favorite into a collection, or takes it out again. */
+    /** Files one saved item into a collection, or takes it out again. */
     @KremaCommand
     public LibraryReply setCollectionMember(long collectionId, String key, boolean member) {
         return library.setCollectionMember(collectionId, key, member,

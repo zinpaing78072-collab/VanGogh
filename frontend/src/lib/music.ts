@@ -53,6 +53,60 @@ export function formatRuntime(seconds: number | null | undefined): string {
   return Math.floor(minutes / 60) + "h " + (minutes % 60) + "m";
 }
 
+/**
+ * Fold a title to the form two tags can be compared on: lowercase letters and
+ * digits only, single spaces. Accents and punctuation are tag noise, not name.
+ */
+export function normalizeTitle(value: string): string {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * The indexed rows whose title matches the song's title.
+ *
+ * My Music is keyed by file tags, so a catalogue title such as "Dreams (2004
+ * Remaster)" has to meet a tag of "Dreams". Containment runs both ways — the
+ * row may be longer than the title or the title may carry a suffix the tag
+ * dropped — but the reverse direction only accepts a whole-word prefix, so a
+ * one-word row never matches every song that happens to contain that word.
+ * The same artist ranks first, then an exact title, then the shortest title, so
+ * the caller gets a stable list to play or to show as a choice.
+ */
+export function findLocalMatches(
+  tracks: readonly Track[],
+  title: string,
+  artist = ""
+): Track[] {
+  const term = normalizeTitle(title);
+  if (!term) return [];
+  const wantedArtist = normalizeTitle(artist);
+  const rank = (track: Track): number => {
+    const name = normalizeTitle(track.title);
+    const exact = name === term ? 0 : 1;
+    const sameArtist =
+      wantedArtist !== "" && normalizeTitle(track.artist).includes(wantedArtist) ? 0 : 1;
+    return sameArtist * 2 + exact;
+  };
+  return tracks
+    .filter((track) => {
+      const name = normalizeTitle(track.title);
+      if (!name) return false;
+      return name.includes(term) || term.startsWith(name + " ");
+    })
+    .sort(
+      (left, right) =>
+        rank(left) - rank(right) ||
+        left.title.length - right.title.length ||
+        left.title.localeCompare(right.title)
+    );
+}
+
 /** Case-insensitive search across the fields the list shows. */
 export function filterTracks(
   tracks: readonly Track[],

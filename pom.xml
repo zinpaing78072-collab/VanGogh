@@ -32,6 +32,16 @@
             <artifactId>vavr</artifactId>
             <version>1.0.1</version>
         </dependency>
+        <!-- HTTP transport. The JDK client connects to the first address a name
+             resolves to and gives up when that edge stalls, which on this
+             network is a coin flip for api.igdb.com. OkHttp walks the whole
+             address list, so one dead edge costs a connect timeout, not the
+             request. -->
+        <dependency>
+            <groupId>com.squareup.okhttp3</groupId>
+            <artifactId>okhttp</artifactId>
+            <version>4.12.0</version>
+        </dependency>
         <!-- LLM transport: official OpenAI Java SDK. The base URL is overridden
              per request config, so any OpenAI-compatible endpoint (OpenRouter,
              local servers) works without a second client implementation. -->
@@ -53,6 +63,13 @@
             <groupId>com.password4j</groupId>
             <artifactId>password4j</artifactId>
             <version>1.8.4</version>
+        </dependency>
+        <!-- Mail: SMTP only, so a local Mailpit sink and a real provider share
+             one sender. Angus is the Jakarta Mail implementation. -->
+        <dependency>
+            <groupId>org.eclipse.angus</groupId>
+            <artifactId>angus-mail</artifactId>
+            <version>2.0.5</version>
         </dependency>
         <!-- Storage: jOOQ OSS supports SQLite since 3.19. The generated schema
              classes are produced from the Flyway-built database (see build). -->

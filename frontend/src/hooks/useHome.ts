@@ -6,6 +6,7 @@ import {
   pollArt,
   pollBrowse,
   pollHomeArt,
+  refreshArt,
   refreshHomeArt,
   requestBrowse,
   saveHomeSet,
@@ -27,8 +28,9 @@ import { switchHome } from "../app/navigation";
 import { getState, useStore } from "../app/store";
 import type { DomainKey, HomeSeed, QueryKind } from "../app/types";
 import type { HomeSet, HomeSnapshot } from "../bridge/types";
-import { DOMAINS } from "../bridge/domains";
+import { DOMAINS, itemId } from "../bridge/domains";
 import { messageOf } from "../lib/format";
+import { streamArt } from "../lib/artStream";
 
 /**
  * Home lifecycle: the cached set on launch, four independent row loads, and
@@ -94,17 +96,16 @@ export function retryHomeLoad(): void {
 
 async function drainHomeArt(): Promise<void> {
   const seq = ++homeArtSeq;
-  try {
-    const total = await refreshHomeArt();
-    if (total < 0) return;
-    while (seq === homeArtSeq) {
-      const outstanding = await pollHomeArt();
-      if (outstanding < 0) return;
-      await sleep(ART_POLL_MS);
-    }
-  } catch {
-    // No bridge or a dead stream: the rows keep their placeholders.
-  }
+  // A completed stream can still leave cards blank: the backend skips the
+  // images it could not fetch, so re-arm it and fetch only those misses. The
+  // arm names the set on screen: a Surprise print may save the next one
+  // while this drain is still running.
+  await streamArt({
+    arm: () => refreshHomeArt(getState().home.builtAt),
+    poll: pollHomeArt,
+    stale: () => seq !== homeArtSeq,
+    pollMs: ART_POLL_MS,
+  });
 }
 
 // ------------------------------------------------------------------ a search
@@ -120,6 +121,9 @@ export function homeSearch(query: string, kind: QueryKind): void {
 
 export async function loadHomeRow(form: DomainKey): Promise<void> {
   const seq = ++rowSeq[form];
+  // Start the artwork drain over: a stream that is still retrying must not
+  // poll the posters of this request.
+  rowArtSeq[form] += 1;
   startHomeRow(form);
 
   if (!bridgeReady()) {
@@ -172,19 +176,35 @@ export function retryHomeRow(form: DomainKey): void {
  * Home rows stream the form's own poster drain. Each row has its own counter,
  * so four rows polling four forms cannot cancel each other (the browse grid's
  * single `posterSeq` is why it cannot be reused).
+ *
+ * A row's posters ride the content request, so a finished drain can still leave
+ * a card blank. `refreshArt` re-arms only that request's failed images — never
+ * the search or the recommendation — and the store's own rows decide whether
+ * anything is still missing.
  */
 async function drainRowArt(form: DomainKey): Promise<void> {
   const seq = ++rowArtSeq[form];
-  while (seq === rowArtSeq[form] && bridgeReady()) {
-    let pending;
-    try {
-      pending = await pollArt(form);
-    } catch {
-      return;
-    }
-    if (pending == null || pending < 0) return;
-    await sleep(ART_POLL_MS);
-  }
+  await streamArt({
+    arm: () => refreshArt(form),
+    poll: () => pollArt(form),
+    stale: () => seq !== rowArtSeq[form] || !bridgeReady(),
+    pollMs: ART_POLL_MS,
+    missing: () => rowArtMissing(form),
+  });
+}
+
+/** A shown card with a real poster URL but no artwork yet: a retry's reason. */
+export function rowArtMissing(form: DomainKey): boolean {
+  const { home } = getState();
+  const row = home.rows[form];
+  if (row.status !== "ready") return false;
+  const domain = DOMAINS[form];
+  return row.items.some((item) => {
+    const record = item as Record<string, unknown>;
+    const id = itemId(domain, item);
+    const url = String(record.posterUrl ?? record.coverUrl ?? "");
+    return id !== "" && url !== "" && !home.art[`${form}:${id}`];
+  });
 }
 
 // -------------------------------------------------------------------- print

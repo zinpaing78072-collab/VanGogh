@@ -149,6 +149,13 @@ async function launchBrowser(browser) {
         "--disable-background-networking",
         "--disable-background-timer-throttling",
         "--disable-renderer-backgrounding",
+        // macOS marks a window occluded when another app covers it, and an
+        // occluded page is a different page: rAF stops (so the rail flow never
+        // advances) and timers throttle (so a detail load outruns its wait).
+        // The suite ran green behind an editor and failed in front of one until
+        // these two flags pinned the page visible.
+        "--disable-backgrounding-occluded-windows",
+        "--disable-features=CalculateNativeWinOcclusion",
         "--disable-sync",
         "--metrics-recording-only",
         "--hide-scrollbars",
@@ -280,6 +287,11 @@ class Page {
         await page.connect();
         await page.send("Runtime.enable");
         await page.send("Page.enable");
+        // A hidden page is a different page: rAF stops and timers throttle, so
+        // the rail flow never advances and a detail load can outrun its wait.
+        // Chromium marks a window hidden when another app covers it, which made
+        // this suite fail on a machine where the browser sat behind the editor.
+        await page.send("Page.bringToFront").catch(() => {});
         await page.goto(url);
         return page;
     }
@@ -380,6 +392,19 @@ class Page {
 
     async dom() {
         return JSON.parse(await this.evaluate(DOM_STATS));
+    }
+
+    /** The launch read is asynchronous now: the first paint is either the
+     *  gate's splash or, once `loadAccount` answers, the shell or a gate
+     *  screen. Every test starts here so none races that decision — settle the
+     *  splash before anything reads the page, then let the test wait for the
+     *  screen it needs. */
+    async boot(timeoutMs) {
+        await this.waitFor(`(() => {
+            if (document.getElementById("sidebarNav") !== null) return true;
+            return document.getElementById("accountGate") !== null
+                && document.getElementById("accountLoading") === null;
+        })()`, timeoutMs);
     }
 
     /** Emulate a viewport — the only way to exercise a CSS breakpoint without
@@ -553,6 +578,80 @@ async function clickAt(page, selector) {
     await page.send("Input.dispatchMouseEvent", {
         type: "mouseReleased", x: box.x, y: box.y, button: "left", buttons: 0, clickCount: 1
     });
+    return box;
+}
+
+// A real right-click at a viewport point, after the test has chosen the target
+// with its own hit test (the menu probes are computed, not selected).
+async function rightClickPoint(page, x, y) {
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1
+    });
+    await page.send("Input.dispatchMouseEvent", {
+        type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1
+    });
+}
+
+// A detail page's Collections button opens the same menu a card right-click
+// does. Escape is a real key press, so the menu's capture handler closes it
+// before the detail page's own Escape handler can leave the page.
+async function collectionMenuOn(page, viewSelector) {
+    const viewId = viewSelector.slice(1);
+    await page.evaluate(`document.querySelector('${viewSelector} [data-action="collections"]').click(); true`);
+    await page.waitFor('!!document.getElementById("cardMenu")');
+    const open = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+        const button = document.querySelector('${viewSelector} [data-action="collections"]');
+        const menu = document.getElementById("cardMenu");
+        const b = button.getBoundingClientRect();
+        const m = menu.getBoundingClientRect();
+        // CardMenu clamps to an 8px viewport margin after measuring, so a
+        // button near an edge shifts the menu rather than overflowing.
+        const wantLeft = Math.max(8, Math.min(b.left, window.innerWidth - m.width - 8));
+        const wantTop = Math.max(8, Math.min(b.bottom + 6, window.innerHeight - m.height - 8));
+        return {
+            shelves: menu.querySelectorAll(".card-menu-item[data-collection]").length,
+            pressed: [...menu.querySelectorAll('.card-menu-item[aria-pressed="true"]')]
+                .map((item) => item.dataset.collection),
+            anchored: Math.abs(m.left - wantLeft) <= 2 && Math.abs(m.top - wantTop) <= 2,
+            viewVisible: !document.getElementById(${JSON.stringify(viewId)}).classList.contains("hidden")
+        };
+    })())`));
+    await page.send("Input.dispatchKeyEvent", {
+        type: "keyDown", key: "Escape", code: "Escape",
+        windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await page.send("Input.dispatchKeyEvent", {
+        type: "keyUp", key: "Escape", code: "Escape",
+        windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27
+    });
+    await page.waitFor('!document.getElementById("cardMenu")');
+    const closed = await page.evaluate(
+        `!document.getElementById(${JSON.stringify(viewId)}).classList.contains("hidden")`);
+    return { ...open, closed };
+}
+
+// A real right-click: Chrome fires contextmenu on the release, after the
+// pointerdown a browser menu would consume. The hit test proves the card
+// itself was under the pointer, not a control or another card.
+async function rightClickAt(page, selector) {
+    const box = JSON.parse(await page.evaluate(`(() => {
+        const el = document.querySelector(${JSON.stringify(selector)});
+        if (!el) return JSON.stringify({ found: false });
+        const r = el.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        const y = r.y + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return JSON.stringify({
+            found: true,
+            x: Math.round(x),
+            y: Math.round(y),
+            hit: !!hit && (hit === el || el.contains(hit))
+        });
+    })()`));
+    if (!box.found) {
+        throw new Error("rightClickAt: no element for " + selector);
+    }
+    await rightClickPoint(page, box.x, box.y);
     return box;
 }
 
@@ -749,7 +848,363 @@ async function shapeInvariants(page, selector) {
     ];
 }
 
+// --------------------------------------------------------------- the account
+
+// The identity both gate tests type in. The mock answers the confirmation with
+// the row the signup created, so the profile must paint this name, not the
+// fixture the default launch is signed in as.
+const SIGN_UP_NAME = "Vincent";
+
+/** Assign a value the way typing does, through React's tracked setter. */
+function typeInto(page, id, value) {
+    return page.evaluate(`(() => {
+        const el = document.getElementById(${JSON.stringify(id)});
+        const setter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype, "value").set;
+        setter.call(el, ${JSON.stringify(value)});
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+        return true;
+    })()`);
+}
+
+/**
+ * Reach the code screen. No launch reply opens it directly — the store only
+ * enters "verify" after a signup parks `code-sent` — so every gate flow drives
+ * the real form once, exactly like a first run.
+ */
+async function submitSignUpForm(page, name) {
+    await page.waitFor(`document.getElementById("signupForm") !== null`);
+    await typeInto(page, "signupName", name);
+    await typeInto(page, "signupEmail", "vincent@example.com");
+    await typeInto(page, "signupPassword", "Starry-Night-1889");
+    await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+    await page.waitFor(`document.getElementById("signupCode") !== null`);
+}
+
 const TESTS = [
+    {
+        name: "account: first run opens signup and nothing else mounts",
+        path: "/movie-page/index.html?scenario=signup",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+
+            const gate = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                home: !!document.getElementById("homeView"),
+                fields: ["signupName", "signupEmail", "signupPassword"].map((id) => {
+                    const el = document.getElementById(id);
+                    return el ? el.tagName + ":" + el.type : "missing";
+                }),
+                submit: !!document.getElementById("signupSubmit")
+            })`));
+
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const code = JSON.parse(await page.evaluate(`JSON.stringify({
+                form: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                field: !!document.getElementById("signupCode"),
+                maxLength: (document.getElementById("signupCode") || { maxLength: 0 }).maxLength,
+                resend: ((document.getElementById("signupResend") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the gate is on screen and the shell never mounted",
+                    gate.gate && !gate.sidebar && !gate.search && !gate.home,
+                    gate.gate + " / sidebar " + gate.sidebar + " / search " + gate.search
+                        + " / home " + gate.home),
+                check("the form asks for a name, an email and a password",
+                    gate.submit
+                        && gate.fields.join(",") === "INPUT:text,INPUT:email,INPUT:password",
+                    gate.submit + " / " + gate.fields.join(",")),
+                check("submitting sends the signup and opens the code screen",
+                    code.form && code.signupGone && code.field,
+                    code.form + " / form gone " + code.signupGone),
+                check("the code field takes exactly six digits", code.maxLength === 6,
+                    code.maxLength),
+                check("one signup request settled as code-sent",
+                    code.stats.accountSignUps === 1 && code.stats.accountStatus === "code-sent",
+                    code.stats.accountSignUps + " / " + code.stats.accountStatus),
+                check("the cooldown waits for a send, not the mount",
+                    code.resend === "Resend code", code.resend)
+            ];
+        }
+    },
+    {
+        name: "account: the code screen confirms with the mailed code",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            // A wrong code stays on the screen, under the field, with what the
+            // user typed still in it.
+            await typeInto(page, "signupCode", "000000");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupCodeLine").textContent.length > 0`);
+
+            const wrong = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupCodeLine").textContent,
+                kept: document.getElementById("signupCode").value,
+                onCode: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null
+            })`));
+
+            // The mailed code opens the shell, and the account the signup just
+            // created — not the fixture identity — paints the profile.
+            await typeInto(page, "signupCode", "123456");
+            await page.evaluate(`document.getElementById("signupConfirm").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null
+                && document.getElementById("accountGate") === null`);
+
+            // The header pill opens the account menu; Profile is its first row.
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("account-popover") !== null`);
+            await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")`);
+
+            const signedIn = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: document.getElementById("accountGate") === null,
+                sidebar: !!document.getElementById("sidebarNav"),
+                search: !!document.getElementById("searchInput"),
+                name: ((document.getElementById("profileName") || {}).textContent || "").trim(),
+                member: ((document.getElementById("profileMember") || {}).textContent || "").trim(),
+                stats: window.__preview.stats()
+            })`));
+
+            // Edit Profile prefills from the same identity the header paints:
+            // a dialog showing the fixture's John under a Vincent heading is a
+            // save that silently renames the account back.
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            const edit = JSON.parse(await page.evaluate(`JSON.stringify({
+                name: document.getElementById("editDisplayName").value,
+                email: document.getElementById("editEmail").value,
+                createdAt: document.getElementById("accountCreatedAt").textContent.trim()
+            })`));
+            await page.evaluate(
+                `document.querySelector('#editProfileDialog [data-close="edit"]').click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+
+            return [
+                check("a wrong code reports under the field and keeps what was typed",
+                    wrong.error.indexOf("wrong or has expired") !== -1
+                        && wrong.kept === "000000" && wrong.onCode && !wrong.shell,
+                    wrong.error + " / kept " + wrong.kept + " / on code " + wrong.onCode),
+                check("the mailed code mounts the shell",
+                    signedIn.gate && signedIn.sidebar && signedIn.search,
+                    signedIn.gate + " / sidebar " + signedIn.sidebar
+                        + " / search " + signedIn.search),
+                check("the profile is the account just confirmed, not the sketch's",
+                    signedIn.name === SIGN_UP_NAME, signedIn.name),
+                check("the account carries the signup's own start date",
+                    /^Member since [A-Z][a-z]+ \d{1,2}, \d{4}$/.test(signedIn.member)
+                        && signedIn.member.indexOf("March 14, 2024") < 0,
+                    signedIn.member),
+                check("Edit Profile prefills the account the header paints",
+                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                        && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
+                        && edit.createdAt.indexOf("March 14, 2024") < 0,
+                    edit.name + " / " + edit.email + " / " + edit.createdAt),
+                check("two confirms settled: the guess refused, the code accepted",
+                    signedIn.stats.accountConfirms === 2
+                        && signedIn.stats.accountStatus === "ok",
+                    signedIn.stats.accountConfirms + " / " + signedIn.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a resend keeps the code screen and reports",
+        path: "/movie-page/index.html?scenario=verify",
+        run: async (page) => {
+            await submitSignUpForm(page, SIGN_UP_NAME);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                resends: window.__preview.stats().accountResends,
+                label: document.getElementById("signupResend").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("signupResend").click(); true`);
+            await page.waitFor(
+                `window.__preview.stats().accountResends > ${before.resends}`);
+            // The 60 s cooldown only starts on a real send, so its label is the
+            // proof the code-sent reply reached the page. Never the exact number.
+            await page.waitFor(`document.getElementById("signupResend").textContent
+                .indexOf("Resend in ") === 0`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                onCode: !!document.getElementById("verifyForm"),
+                signupGone: document.getElementById("signupForm") === null,
+                shell: document.getElementById("sidebarNav") !== null,
+                notice: document.getElementById("accountNotice").textContent,
+                error: document.getElementById("signupCodeLine").textContent,
+                label: document.getElementById("signupResend").textContent.trim(),
+                disabled: document.getElementById("signupResend").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("Resend is pressable before any resend",
+                    before.label === "Resend code", before.label),
+                check("a resend reports on the code screen, which stays put",
+                    after.onCode && after.signupGone && !after.shell,
+                    after.onCode + " / form gone " + after.signupGone
+                        + " / shell " + after.shell),
+                check("the notice says the code went out again",
+                    after.notice.indexOf("check your inbox") !== -1 && after.error === "",
+                    after.notice + " / error " + after.error),
+                check("the page starts its cooldown on the send",
+                    after.label.indexOf("Resend in ") === 0 && after.disabled,
+                    after.label + " / disabled " + after.disabled),
+                check("one resend counted, settled as code-sent",
+                    after.stats.accountResends === before.resends + 1
+                        && after.stats.accountStatus === "code-sent",
+                    after.stats.accountResends + " / " + after.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a missing mail config reports on the signup form",
+        path: "/movie-page/index.html?scenario=signuperror",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signupForm") !== null`);
+            await typeInto(page, "signupName", SIGN_UP_NAME);
+            await typeInto(page, "signupEmail", "vincent@example.com");
+            await typeInto(page, "signupPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signupSubmit").click(); true`);
+            await page.waitFor(
+                `document.getElementById("signupError").textContent.length > 0`);
+
+            const failed = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signupError").textContent,
+                name: document.getElementById("signupName").value,
+                onForm: !!document.getElementById("signupForm"),
+                code: !!document.getElementById("verifyForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                busy: document.getElementById("signupSubmit").disabled,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a failed send reports the shipped mail-config message",
+                    failed.error.indexOf("email is not configured") !== -1
+                        && failed.error.indexOf("docs/account.md") !== -1,
+                    failed.error),
+                check("the form stays put with what was typed",
+                    failed.onForm && !failed.code && !failed.shell
+                        && failed.name === SIGN_UP_NAME,
+                    failed.onForm + " / code " + failed.code + " / shell " + failed.shell),
+                check("the button is pressable again after the failure",
+                    !failed.busy && failed.stats.accountStatus === "error",
+                    failed.busy + " / " + failed.stats.accountStatus)
+            ];
+        }
+    },
+    {
+        name: "account: a signed-out launch opens the sign-in form",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                signup: !!document.getElementById("signupForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: !!document.getElementById("signinEmail"),
+                password: !!document.getElementById("signinPassword")
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "not-the-password");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinError").textContent.length > 0`);
+
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signinError").textContent,
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                email: document.getElementById("signinEmail").value,
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const accepted = JSON.parse(await page.evaluate(`JSON.stringify({
+                shell: document.getElementById("sidebarNav") !== null,
+                gateGone: document.getElementById("accountGate") === null,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("a signed-out launch shows the sign-in form and nothing else",
+                    opened.gate && opened.form && !opened.signup && !opened.shell
+                        && opened.email && opened.password,
+                    opened.form + " / signup " + opened.signup + " / shell " + opened.shell),
+                check("a wrong password reports on the form and keeps the address",
+                    refused.error === "email or password is incorrect"
+                        && refused.form && !refused.shell
+                        && refused.email === "john@example.com",
+                    refused.error + " / " + refused.email),
+                check("the refusal is an error reply, not a stuck drain",
+                    refused.status === "error", refused.status),
+                check("the right password opens the shell",
+                    accepted.shell && accepted.gateGone
+                        && accepted.stats.accountSignIns === 2,
+                    accepted.shell + " / gate gone " + accepted.gateGone
+                        + " / sign-ins " + accepted.stats.accountSignIns)
+            ];
+        }
+    },
+    {
+        name: "account: Settings signs out back to the gate",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("settingsView").classList.contains("hidden")`);
+
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                card: !!document.getElementById("accountCard"),
+                name: document.getElementById("accountSettingName").textContent,
+                email: document.getElementById("accountSettingEmail").textContent,
+                button: document.getElementById("settingsSignOut").textContent.trim()
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsSignOut").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                gate: !!document.getElementById("accountGate"),
+                form: !!document.getElementById("signinForm"),
+                shell: document.getElementById("sidebarNav") !== null,
+                error: document.getElementById("signinError").textContent,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the Account card names the signed-in profile",
+                    before.card && before.name === "John"
+                        && before.email === "john@example.com"
+                        && before.button === "Sign out",
+                    before.name + " / " + before.email + " / " + before.button),
+                check("Sign out replaces the shell with the sign-in form",
+                    after.gate && after.form && !after.shell,
+                    after.form + " / shell " + after.shell),
+                check("the form arrives clean, with no stale error",
+                    after.error === "", after.error),
+                check("one sign-out request reached the controller",
+                    after.stats.accountSignOuts === 1, after.stats.accountSignOuts)
+            ];
+        }
+    },
     {
         name: "home: four rails paint from the cached set",
         path: "/movie-page/index.html",
@@ -789,9 +1244,10 @@ const TESTS = [
                                 fits: period <= rail.clientWidth + 1,
                                 sets: sets.length,
                                 flowing: rail.classList.contains("is-flowing"),
-                                copiesInert: [...sets].slice(1).every((copy) =>
+                                copiesDecorative: [...sets].slice(1).every((copy) =>
                                     copy.getAttribute("aria-hidden") === "true"
-                                    && copy.hasAttribute("inert"))
+                                    && [...copy.querySelectorAll("button")].every((button) =>
+                                        button.tabIndex === -1))
                             };
                         })()
                     })),
@@ -831,10 +1287,10 @@ const TESTS = [
                 check("the sidebar starts with Home, then the four forms",
                     d.order.slice(0, 5).join(",") === "home,movie,music,book,game",
                     d.order.join(",")),
-                check("an overflowing rail loops with inert copies",
+                check("an overflowing rail loops with decorative copies",
                     d.rows.every((row) => row.loop.fits
                         ? row.loop.sets === 1 && !row.loop.flowing
-                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesInert),
+                        : row.loop.sets > 1 && row.loop.flowing && row.loop.copiesDecorative),
                     d.rows.map((row) => row.loop.sets + (row.loop.flowing ? " flow" : " still")).join(",")),
                 check("the launch rails are wide enough to flow",
                     d.rows.some((row) => !row.loop.fits),
@@ -930,9 +1386,39 @@ const TESTS = [
         name: "home: Surprise without a key explains itself",
         path: "/movie-page/index.html",
         run: async (page) => {
+            // The replay is motion: pin the setting the entrance is about before
+            // the page reads it, as the rails test does.
+            await page.send("Emulation.setEmulatedMedia", {
+                features: [{ name: "prefers-reduced-motion", value: "no-preference" }]
+            });
             await page.settleHome();
 
+            await page.evaluate(`(() => {
+                window.__preSurpriseCard = document.querySelector(
+                    "#homeView .home-rail-set .home-rail-card");
+                return true;
+            })()`);
             await page.evaluate(`document.getElementById("surpriseBtn").click(); true`);
+            // A reveal re-keys every rail card, so the old node is replaced even
+            // when the prepared set repeats the same picks. A miss is a finding,
+            // not a harness crash: the check below reports it.
+            let fresh = true;
+            try {
+                await page.waitFor(
+                    `document.querySelector("#homeView .home-rail-set .home-rail-card") !== window.__preSurpriseCard`,
+                    3000);
+            } catch (e) {
+                fresh = false;
+            }
+            const replay = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector("#homeView .home-rail-set .home-rail-card");
+                return {
+                    entrance: card.getAnimations()
+                        .filter((a) => a instanceof CSSAnimation)
+                        .map((a) => a.animationName)
+                };
+            })())`));
+            replay.fresh = fresh;
             await page.waitFor(
                 `(document.querySelector("#homeView .home-notice") || {}).textContent?.indexOf("AI key") !== -1`,
                 5000);
@@ -952,7 +1438,10 @@ const TESTS = [
                 check("the press stays on Home", d.visible, d.visible),
                 check("the notice points at Settings", d.notice.indexOf("open Settings") !== -1, d.notice),
                 check("the prepared set stays on screen", d.cards === 24 && d.busy === 0,
-                    d.cards + " cards, " + d.busy + " skeletons")
+                    d.cards + " cards, " + d.busy + " skeletons"),
+                check("the press replays the staggered card entrance",
+                    replay.fresh && replay.entrance.indexOf("cardIn") !== -1,
+                    (replay.fresh ? "fresh node, " : "same node, ") + replay.entrance.join(","))
             ];
         }
     },
@@ -1123,6 +1612,246 @@ const TESTS = [
         }
     },
     {
+        name: "card menu files a card without starring it",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const menu = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("cardMenu");
+                return {
+                    open: !!el,
+                    pairs: el ? [...el.querySelectorAll(".card-menu-item[data-collection]")].map(button => ({
+                        id: button.dataset.collection,
+                        name: (button.querySelector(".card-menu-name") || {}).textContent || "",
+                        pressed: button.getAttribute("aria-pressed")
+                    })) : [],
+                    checked: el ? [...el.querySelectorAll('.card-menu-item[aria-pressed="true"]')]
+                        .map(button => button.dataset.collection) : [],
+                    createOpen: !!el && !!el.querySelector(".card-menu-create input"),
+                    error: ((el && el.querySelector(".card-menu-error")) || {}).textContent || "",
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            const card = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.querySelector('#movieGrid .movie-card[data-movie-id="157336"]');
+                const save = el.querySelector("[data-card-save]");
+                const fav = el.querySelector("[data-card-favorite]");
+                return {
+                    savePressed: save.getAttribute("aria-pressed"),
+                    favPressed: fav.getAttribute("aria-pressed")
+                };
+            })())`));
+
+            const setInput = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+
+            const before = await card();
+
+            // Right-click the poster: the menu opens and the detail stays shut.
+            const hit = await rightClickAt(page, '#movieGrid .movie-card[data-movie-id="157336"]');
+            await page.waitFor('!!document.getElementById("cardMenu")');
+            const opened = await menu();
+
+            // Tick Neon Noir. The card was unsaved, so this saves it first.
+            await page.evaluate(`document.querySelector('.card-menu-item[data-collection="1"]').click(); true`);
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
+            const filed = await menu();
+            const afterFile = await card();
+
+            // Escape closes the menu without opening the card.
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("cardMenu")');
+            const closed = await menu();
+
+            // The new row is in My Lists and not starred.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+            await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
+            const row = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const row = document.querySelector('#libraryQueue .lib-qcard[data-id="movie:157336"]');
+                return {
+                    inQueue: !!row,
+                    favorite: !!row && !!row.querySelector(".lib-pill.favorite")
+                };
+            })())`));
+
+            // Back to the grid; the ellipsis opens the same menu.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const menuHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-menu]');
+            await page.waitFor('!!document.getElementById("cardMenu")');
+            await page.evaluate(`document.querySelector("[data-card-menu-new]").click(); true`);
+            await page.waitFor('!!document.querySelector(".card-menu-create input")');
+            await setInput(".card-menu-create input", "Weekend Rewatch");
+            await page.evaluate(`document.querySelector(".card-menu-create button[type=submit]").click(); true`);
+            await page.waitFor("window.__preview.stats().collectionSaves >= 1");
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
+            const created = await menu();
+            const createdShelf = created.pairs.find((pair) => pair.name === "Weekend Rewatch");
+
+            // Both shelves are in Favorites and hold the card.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
+            await page.waitFor('!document.getElementById("favoritesView").classList.contains("hidden")');
+            const lanes = JSON.parse(await page.evaluate(`JSON.stringify({
+                neon: !!document.querySelector('#lane-1 [data-id="movie:157336"]'),
+                created: [...document.querySelectorAll("#favoritesLanes [data-lane]")]
+                    .some(lane => lane.querySelector('[data-id="movie:157336"]')
+                        && (lane.querySelector(".fav-lane-title") || {}).textContent.indexOf("Weekend Rewatch") >= 0)
+            })`));
+
+            return [
+                check("a real right-click lands on the card", hit.hit, hit.hit),
+                check("right-click opens the collection menu without the detail",
+                    opened.open && !opened.detailOpen && opened.pairs.length === 4,
+                    opened.open + " / detail " + opened.detailOpen + " / " + opened.pairs.length),
+                check("ticking a shelf saves an unstarred card first",
+                    afterFile.savePressed === "true" && afterFile.favPressed === "false",
+                    afterFile.savePressed + " / " + afterFile.favPressed),
+                check("the card is in My Lists but not starred",
+                    row.inQueue && !row.favorite, row.inQueue + " / " + row.favorite),
+                check("the menu paints the shelf as ticked",
+                    filed.checked.indexOf("1") >= 0, filed.checked.join(",")),
+                check("Escape closes the menu without opening the detail",
+                    !closed.open && !closed.detailOpen, closed.open + " / " + closed.detailOpen),
+                check("the ellipsis opens the same menu",
+                    menuHit.hit && created.createOpen === false, menuHit.hit + " / " + created.createOpen),
+                check("the inline create adds a shelf and files the card",
+                    !!createdShelf && createdShelf.pressed === "true"
+                        && created.checked.indexOf(createdShelf.id) >= 0 && !created.error,
+                    createdShelf ? createdShelf.pressed + " / " + created.checked.join(",") : "missing"),
+                check("Favorites shows the card under the ticked and created shelves",
+                    lanes.neon && lanes.created, lanes.neon + " / " + lanes.created)
+            ];
+        }
+    },
+    {
+        name: "home rail cards open the collection menu",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            const controls = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rails = [...document.querySelectorAll("#homeView .home-rail")];
+                return {
+                    rails: rails.length,
+                    cards: rails.map(rail => rail.querySelectorAll(".home-rail-card:not(.skeleton-card)").length),
+                    menus: rails.map(rail => rail.querySelectorAll("[data-card-menu]").length)
+                };
+            })())`));
+
+            const menu = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("cardMenu");
+                return {
+                    open: !!el,
+                    names: el ? [...el.querySelectorAll(".card-menu-item[data-collection] .card-menu-name")]
+                        .map(node => node.textContent) : [],
+                    pressed: el ? [...el.querySelectorAll(".card-menu-item[data-collection]")]
+                        .map(node => node.getAttribute("aria-pressed")) : [],
+                    detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                };
+            })())`));
+
+            // Hovering a rail holds its flow, so the card cannot slide out from
+            // under the pointer between the hit test and the right-click.
+            const railBox = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const r = document.querySelector('#homeView .home-rail[data-rail="movie"]')
+                    .getBoundingClientRect();
+                return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+            })())`));
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved", x: railBox.x, y: railBox.y, button: "none", buttons: 0
+            });
+            await page.evaluate(`new Promise(resolve => setTimeout(resolve, 120))`);
+
+            // The visible part of a looping rail may be any copy, so pick the
+            // first unsaved card the pointer can actually reach inside the
+            // shelf: clicking its shelf must save a plain row, not just toggle.
+            const target = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const rail = document.querySelector('#homeView .home-rail[data-rail="movie"]');
+                const bounds = rail.getBoundingClientRect();
+                const cards = [...rail.querySelectorAll(".home-rail-card:not(.skeleton-card)")];
+                const card = cards.find((node) => {
+                    const save = node.querySelector("[data-card-save]");
+                    if (!save || save.getAttribute("aria-pressed") !== "false") return false;
+                    const r = node.getBoundingClientRect();
+                    const x = r.left + r.width / 2;
+                    const y = r.top + r.height / 2;
+                    if (x < bounds.left + r.width / 2 || x > bounds.right - r.width / 2) return false;
+                    if (y < bounds.top || y > bounds.bottom) return false;
+                    const hit = document.elementFromPoint(x, y);
+                    return !!hit && (hit === node || node.contains(hit));
+                });
+                if (!card) return { found: false };
+                const r = card.getBoundingClientRect();
+                return {
+                    found: true,
+                    id: card.dataset.movieId,
+                    x: Math.round(r.left + r.width / 2),
+                    y: Math.round(r.top + r.height / 2),
+                    copy: [...rail.querySelectorAll(".home-rail-set")]
+                        .indexOf(card.closest(".home-rail-set"))
+                };
+            })())`));
+
+            if (target.found) await rightClickPoint(page, target.x, target.y);
+            let opened = await menu();
+            if (target.found && !opened.open) {
+                try {
+                    await page.waitFor('!!document.getElementById("cardMenu")', 2000);
+                    opened = await menu();
+                } catch (err) {
+                    opened = await menu();
+                }
+            }
+
+            // Tick the first shelf: the card is unsaved, so this files it as a
+            // plain save, the same way the browse grid's menu does.
+            let filed = opened;
+            let filedStats = null;
+            if (opened.open) {
+                await page.evaluate(
+                    `document.querySelector('.card-menu-item[data-collection]').click(); true`);
+                try {
+                    await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1", 2000);
+                } catch (err) { /* asserted below */ }
+                filedStats = await page.stats();
+                filed = await menu();
+            }
+
+            await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.evaluate(`new Promise(resolve => setTimeout(resolve, 80))`);
+            const closed = await menu();
+
+            return [
+                check("every Home rail card carries the save controls",
+                    controls.rails === 4
+                        && controls.cards.every((count, index) => count > 0
+                            && controls.menus[index] === count),
+                    JSON.stringify(controls)),
+                check("right-click on a Home card lands on the card",
+                    target.found && !opened.detailOpen,
+                    JSON.stringify(target) + " / detail " + opened.detailOpen),
+                check("right-click on a Home card opens the collection menu",
+                    target.found && opened.open && opened.names.length === 4,
+                    opened.open + " / " + opened.names.length + " / copy "
+                        + (target.copy === undefined ? "?" : target.copy)),
+                check("a Home card's menu files an unstarred save",
+                    filed.pressed[0] === "true" && !!filedStats && filedStats.librarySaves >= 1,
+                    filed.pressed.join(",") + " / saved "
+                        + (filedStats ? filedStats.librarySaves : "?")
+                        + " / " + target.id),
+                check("Escape closes the Home card menu", !closed.open, closed.open)
+            ];
+        }
+    },
+    {
         name: "sidebar switches all four forms",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -1160,6 +1889,119 @@ const TESTS = [
             const book = await page.dom();
             results.push(check("book meta carries the author", /Tolkien|Herbert|Fitzgerald/.test(book.meta.join(" ")),
                 book.meta[0]));
+
+            return results;
+        }
+    },
+    {
+        name: "account pill: John sits in every page's top-right corner",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            const results = [];
+
+            const probe = async (selector, label) => {
+                const d = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                    const pill = document.querySelector(${JSON.stringify(selector)});
+                    if (!pill) return { found: false };
+                    const rect = pill.getBoundingClientRect();
+                    const bar = pill.closest(".app-header, .topbar");
+                    const barRect = bar ? bar.getBoundingClientRect() : null;
+                    const name = pill.querySelector(".avatar-name");
+                    const avatar = pill.querySelector(".avatar");
+                    const caret = pill.querySelector(".avatar-caret");
+                    const search = document.querySelector(".app-header .search-bar");
+                    return {
+                        found: true,
+                        visible: rect.width > 0 && rect.height > 0,
+                        name: name ? name.textContent.trim() : "",
+                        initial: avatar ? avatar.textContent.trim() : "",
+                        caret: caret ? caret.textContent.trim() : "",
+                        rightGap: barRect ? Math.round(barRect.right - rect.right) : null,
+                        centerGap: barRect
+                            ? Math.round((rect.top + rect.height / 2) - (barRect.top + barRect.height / 2))
+                            : null,
+                        searchGap: search
+                            ? Math.round(rect.left - search.getBoundingClientRect().right)
+                            : null
+                    };
+                })())`));
+
+                results.push(check(label + ": John pill is visible",
+                    d.found === true && d.visible === true, d.found ? "visible" : "missing"));
+                results.push(check(label + ": avatar J, name John, caret",
+                    d.initial === "J" && d.name === "John" && d.caret === "▾",
+                    d.initial + " / " + d.name + " / " + d.caret));
+                results.push(check(label + ": pill sits at the top-right",
+                    d.rightGap !== null && d.rightGap >= 0 && d.rightGap < 40
+                        && d.centerGap !== null && Math.abs(d.centerGap) <= 6,
+                    d.rightGap + "px right / " + d.centerGap + "px from centre"));
+                if (d.searchGap !== null) {
+                    results.push(check(label + ": pill clears the search bar",
+                        d.searchGap >= 0, d.searchGap + "px clear"));
+                }
+            };
+
+            await page.settle();
+
+            // The app header is shared by Home, the four forms, My Lists and
+            // Favorites; My Music keeps its own top bar with the same pill.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "home");
+
+            for (const form of ["movie", "music", "book", "game"]) {
+                await page.selectForm(form);
+                await probe(".app-header .avatar-btn", form);
+            }
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "my lists");
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
+            await page.waitFor(`!document.getElementById("favoritesView").classList.contains("hidden")`);
+            await probe(".app-header .avatar-btn", "favorites");
+
+            // On a narrow window the label folds away (the music bar already
+            // does this below 1040px) and the avatar still clears the search
+            // bar instead of colliding with it or the page title.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
+            await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
+            await page.resize(600, 800);
+            // The emulated viewport lands before media-dependent styles do;
+            // let the next frames settle, like measureGrid does for the ladder.
+            await page.evaluate(`(async () => {
+                for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(r));
+                return true;
+            })()`);
+            const narrow = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const pill = document.querySelector(".app-header .avatar-btn");
+                const search = document.querySelector(".app-header .search-bar");
+                const name = pill.querySelector(".avatar-name");
+                const rect = pill.getBoundingClientRect();
+                const searchRect = search.getBoundingClientRect();
+                const header = document.querySelector(".app-header").getBoundingClientRect();
+                return {
+                    visible: rect.width > 0 && rect.height > 0,
+                    nameHidden: getComputedStyle(name).display === "none",
+                    rightGap: Math.round(header.right - rect.right),
+                    centerGap: Math.round((rect.top + rect.height / 2) - (header.top + header.height / 2)),
+                    searchGap: Math.round(rect.left - searchRect.right),
+                    overflow: Math.max(0,
+                        document.documentElement.scrollWidth - document.documentElement.clientWidth)
+                };
+            })())`));
+            await page.resetViewport();
+            results.push(check("600px: the pill keeps its place and folds the name",
+                narrow.visible && narrow.nameHidden && narrow.rightGap >= 0 && narrow.rightGap < 40
+                    && Math.abs(narrow.centerGap) <= 6 && narrow.searchGap >= 0,
+                narrow.rightGap + "px right / " + narrow.searchGap + "px clear / name hidden "
+                    + narrow.nameHidden));
+            results.push(check("600px: the header never overflows", narrow.overflow === 0, narrow.overflow));
+
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="mymusic"]').click(); true`);
+            await page.waitFor(`!document.getElementById("myMusicView").classList.contains("hidden")`);
+            await probe(".mymusic-view .avatar-btn", "my music");
 
             return results;
         }
@@ -1289,6 +2131,35 @@ const TESTS = [
         }
     },
     {
+        name: "double-clicking a form clears the search and returns to trending",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.search("Inception");
+            const searched = await page.dom();
+
+            // Two clicks on the same entry inside the one-second window.
+            await page.evaluate(`(() => {
+                const nav = document.querySelector('#sidebarNav [data-domain="movie"]');
+                nav.click();
+                nav.click();
+                return true;
+            })()`);
+            await page.waitFor(`window.__preview.stats().kind === "trending"
+                && window.__preview.stats().query === ""`);
+            await page.settle();
+            const d = await page.dom();
+            const input = await page.evaluate(`document.getElementById("searchInput").value`);
+
+            return [
+                check("the search narrowed the grid first", searched.cards === 1, searched.cards),
+                check("the double-click drops the query", input === "", input),
+                check("the grid is back on trending",
+                    d.title === "Trending Movies" && d.cards === 6, d.title + " / " + d.cards)
+            ].concat(artworkInvariants(d));
+        }
+    },
+    {
         name: "an open detail survives form switches and Settings",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -1408,7 +2279,7 @@ const TESTS = [
                 credits: document.querySelectorAll("#songView .credit-row").length,
                 lyrics: document.querySelectorAll("#songView .lyrics-line").length,
                 related: document.querySelectorAll("#songView .related-row").length,
-                relatedArt: document.querySelectorAll("#songView .related-img:not(.hidden)").length,
+                relatedArt: document.querySelectorAll("#songView .related-img").length,
                 relatedLoaded: Array.prototype.filter.call(
                     document.querySelectorAll("#songView .related-img"),
                     function (img) { return img.naturalWidth > 0; }).length,
@@ -1436,9 +2307,20 @@ const TESTS = [
                 paletteChips: document.querySelectorAll("#songView .song-palette .palette-chip").length,
                 headPlay: document.querySelectorAll("#songView .t-head .song-action-primary").length,
                 headGenius: document.querySelectorAll("#songView .t-head a.song-action").length,
+                actionOrder: [...document.querySelectorAll("#songView .song-actions > .song-action")]
+                    .map(function (el) {
+                        return el.tagName === "A" ? "genius" : (el.dataset.action || "?");
+                    }),
+                saveText: document.querySelector('#songView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#songView [data-action="collections"].active'),
+                hasPlaylist: document.querySelectorAll('#songView [data-action="playlist"]').length,
                 overflow: Math.max(0, document.getElementById("songView").scrollWidth
                     - document.getElementById("songView").clientWidth)
             })`));
+
+            // Rumours is not seeded in My Lists, so the Collections action starts
+            // unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#songView");
 
             await page.evaluate(`document.querySelector('#songView [data-action="credits"]').click(); true`);
             const creditsOpen = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1450,6 +2332,25 @@ const TESTS = [
             const aboutOpen = JSON.parse(await page.evaluate(`JSON.stringify({
                 expanded: document.querySelector("#songView .about-body").classList.contains("expanded"),
                 label: document.querySelector('#songView [data-action="about"]').textContent.trim()
+            })`));
+
+            // The primary action looks the title up in local_song. The preview
+            // index is empty, so it must report the miss, not start the old
+            // silent demo timer or show an unmocked-command error.
+            await page.evaluate(`(async () => {
+                const button = document.querySelector('#songView [data-action="play-local"]');
+                for (let attempt = 0; attempt < 20; attempt++) {
+                    button.click();
+                    const note = document.querySelector("#songView .song-local-note");
+                    if (note && note.textContent.indexOf("still loading") === -1) return true;
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                }
+                return false;
+            })()`);
+            const localLookup = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.querySelector('#songView [data-action="play-local"]').textContent.trim(),
+                note: ((document.querySelector("#songView .song-local-note") || {}).textContent || "").trim(),
+                picker: document.querySelectorAll("#songView .song-local-choice").length
             })`));
 
             await page.evaluate(`document.querySelector('#songView [data-action="back"]').click(); true`);
@@ -1468,7 +2369,7 @@ const TESTS = [
                     d.title + " / " + d.artist),
                 check("detail streams the hero artwork", d.artShown, d.artShown),
                 check("credits rows rendered", d.credits >= 2, d.credits),
-                check("dummy lyrics render with timings", d.lyrics >= 6, d.lyrics),
+                check("lyrics stream in from the LRCLIB lookup", d.lyrics === 8, d.lyrics),
                 check("related rail resolves rows", d.related === 5, d.related),
                 check("related rail paints a thumbnail per row",
                     d.relatedArt === 5 && d.relatedLoaded === 5,
@@ -1498,9 +2399,25 @@ const TESTS = [
                     d.tiles === 7, d.tiles),
                 check("details tile shows the three palette swatches",
                     d.paletteChips === 3, d.paletteChips),
-                check("identity tile carries the Play pill and Genius link",
+                check("identity tile carries the local-play pill and Genius link",
                     d.headPlay === 1 && d.headGenius === 1,
                     d.headPlay + "/" + d.headGenius),
+                check("identity actions run play, save, favorite, collections, Genius",
+                    d.actionOrder.join(",") === "play-local,watchlist,favorite,collections,genius"
+                        && d.saveText === "+ Save" && d.hasPlaylist === 0,
+                    d.actionOrder.join(",") + " / " + d.saveText + " / playlists " + d.hasPlaylist),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
+                check("the primary action searches My Music and reports a miss",
+                    localLookup.label.indexOf("Play") !== -1
+                        && localLookup.label.indexOf("local") === -1
+                        && localLookup.note.indexOf("Not found in My Music") !== -1
+                        && localLookup.picker === 0,
+                    localLookup.label + " / " + localLookup.note + " / choices " + localLookup.picker),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("back returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Music", back.cards + " / " + back.title)
@@ -1552,12 +2469,20 @@ const TESTS = [
                 broken: [...document.querySelectorAll("#movieView img")]
                     .filter(i => i.getAttribute("src") && i.complete && i.naturalWidth === 0).length,
                 trailerButton: !!document.querySelector('#movieView [data-action="trailer"]'),
+                myMoviesButton: !!document.querySelector('#movieView [data-action="my-movies"]'),
+                myMoviesPressed: document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed"),
+                collectionsActive: !!document.querySelector('#movieView [data-action="collections"].active'),
                 tmdb: [...document.querySelectorAll("#movieView a.movie-action")]
                     .map(a => a.href).filter(h => h.indexOf("themoviedb.org") !== -1).length,
                 actions: document.querySelectorAll("#movieView .movie-action").length,
                 overflow: Math.max(0, document.getElementById("movieView").scrollWidth
                     - document.getElementById("movieView").clientWidth)
             })`));
+
+            // Inception is seeded in Neon Noir, so the Collections action is lit
+            // and its menu paints that shelf as ticked. Escape closes the menu
+            // and leaves the detail open.
+            const menu = await collectionMenuOn(page, "#movieView");
 
             // The saved row *is* the watchlist membership (storage has no
             // separate flag), so the first click removes the row and the second
@@ -1575,6 +2500,16 @@ const TESTS = [
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#movieView [data-action="watchlist"]').getAttribute("aria-pressed"),
                 text: document.querySelector('#movieView [data-action="watchlist"]').textContent.trim()
+            })`));
+
+            // My Movies is a second, independent library: the pill writes an
+            // unlinked catalogue row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#movieView [data-action="my-movies"]').click(); true`);
+            await page.waitFor(`document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed") === "true"`);
+            const myMovies = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#movieView [data-action="my-movies"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#movieView [data-action="my-movies"]').textContent.trim(),
+                disabled: document.querySelector('#movieView [data-action="my-movies"]').disabled
             })`));
 
             // The trailer plays in-page: the button opens an embedded YouTube
@@ -1624,6 +2559,20 @@ const TESTS = [
                 title: document.getElementById("sectionTitle").textContent
             })`));
 
+            // The pill wrote a real row: My Movies paints it as a title waiting
+            // for a video, so the link actions are the next step.
+            await page.evaluate(`document.querySelector('#sidebarNav [data-nav="mymovies"]').click(); true`);
+            await page.waitFor(`!document.getElementById("myMoviesView").classList.contains("hidden")
+                && !!document.querySelector('#myMoviesView .mm-card[data-movie="tmdb:27205"]')`);
+            const shelf = JSON.parse(await page.evaluate(`JSON.stringify((function () {
+                var card = document.querySelector('#myMoviesView .mm-card[data-movie="tmdb:27205"]');
+                return {
+                    title: (card.querySelector(".mm-card-title") || {}).textContent.trim(),
+                    state: card.dataset.state,
+                    meta: (card.querySelector(".mm-card-meta") || {}).textContent.trim()
+                };
+            })())`));
+
             return [
                 check("clicking a movie card opens the detail view",
                     d.browseHidden && d.movieVisible, d.browseHidden + "/" + d.movieVisible),
@@ -1656,9 +2605,13 @@ const TESTS = [
                     d.visiblePlaceholders + " placeholders / " + d.broken + " broken"),
                 check("every queued image was emitted", stats.movieDetailArtEmitted === 17,
                     stats.movieDetailArtEmitted),
-                check("identity carries trailer, watchlist, favorite and TMDB actions",
-                    d.trailerButton && d.tmdb === 1 && d.actions === 4,
-                    d.trailerButton + " / " + d.tmdb + " / " + d.actions),
+                check("identity carries trailer, my-movies, save, favorite, collections and TMDB actions",
+                    d.trailerButton && d.myMoviesButton && d.tmdb === 1 && d.actions === 6,
+                    d.trailerButton + " / " + d.myMoviesButton + " / " + d.actions),
+                check("the my-movies pill adds an unlinked row and locks itself",
+                    myMovies.pressed === "true" && myMovies.text.indexOf("In My Movies") !== -1
+                        && myMovies.disabled,
+                    myMovies.pressed + " / " + myMovies.text + " / disabled " + myMovies.disabled),
                 check("the trailer opens an in-page YouTube embed",
                     trailer.overlay && trailer.dialog === "dialog" && trailer.lightbox === "true"
                         && trailer.src.indexOf("youtube.com/embed/preview") !== -1
@@ -1671,17 +2624,27 @@ const TESTS = [
                 check("Escape closes the player and stays on the detail",
                     trailerClosed === true, trailerClosed),
                 check("watchlist toggles off, then back on and says so",
-                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Watchlist") !== -1
+                    watchlistOff.pressed === "false" && watchlistOff.text.indexOf("+ Save") !== -1
                         && watchlist.pressed === "true"
-                        && watchlist.text.indexOf("In watchlist") !== -1,
+                        && watchlist.text.indexOf("Saved") !== -1,
                     watchlistOff.text + " → " + watchlist.text),
+                check("the Collections action opens the shelf menu in place",
+                    d.collectionsActive && menu.shelves === 4 && menu.pressed.indexOf("1") >= 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("detail view does not overflow horizontally", d.overflow === 0, d.overflow),
                 check("a similar card opens that film in the same view",
                     related.title === relatedTitle && related.generation === firstGen + 1,
                     related.title + " / gen " + related.generation),
                 check("Escape returns to the intact card grid",
                     back.cards === 6 && back.title === "Trending Movies",
-                    back.cards + " / " + back.title)
+                    back.cards + " / " + back.title),
+                check("the catalogue row opens My Movies waiting for a video",
+                    shelf.title === "Inception" && shelf.state === "unlinked"
+                        && shelf.meta.indexOf("Not linked") !== -1,
+                    shelf.title + " / " + shelf.state + " / " + shelf.meta)
             ].concat(shapes);
         }
     },
@@ -1714,6 +2677,10 @@ const TESTS = [
                 tiles: document.querySelectorAll("#bookView .book-bento > .book-tile").length,
                 actions: document.querySelectorAll("#bookView .book-action").length,
                 sampleButton: !!document.querySelector('#bookView [data-action="sample"]'),
+                myBooksButton: !!document.querySelector('#bookView [data-action="my-books"]'),
+                myBooksPressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
+                saveText: document.querySelector('#bookView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#bookView [data-action="collections"].active'),
                 coverArt: document.querySelectorAll("#bookView .book-cover-img:not(.hidden)").length,
                 authorArt: document.querySelectorAll("#bookView .book-author-img:not(.hidden)").length,
                 editionArt: document.querySelectorAll("#bookView .book-edition-img:not(.hidden)").length,
@@ -1729,6 +2696,20 @@ const TESTS = [
                 overflow: Math.max(0, document.getElementById("bookView").scrollWidth
                     - document.getElementById("bookView").clientWidth)
             })`));
+
+            // My Books is a second, independent library: the pill writes the
+            // row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#bookView [data-action="my-books"]').click(); true`);
+            await page.waitFor(`document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed") === "true"`);
+            const myBooks = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#bookView [data-action="my-books"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#bookView [data-action="my-books"]').textContent.trim(),
+                disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
+            })`));
+
+            // The Lord of the Rings is not seeded in My Lists, so the Collections
+            // action starts unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#bookView");
 
             // Browse sample opens the Internet Archive reader in an overlay;
             // Escape closes the reader without leaving the detail.
@@ -1792,8 +2773,19 @@ const TESTS = [
                     d.editions + " / " + d.expenses),
                 check("similar rail renders", d.similar === 5, d.similar),
                 check("detail lays out as seven bento tiles", d.tiles === 7, d.tiles),
-                check("identity carries sample, want-to-read, favorite and Open Library actions",
-                    d.sampleButton && d.actions === 4, d.sampleButton + " / " + d.actions),
+                check("identity carries sample, my-books, save, favorite, collections and Open Library actions",
+                    d.sampleButton && d.myBooksButton && d.actions === 6 && d.saveText === "+ Save",
+                    d.sampleButton + " / " + d.actions + " / " + d.saveText),
+                check("the my-books pill adds the row and locks itself",
+                    myBooks.pressed === "true" && myBooks.text.indexOf("In My Books") !== -1
+                        && myBooks.disabled,
+                    myBooks.pressed + " / " + myBooks.text + " / disabled " + myBooks.disabled),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
                 check("cover streams into its slot", d.coverArt === 1, d.coverArt),
                 check("the author photo paints the byline and the author tile", d.authorArt === 2, d.authorArt),
                 check("every covered edition streams into its slot", d.editionArt === 3, d.editionArt),
@@ -1859,6 +2851,8 @@ const TESTS = [
                 related: document.querySelectorAll("#gameView .game-rel-card").length,
                 relatedKicker: ((document.querySelector("#gameView .game-related .game-kicker") || {}).textContent || "").trim(),
                 actions: document.querySelectorAll("#gameView .game-action").length,
+                saveText: document.querySelector('#gameView [data-action="watchlist"]').textContent.trim(),
+                collectionsActive: !!document.querySelector('#gameView [data-action="collections"].active'),
                 recordLink: [...document.querySelectorAll("#gameView a")]
                     .filter(a => a.href.indexOf("thegamesdb.net") !== -1).length,
                 boxartArt: document.querySelectorAll("#gameView .game-cover-img:not(.hidden)").length,
@@ -1878,11 +2872,26 @@ const TESTS = [
                     - document.getElementById("gameView").clientWidth)
             })`));
 
-            // The save pills toggle locally, like the other detail views.
+            // Minecraft is not seeded in My Lists, so the Collections action
+            // starts unlit and its menu paints every shelf unticked.
+            const menu = await collectionMenuOn(page, "#gameView");
+
+            // The save pill writes to the library store, not local state.
             await page.evaluate(`document.querySelector('#gameView [data-action="watchlist"]').click(); true`);
             const watchlist = JSON.parse(await page.evaluate(`JSON.stringify({
                 pressed: document.querySelector('#gameView [data-action="watchlist"]').getAttribute("aria-pressed"),
                 text: document.querySelector('#gameView [data-action="watchlist"]').textContent.trim()
+            })`));
+
+            // My Games is a second, independent library: the pill writes the
+            // row and locks itself once the index owns it.
+            await page.evaluate(`document.querySelector('#gameView [data-action="my-games"]').click(); true`);
+            await page.waitFor(`document.querySelector('#gameView [data-action="my-games"]').getAttribute("aria-pressed") === "true"`);
+            const myGames = JSON.parse(await page.evaluate(`JSON.stringify({
+                pressed: document.querySelector('#gameView [data-action="my-games"]').getAttribute("aria-pressed"),
+                text: document.querySelector('#gameView [data-action="my-games"]').textContent.trim(),
+                disabled: document.querySelector('#gameView [data-action="my-games"]').disabled,
+                listPressed: document.querySelector('#gameView [data-action="watchlist"]').getAttribute("aria-pressed")
             })`));
 
             // A screenshot opens the in-view lightbox; Escape closes the
@@ -1973,8 +2982,9 @@ const TESTS = [
                 check("the related rail labels itself as same-series",
                     d.related === 4 && d.relatedKicker === "Same series",
                     d.related + " / " + d.relatedKicker),
-                check("hero carries trailer, watchlist, favorite and record actions",
-                    d.actions === 4 && d.recordLink >= 1, d.actions + " / " + d.recordLink),
+                check("hero carries save, collections, my games, trailer and record actions",
+                    d.actions === 6 && d.recordLink >= 1 && d.saveText === "+ Save",
+                    d.actions + " / " + d.recordLink + " / " + d.saveText),
                 check("boxart and fanart stream into their slots",
                     d.boxartArt === 1 && d.heroArt === 1, d.boxartArt + " / " + d.heroArt),
                 check("every screenshot streams into its slot", d.stillArt === 3, d.stillArt),
@@ -1987,9 +2997,19 @@ const TESTS = [
                     d.visiblePlaceholders + " placeholders / " + d.broken + " broken"),
                 check("every queued image was emitted", stats.gameDetailArtEmitted === 9,
                     stats.gameDetailArtEmitted),
-                check("watchlist toggles on and says so",
-                    watchlist.pressed === "true" && watchlist.text.indexOf("In My Lists") !== -1,
+                check("save toggles on and says so",
+                    watchlist.pressed === "true" && watchlist.text.indexOf("Saved") !== -1,
                     watchlist.pressed + " / " + watchlist.text),
+                check("the Collections action opens the shelf menu in place",
+                    !d.collectionsActive && menu.shelves === 4 && menu.pressed.length === 0
+                        && menu.anchored && menu.viewVisible && menu.closed,
+                    d.collectionsActive + " / " + menu.shelves + " / ["
+                        + menu.pressed.join(",") + "] / anchored " + menu.anchored
+                        + " / detail " + menu.closed),
+                check("the my-games pill adds the row and locks itself",
+                    myGames.pressed === "true" && myGames.text.indexOf("In My Games") !== -1
+                        && myGames.disabled && myGames.listPressed === "true",
+                    myGames.pressed + " / " + myGames.text + " / " + myGames.disabled),
                 check("a screenshot opens the lightbox with the same image",
                     lightbox.open && lightbox.src.indexOf("data:image/svg") === 0
                         && lightbox.caption.indexOf("Screenshot 1") !== -1,
@@ -2299,6 +3319,167 @@ const TESTS = [
     },
 
     {
+        name: "my music: the floating player follows the transport",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            const floated = async () => JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const el = document.getElementById("mini-player");
+                if (!el) return { present: false };
+                const r = el.getBoundingClientRect();
+                const grip = el.querySelector(".mini-grip");
+                return {
+                    present: true,
+                    corner: el.classList.contains("is-corner"),
+                    left: Math.round(r.left),
+                    top: Math.round(r.top),
+                    inside: r.left >= 0 && r.top >= 0
+                        && r.right <= window.innerWidth + 0.5
+                        && r.bottom <= window.innerHeight + 0.5,
+                    viz: !!el.querySelector("canvas.mini-viz"),
+                    cover: !!el.querySelector("img.mini-media"),
+                    grip: grip ? (() => {
+                        const g = grip.getBoundingClientRect();
+                        return { x: Math.round(g.x + g.width / 2), y: Math.round(g.y + g.height / 2) };
+                    })() : null
+                };
+            })())`));
+
+            const playback = () => page.evaluate(
+                `document.getElementById("play-btn").getAttribute("aria-pressed")`);
+
+            // Play a track in My Music, then leave the page the normal way.
+            await click('#sidebarNav [data-nav="mymusic"]');
+            await page.waitFor(
+                '!document.getElementById("myMusicView").classList.contains("hidden")');
+            await click("#myMusicView .recent-row");
+            await page.waitFor('document.getElementById("seek").max > 0');
+            const whileOpen = await floated();
+
+            await click('#sidebarNav [data-domain="movie"]');
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            const arrived = await floated();
+
+            // Drag it by the grip with a real pointer, then release.
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mousePressed", x: arrived.grip.x, y: arrived.grip.y,
+                button: "left", buttons: 1, clickCount: 1
+            });
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseMoved", x: 1180, y: 820,
+                button: "left", buttons: 1
+            });
+            await page.send("Input.dispatchMouseEvent", {
+                type: "mouseReleased", x: 1180, y: 820,
+                button: "left", buttons: 0, clickCount: 1
+            });
+            await page.waitFor(
+                '!document.getElementById("mini-player").classList.contains("is-corner")');
+            const dragged = await floated();
+
+            // A narrow window must not strand the panel off-screen.
+            await page.resize(640);
+            await page.waitFor(`(() => {
+                const el = document.getElementById("mini-player");
+                const r = el.getBoundingClientRect();
+                return r.right <= window.innerWidth + 0.5 && r.left >= 0;
+            })()`);
+            const narrow = await floated();
+            await page.resetViewport();
+
+            // The visualizer toggle swaps the spectrum for the cover.
+            await click('#mini-player .mini-tool[aria-label="Hide visualizer"]');
+            await page.waitFor('document.querySelector("#mini-player img.mini-media") !== null');
+            const covered = await floated();
+            await click('#mini-player .mini-tool[aria-label="Show visualizer"]');
+            await page.waitFor('document.querySelector("#mini-player canvas.mini-viz") !== null');
+            const spectated = await floated();
+
+            // Closing with the default switch on pauses the transport.
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+            const stopped = await playback();
+
+            // Settings owns the same switches: recall the window, let closing
+            // keep the music alive, and put the panel back in its corner.
+            await click("#settingsNav");
+            await page.waitFor(
+                '!document.getElementById("settingsView").classList.contains("hidden")');
+            const showDisabled = await page.evaluate(
+                'document.getElementById("showMiniPlayer").disabled');
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            const recalled = await floated();
+
+            await click("#miniStopOnClose");
+            await click('#mini-player .mini-btn[aria-label="Play"]');
+            await page.waitFor('document.getElementById("play-btn").getAttribute("aria-pressed") === "true"');
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+            const keptPlaying = await playback();
+
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            await click("#resetMiniPlayerPosition");
+            await page.waitFor(
+                'document.getElementById("mini-player").classList.contains("is-corner")');
+            const reset = await floated();
+
+            // Leave the shared switches as found for the next test.
+            await click("#miniStopOnClose");
+            await click('#mini-player .mini-tool[aria-label="Close floating player"]');
+            await page.waitFor('document.getElementById("mini-player") === null');
+
+            // Maximize is the way back: the floating window hands control to
+            // the full My Music page and gets out of its way.
+            await click("#showMiniPlayer");
+            await page.waitFor('document.getElementById("mini-player") !== null');
+            await click('#mini-player .mini-tool[aria-label="Open My Music"]');
+            await page.waitFor(`!document.getElementById("myMusicView").classList.contains("hidden")
+                && document.getElementById("mini-player") === null`);
+            const maximized = JSON.parse(await page.evaluate(`JSON.stringify({
+                music: !document.getElementById("myMusicView").classList.contains("hidden"),
+                mini: document.getElementById("mini-player") !== null
+            })`));
+
+            return [
+                check("My Music shows no floating window over its own dock",
+                    whileOpen.present === false, String(whileOpen.present)),
+                check("leaving My Music floats the player in the corner",
+                    arrived.present && arrived.corner && arrived.inside && arrived.viz,
+                    arrived.present + " / corner " + arrived.corner + " / inside " + arrived.inside
+                        + " / viz " + arrived.viz),
+                check("the grip drags the window and keeps it on screen",
+                    dragged.present && !dragged.corner && dragged.inside
+                        && (dragged.left !== arrived.left || dragged.top !== arrived.top),
+                    dragged.left + "," + dragged.top + " / corner " + dragged.corner
+                        + " / inside " + dragged.inside),
+                check("a 640px viewport pulls the window back inside",
+                    narrow.present && narrow.inside, narrow.left + "," + narrow.top
+                        + " / inside " + narrow.inside),
+                check("the visualizer toggle swaps the spectrum for the cover",
+                    covered.cover && !covered.viz && spectated.viz && !spectated.cover,
+                    "cover " + covered.cover + " / viz " + spectated.viz),
+                check("closing stops the music when the switch is on",
+                    stopped === "false", String(stopped)),
+                check("Settings recalls the window and closing keeps music when off",
+                    showDisabled === false && recalled.present && keptPlaying === "true",
+                    "disabled " + showDisabled + " / recalled " + recalled.present
+                        + " / playing " + keptPlaying),
+                check("Reset position returns the window to its corner",
+                    reset.present && reset.corner, reset.left + "," + reset.top),
+                check("maximize returns to My Music and hides the floating window",
+                    maximized.music && !maximized.mini,
+                    maximized.music + " / mini " + maximized.mini)
+            ];
+        }
+    },
+
+    {
         name: "my lists: queue, filters, actions, detail round-trip",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -2336,7 +3517,10 @@ const TESTS = [
                     .map(b => b.dataset.queueForm + ":" + b.getAttribute("aria-pressed")).join(","),
                 favoritesPressed: (document.getElementById("libraryFavoritesOnly") || {getAttribute: () => ""})
                     .getAttribute("aria-pressed"),
-                detailOpen: !document.getElementById("movieView").classList.contains("hidden")
+                detailOpen: !document.getElementById("movieView").classList.contains("hidden"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn")
             })`));
 
             const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
@@ -2419,6 +3603,9 @@ const TESTS = [
                 check("My Lists opens from the sidebar and hides the grid",
                     open.open && open.browseHidden && open.listsActive && open.formActive === 0,
                     open.open + " / " + open.browseHidden + " / " + open.formActive),
+                check("My Lists keeps the search box but not AI or Surprise",
+                    open.search && !open.ai && !open.surprise,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
                 check("rows are newest-save first",
                     open.cards[0].title === "Dune" && open.cards[6].title === "Pulp Fiction",
@@ -2544,6 +3731,9 @@ const TESTS = [
                     .classList.contains("active"),
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]')
                     .classList.contains("active"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
                 overflow: Math.max(0,
                     document.documentElement.scrollWidth - document.documentElement.clientWidth)
             })`));
@@ -2562,6 +3752,9 @@ const TESTS = [
                 confirm: !!document.getElementById("collectionConfirm"),
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
                     .classList.contains("active"),
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
                 detailOpen: !document.getElementById("movieView").classList.contains("hidden")
             })`));
 
@@ -2600,6 +3793,11 @@ const TESTS = [
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
 
+            // A saved row that is not starred can be filed too.
+            await click('#collectionMembers input[data-member="music:5049949"]');
+            await page.waitFor("window.__preview.stats().collectionMemberWrites >= 3");
+            const unstarredFiled = await collection();
+
             // The name is unique per user: the error stays inline on the page.
             await type("#collectionName", "Late-Night Reads");
             await click("#collectionSave");
@@ -2629,6 +3827,8 @@ const TESTS = [
 
             // The renamed shelf and its colour came back to the lanes.
             const afterEdit = await lanes();
+            const unstarredInLane = afterEdit.cards.some(
+                card => card.id === "music:5049949");
 
             // --- a fresh draft: fields save before the checklist unlocks
             await click("#newCollection");
@@ -2677,6 +3877,9 @@ const TESTS = [
                 check("the sidebar Favorites entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
+                check("Favorites keeps the search box but not AI or Surprise",
+                    open.search && !open.ai && !open.surprise,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("every collection renders in creation order, Unfiled last",
                     open.lanes === 5
                         && open.names[0].indexOf("Neon Noir") === 0
@@ -2685,8 +3888,8 @@ const TESTS = [
                         && open.names[3].indexOf("Long Haul") === 0
                         && open.names[4].indexOf("Unfiled") === 0,
                     open.names.join(" | ")),
-                check("filed favorites leave Unfiled empty",
-                    open.unfiled.indexOf("Everything is filed") !== -1, open.unfiled),
+                check("every starred row is filed, so Unfiled is empty",
+                    open.unfiled.indexOf("No starred rows") !== -1, open.unfiled),
                 check("the index lists All, four collections and Unfiled",
                     open.index.length === 6 && open.index[0] === "all"
                         && open.index[5] === "unfiled",
@@ -2714,12 +3917,19 @@ const TESTS = [
                     editing.open && !editing.detailOpen && editing.name === "Neon Noir"
                         && editing.favoritesActive,
                     editing.open + " / " + editing.name),
+                check("a collection keeps My Lists' bar, without AI or Surprise",
+                    editing.search && !editing.ai && !editing.surprise,
+                    editing.search + " / AI " + editing.ai + " / Surprise " + editing.surprise),
                 check("Save renames the shelf and recolours it",
                     renamed.heading === "Chrome Rain"
                         && renamed.blurb === "Neon and wet asphalt.",
                     renamed.heading + " / " + renamed.blurb),
                 check("unfiling a favorite writes immediately",
                     unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("a saved row joins a collection without being starred",
+                    unstarredFiled.checked.indexOf("music:5049949") >= 0
+                        && unstarredInLane,
+                    unstarredFiled.checked.join(",") + " / lane " + unstarredInLane),
                 check("a taken name reports inline, not as a page error",
                     duplicate.error.indexOf("already taken") !== -1,
                     duplicate.error),
@@ -2756,6 +3966,261 @@ const TESTS = [
         }
     },
     {
+        name: "my searches: frozen sets, save, duplicate, replace, update",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settleHome();
+
+            const click = (selector) =>
+                page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const type = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
+            const escape = () => page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+
+            const nav = JSON.parse(await page.evaluate(`JSON.stringify({
+                labels: [...document.querySelectorAll("#sidebarNav [data-nav]")]
+                    .map(node => node.dataset.nav),
+                count: (document.querySelector('#sidebarNav [data-nav="searches"] .nav-count') || {})
+                    .textContent || ""
+            })`));
+            const homeSave = await page.evaluate(
+                '!!document.getElementById("saveHomeSearch")');
+            const genBefore = (await page.stats()).generation;
+
+            // --- the list
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const list = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("searchesView").classList.contains("hidden"),
+                header: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
+                newSearch: !!document.getElementById("newSearch"),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || "",
+                navActive: document.querySelector('#sidebarNav [data-nav="searches"]')
+                    .classList.contains("active"),
+                rows: [...document.querySelectorAll("#savedSearches .search-row")].map(row => ({
+                    name: (row.querySelector(".search-row-name") || {}).textContent || "",
+                    chips: [...row.querySelectorAll(".search-chip")]
+                        .map(chip => chip.textContent.trim()),
+                    thumbs: row.querySelectorAll(".search-row-thumb img").length,
+                    more: (row.querySelector(".search-row-more") || {}).textContent || "",
+                    date: (row.querySelector(".search-row-date") || {}).textContent || ""
+                }))
+            })`));
+
+            // --- one saved set, painted from the frozen shelves
+            await page.evaluate(
+                'document.querySelectorAll("#savedSearches .search-row")[0].click(); true');
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const setPage = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: !document.getElementById("searchSetView").classList.contains("hidden"),
+                listHidden: document.getElementById("searchesView").classList.contains("hidden"),
+                title: (document.querySelector("#searchSetView .searches-title") || {})
+                    .textContent || "",
+                head: !!document.querySelector("#searchSetView #backToSearches"),
+                update: !!document.getElementById("updateResultsBtn"),
+                banner: !!document.querySelector("#searchSetView .snapshot-banner"),
+                header: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                rows: [...document.querySelectorAll("#searchSetView [data-saved-row]")]
+                    .map(row => ({
+                        form: row.dataset.savedRow,
+                        cards: row.querySelectorAll(".home-rail-card").length,
+                        art: [...row.querySelectorAll(".rail-card-art img.poster-img")]
+                            .filter(img => !img.classList.contains("hidden")
+                                && !!img.getAttribute("src")).length
+                    }))
+            })`));
+            const railShape = await shapeInvariants(page, "#searchSetView");
+            const genAfterRead = (await page.stats()).generation;
+            const readStats = await page.stats();
+
+            // --- a frozen card opens the live detail, and Back returns here
+            await page.evaluate(
+                'document.querySelector(\'#searchSetView [data-saved-row="movie"] .home-rail-card\').click(); true');
+            await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
+            const cardDetail = JSON.parse(await page.evaluate(`JSON.stringify({
+                movieOpen: !document.getElementById("movieView").classList.contains("hidden"),
+                setHidden: document.getElementById("searchSetView").classList.contains("hidden"),
+                title: (document.querySelector("#movieView .movie-title") || {}).textContent || ""
+            })`));
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const backToSet = JSON.parse(await page.evaluate(`JSON.stringify({
+                setOpen: !document.getElementById("searchSetView").classList.contains("hidden"),
+                detailHidden: document.getElementById("movieView").classList.contains("hidden")
+            })`));
+
+            // Escape leaves the set for the list, and the list for the grid.
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const backToList = await page.evaluate(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("browseView").classList.contains("hidden")');
+
+            // --- save from a form tab: duplicate, then replace
+            await page.selectForm("movie");
+            const saveEnabled = await page.evaluate(
+                '!document.getElementById("saveBrowseSearch").disabled');
+            await click("#saveBrowseSearch");
+            await page.waitFor('!!document.getElementById("saveSearchDialog")');
+            const dialog = JSON.parse(await page.evaluate(`JSON.stringify({
+                prefill: (document.getElementById("saveSearchName") || {}).value || "",
+                scope: (document.getElementById("saveSearchScope") || {}).textContent || ""
+            })`));
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesDuplicates >= 1");
+            const duplicate = JSON.parse(await page.evaluate(`JSON.stringify({
+                warning: !!document.getElementById("saveSearchWarning"),
+                stillOpen: !!document.getElementById("saveSearchDialog"),
+                entries: window.__preview.stats().savedSearches
+            })`));
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 1");
+            await page.waitFor('!document.getElementById("saveSearchDialog")');
+            const replaced = JSON.parse(await page.evaluate(`JSON.stringify({
+                toast: (document.querySelector(".search-toast") || {}).textContent || "",
+                open: window.__preview.stats().savedSearches,
+                replaces: window.__preview.stats().searchesReplaces
+            })`));
+
+            // --- a new name stores a third entry
+            await click("#saveBrowseSearch");
+            await page.waitFor('!!document.getElementById("saveSearchDialog")');
+            await type("#saveSearchName", "Rainy neon");
+            await click("#saveSearchSubmit");
+            await page.waitFor("window.__preview.stats().searchesSaves >= 2");
+            await page.waitFor('!document.getElementById("saveSearchDialog")');
+            const added = await page.stats();
+
+            // --- update re-runs the query and refreezes in place
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            await page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent === "Rainy neon");
+                row.click();
+                return true;
+            })()`);
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            const genBeforeUpdate = (await page.stats()).generation;
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            // Escape stages: the dialog first, then the page.
+            await escape();
+            await page.waitFor('!document.getElementById("updateSearchDialog")');
+            const afterDialogClose = await page.evaluate(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            await click("#updateSearchDialog .pm-btn-primary");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 2");
+            await page.waitFor(
+                '!!document.querySelector("#searchSetView .searches-notice")');
+            const updated = JSON.parse(await page.evaluate(`JSON.stringify({
+                notice: (document.querySelector("#searchSetView .searches-notice") || {})
+                    .textContent || "",
+                rails: document.querySelectorAll("#searchSetView [data-saved-row]").length,
+                cards: document.querySelectorAll("#searchSetView .home-rail-card").length,
+                generation: window.__preview.stats().generation,
+                updating: window.__preview.stats().searchesReplaces
+            })`));
+
+            const [first, second] = list.rows;
+            return [
+                check("the sidebar keeps My Searches right under Favorites",
+                    nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
+                    nav.labels.join(" | ")),
+                check("the sidebar shows the saved-search count",
+                    nav.count === "2", nav.count),
+                check("Home carries the Save this search control", homeSave === true, homeSave),
+                check("My Searches carries My Lists' bar, without AI or Surprise",
+                    list.open && list.header && !list.ai && !list.surprise
+                        && !list.newSearch && list.navActive,
+                    list.open + " / bar " + list.header + " / AI " + list.ai
+                        + " / Surprise " + list.surprise),
+                check("the list paints one row per saved set with its count",
+                    list.rows.length === 2 && list.count === "2",
+                    list.rows.length + " rows, count " + list.count),
+                check("a Home entry claims four shelves and freezes them",
+                    !!first && first.name === "Dreams and deserts"
+                        && first.chips.indexOf("4 shelves") >= 0
+                        && first.chips.indexOf("frozen") >= 0,
+                    first ? first.name + " / " + first.chips.join(",") : "missing"),
+                check("a tab entry claims one shelf",
+                    !!second && second.chips.indexOf("1 shelf") >= 0,
+                    second ? second.chips.join(",") : "missing"),
+                check("row thumbnails are the saved artwork itself",
+                    !!first && first.thumbs === 3 && first.more === "+3",
+                    first ? first.thumbs + " thumbs, " + first.more : "missing"),
+                check("a saved row is dated",
+                    !!first && /^Saved /.test(first.date), first ? first.date : "missing"),
+                check("opening a saved set paints it from the entry",
+                    setPage.open && setPage.listHidden && setPage.title === "Dreams and deserts"
+                        && setPage.head && setPage.update && setPage.banner && setPage.header
+                        && !setPage.ai,
+                    setPage.title + " / bar " + setPage.header + " / AI " + setPage.ai),
+                check("only the shelves with cards are painted",
+                    setPage.rows.length === 3
+                        && setPage.rows.every(row => row.cards === 2),
+                    setPage.rows.map(row => row.form + ":" + row.cards).join(" ")),
+                check("every frozen card paints its saved artwork",
+                    setPage.rows.every(row => row.art === 2),
+                    setPage.rows.map(row => row.form + ":" + row.art).join(" ")),
+                check("opening a set runs no request",
+                    genAfterRead === genBefore && readStats.searchesLoads === 1,
+                    genBefore + " -> " + genAfterRead + ", loads " + readStats.searchesLoads),
+                ...railShape,
+                check("a frozen card opens the live per-form detail",
+                    cardDetail.movieOpen && cardDetail.setHidden
+                        && cardDetail.title.trim() === "Inception",
+                    cardDetail.movieOpen + " / " + cardDetail.setHidden + " / " + cardDetail.title),
+                check("Back from a card returns to the saved set",
+                    backToSet.setOpen && backToSet.detailHidden,
+                    backToSet.setOpen + " / " + backToSet.detailHidden),
+                check("Escape leaves the set for the list", backToList === true, backToList),
+                check("Save is offered once a form's shelf is ready",
+                    saveEnabled === true, saveEnabled),
+                check("the Save dialog prefills the query and names the scope",
+                    dialog.prefill === "Trending now" && /Movies tab/.test(dialog.scope),
+                    dialog.prefill + " / " + dialog.scope),
+                check("a duplicate name asks before writing anything",
+                    duplicate.warning && duplicate.stillOpen && duplicate.entries === 2,
+                    duplicate.warning + " / " + duplicate.stillOpen + " / " + duplicate.entries),
+                check("Replace rewrites the existing entry and reports it",
+                    replaced.open === 2 && replaced.replaces === 1
+                        && /Saved to My Searches/.test(replaced.toast),
+                    replaced.open + " / " + replaced.replaces + " / " + replaced.toast),
+                check("a fresh name stores another entry",
+                    added.savedSearches === 3, added.savedSearches),
+                check("Update asks before touching the frozen set",
+                    afterDialogClose === true, afterDialogClose),
+                check("Update re-runs the query and refreezes the set",
+                    updated.generation > genBeforeUpdate && updated.rails >= 1
+                        && updated.cards >= 1 && /updated/i.test(updated.notice),
+                    updated.generation + " > " + genBeforeUpdate + " / rails " + updated.rails
+                        + " / cards " + updated.cards + " / " + updated.notice)
+            ];
+        }
+    },
+    {
         name: "search hit and miss",
         path: "/movie-page/index.html",
         run: async (page) => {
@@ -2786,6 +4251,14 @@ const TESTS = [
                 `document.getElementById("aiToggle").getAttribute("aria-pressed")`);
             const initial = await toggleState();
 
+            // The AI toggle is absolutely positioned inside the search bar; it
+            // must never end up under the Search button.
+            const overlap = await page.evaluate(`(() => {
+                const a = document.getElementById("aiToggle").getBoundingClientRect();
+                const b = document.getElementById("searchBtn").getBoundingClientRect();
+                return a.right > b.left + 1;   // 1px rounding guard
+            })()`);
+
             // Off by default: the box stays a direct catalog search.
             await page.search("dreams");
             const off = await page.stats();
@@ -2811,6 +4284,7 @@ const TESTS = [
 
             return [
                 check("AI mode starts off", initial === "false", initial),
+                check("the AI toggle never sits under the Search button", overlap === false, overlap),
                 check("AI off sends a direct search",
                     off.kind === "search" && off.query === "dreams",
                     off.kind + " / " + off.query),
@@ -2861,7 +4335,13 @@ const TESTS = [
                     .map(b => b.dataset.provider).join(","),
                 status: document.getElementById("settingsStatus").textContent,
                 statusError: document.getElementById("settingsStatus").classList.contains("is-error"),
-                // The one header element Settings leaves out.
+                search: !!document.getElementById("searchInput"),
+                ai: !!document.getElementById("aiToggle"),
+                surprise: !!document.getElementById("surpriseBtn"),
+                backdrop: !!document.getElementById("backdropBtn"),
+                // The search row is conditional render, not CSS hiding, so its
+                // absence is read from the DOM; the cluster must still finish
+                // flush against the header's right edge.
                 searchBar: !!document.querySelector(".app-header .search-bar"),
                 quickRight: Math.round(
                     document.querySelector(".app-header").getBoundingClientRect().right
@@ -2870,8 +4350,16 @@ const TESTS = [
 
             const open = await view();
 
-            // A preset fills the base URL and moves the pressed marker.
-            await page.evaluate(`document.querySelector('.provider-chip[data-provider="openai"]').click(); true`);
+            // Custom is a state, not a value: typing a URL and pressing it keeps
+            // what was typed. The Groq preset then fills the base URL back in.
+            await page.evaluate(`
+                const url = document.getElementById("settingsBaseUrl");
+                url.value = "https://example.test/v1";
+                url.dispatchEvent(new Event("input"));
+                document.querySelector('.provider-chip[data-provider="custom"]').click();
+                true`);
+            const custom = await view();
+            await page.evaluate(`document.querySelector('.provider-chip[data-provider="groq"]').click(); true`);
             const preset = await view();
 
             // Saving without a key (none stored, none typed) is refused by the
@@ -2918,6 +4406,19 @@ const TESTS = [
             await page.evaluate(`document.getElementById("settingsReveal").click(); true`);
             const remasked = await view();
 
+            // The hiatus switches are their own card: armed and music-pausing
+            // by default, and each press is written to the page's storage.
+            const hiatusDefaults = JSON.parse(await page.evaluate(`JSON.stringify({
+                enabled: document.getElementById("hiatusEnabled").checked,
+                keepMusic: document.getElementById("hiatusKeepMusic").checked
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+            const hiatusStored = JSON.parse(await page.evaluate(`JSON.stringify({
+                keepMusic: document.getElementById("hiatusKeepMusic").checked,
+                stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}")
+            })`));
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+
             await page.evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
             const d = await page.dom();
 
@@ -2926,11 +4427,15 @@ const TESTS = [
                     open.open && open.browseHidden && open.navActive === true
                         && open.formActive === 0,
                     open.open + " / nav " + open.navActive + " / forms " + open.formActive),
+                check("Settings keeps only the quick actions, nothing about search",
+                    !open.search && !open.ai && !open.surprise && open.backdrop,
+                    open.search + " / AI " + open.ai + " / Surprise " + open.surprise
+                        + " / backdrop " + open.backdrop),
                 check("the form paints the loaded config, not markup defaults",
                     open.heading === "Settings"
-                        && open.baseUrl === "https://openrouter.ai/api/v1"
-                        && open.model === "baidu/ernie-5.5-flash-preview:free"
-                        && open.timeout === "60" && open.titles === "10"
+                        && open.baseUrl === "https://api.groq.com/openai/v1"
+                        && open.model === "llama-3.3-70b-versatile"
+                        && open.timeout === "30" && open.titles === "10"
                         && open.temperature === "0.7"
                         && open.path === "~/.van-gogh/llm.conf",
                     open.baseUrl + " / " + open.model + " / " + open.timeout + " / "
@@ -2938,11 +4443,14 @@ const TESTS = [
                 check("no stored key: empty field, nothing to reveal",
                     open.keyValue === "" && open.keyType === "password"
                         && open.revealDisabled === true
-                        && open.keyPlaceholder === "sk-…",
+                        && open.keyPlaceholder === "gsk_…",
                     open.keyType + " / " + (open.keyValue === "" ? "empty" : "filled")
                         + " / reveal " + open.revealDisabled),
+                check("Custom keeps the URL that was typed",
+                    custom.baseUrl === "https://example.test/v1" && custom.preset === "custom",
+                    custom.baseUrl + " / " + custom.preset),
                 check("a provider preset fills the base URL",
-                    preset.baseUrl === "https://api.openai.com/v1" && preset.preset === "openai",
+                    preset.baseUrl === "https://api.groq.com/openai/v1" && preset.preset === "groq",
                     preset.baseUrl + " / " + preset.preset),
                 check("saving with no key anywhere is an error, not a write",
                     refused.statusError && /apiKey/.test(refused.status)
@@ -2961,7 +4469,7 @@ const TESTS = [
                         && saved.revealDisabled === false,
                     saved.keyValue + " / " + saved.keyPlaceholder),
                 check("reopening loads the saved config, still without the key",
-                    reopened.baseUrl === "https://api.openai.com/v1"
+                    reopened.baseUrl === "https://api.groq.com/openai/v1"
                         && reopened.temperature === "0.7"
                         && reopened.keyValue === "" && reopened.keyType === "password"
                         && /Key saved/.test(reopened.keyPlaceholder),
@@ -2976,6 +4484,12 @@ const TESTS = [
                     revealed.keyType === "text" && remasked.keyType === "password"
                         && revealed.keyValue === "" && remasked.keyValue === "",
                     revealed.keyType + " → " + remasked.keyType),
+                check("the hiatus switches default to hiding the app and pausing music",
+                    hiatusDefaults.enabled === true && hiatusDefaults.keepMusic === false,
+                    hiatusDefaults.enabled + " / " + hiatusDefaults.keepMusic),
+                check("the music-during-hiatus switch persists with the page",
+                    hiatusStored.keepMusic === true && hiatusStored.stored.keepMusic === true,
+                    hiatusStored.keepMusic + " / stored " + hiatusStored.stored.keepMusic),
                 check("opening and saving fire no browse request",
                     afterSave.generation === before.generation,
                     before.generation + " → " + afterSave.generation),
@@ -3047,7 +4561,11 @@ const TESTS = [
             })()`;
 
             const openProfile = async () => {
+                // The header's pill opens the account menu first; Profile is
+                // its first row, alongside Settings.
                 await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+                await page.waitFor(`document.getElementById("account-popover") !== null`);
+                await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
                 await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
                 await new Promise((resolve) => setTimeout(resolve, 60));
             };
@@ -3486,6 +5004,11 @@ const TESTS = [
                 statusError: document.getElementById("themeStatus").classList.contains("is-error"),
                 header: getComputedStyle(document.querySelector(".app-header")).backgroundColor,
                 cardBorder: getComputedStyle(document.querySelector("#movieGrid .movie-card")).borderColor,
+                // Settings has no search row, so the skin's reach is read on a
+                // control that lives here: an unpressed theme chip.
+                chipColor: getComputedStyle(
+                    document.querySelector('#themeChips .theme-chip[data-theme-id="darkplatinum"]')
+                ).color,
                 sky: getComputedStyle(document.querySelector(".sky")).backgroundImage
             })`));
 
@@ -3507,7 +5030,9 @@ const TESTS = [
             // The controls transition their colours (0.2s), and a transition only
             // starts on the first style recalc — which is the read itself. Force
             // that recalc, then let the fade finish before comparing skins.
-            await page.evaluate(`getComputedStyle(document.querySelector(".app-header")).backgroundColor`);
+            await page.evaluate(`getComputedStyle(
+                document.querySelector('#themeChips .theme-chip[data-theme-id="darkplatinum"]')
+            ).color`);
             await page.evaluate(`new Promise((resolve) => setTimeout(resolve, 700))`);
             // Back to the grid to read the repainted AI toggle, then in again for
             // the reopening check.
@@ -3551,20 +5076,10 @@ const TESTS = [
                         && neon.sky.indexOf("liquidneon.png") !== -1,
                     [neon.theme, neon.skin, "loaded " + skinLoaded, neon.header,
                         neon.cardBorder, neon.sky.slice(-46)].join(" / ")),
-                check("the AI toggle is styled by whichever theme is active",
-                    starrySearch.toggleColor !== neonSearch.toggleColor
-                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neonSearch.toggleColor)
-                        && (() => {
-                            const m = /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.exec(neonSearch.toggleColor);
-                            return Math.abs(Number(m[1]) - 0) < 12
-                                && Math.abs(Number(m[2]) - 240) < 12
-                                && Math.abs(Number(m[3]) - 255) < 12;
-                        })(),
-                    starrySearch.toggleColor + " → " + neonSearch.toggleColor),
-                check("the AI toggle never sits under the Search button",
-                    !starrySearch.overlap && !neonSearch.overlap,
-                    "starry overlap " + starrySearch.overlap + " / neon overlap "
-                        + neonSearch.overlap),
+                check("the Settings chips are styled by whichever theme is active",
+                    starry.chipColor !== neon.chipColor
+                        && /rgb\((\d+),\s*(\d+),\s*(\d+)\)/.test(neon.chipColor),
+                    starry.chipColor + " → " + neon.chipColor),
                 check("the pick is saved at once, exactly once",
                     saved.themeSaves === 1 && saved.theme === "liquidneon"
                         && !neon.statusError && /saved/i.test(neon.status),
@@ -3732,6 +5247,942 @@ const TESTS = [
             ];
         }
     },
+    {
+        name: "my games: a card opens its local detail, Play becomes Now Playing",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const back = async () => {
+                await click('#myGameDetail [data-action="back-to-library"]');
+                await page.waitFor('document.getElementById("myGameDetail") === null');
+            };
+
+            await click('#sidebarNav [data-nav="mygames"]');
+            await page.waitFor(
+                '!document.getElementById("myGamesView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myGamesView .mg-card[data-game]").length === 3');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myGamesView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myGamesView .library-bar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mygames"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myGamesView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("games-add-toggle"),
+                cards: document.querySelectorAll("#myGamesView .mg-card[data-game]").length,
+                states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
+                    .map((card) => card.dataset.state).join(","),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // The import routes live behind +, like My Music's add popover.
+            await click('#games-add-toggle');
+            await page.waitFor('!!document.getElementById("addGameFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("games-add-toggle").getAttribute("aria-expanded"),
+                folder: !!document.getElementById("addGameFolder")
+            })`));
+            await click('#games-add-toggle');
+
+            // Every card carries its own Play control, so a session can start
+            // from the grid without opening the detail first.
+            const cardControls = Number(await page.evaluate(
+                'document.querySelectorAll(\'#myGamesView .mg-card [data-action="play"]\').length'));
+
+            // A card leaves the grid for My Games' own detail page, never the
+            // IGDB catalogue detail. It leads with tracked total playtime.
+            await click('#myGamesView .mg-card[data-state="ready"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            const ready = JSON.parse(await page.evaluate(`JSON.stringify({
+                gridHidden: document.querySelector("#myGamesView .mg-card[data-game]") === null,
+                title: ((document.querySelector("#myGameDetail .mg-detail-title") || {}).textContent || "").trim(),
+                folder: ((document.querySelector("#myGameDetail .mg-path") || {}).textContent || "").trim(),
+                file: document.querySelectorAll("#myGameDetail .mg-path")[1]?.textContent || "",
+                playtime: ((document.querySelector("#myGameDetail .mg-stat .mg-stat-value") || {}).textContent || "").trim(),
+                playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                playLabel: (document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent || "",
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
+                localDetail: document.querySelector("#myGameDetail") !== null,
+                catalogueHidden: document.getElementById("gameView").classList.contains("hidden")
+            })`));
+            // The cover frame is only mounted while a row is open, so its shape
+            // is measured here rather than after the test leaves the page.
+            const heroShape = await shapeInvariants(page, "#myGameDetail .mg-hero");
+
+            // The install lists every file it can start; the dropdown's value
+            // is the row's executable, so Play follows the picker.
+            await page.waitFor(
+                'document.querySelectorAll("#mgLaunchSelect option").length === 2');
+            const launch = JSON.parse(await page.evaluate(`JSON.stringify({
+                options: [...document.querySelectorAll("#mgLaunchSelect option")]
+                    .map((option) => option.textContent.trim()),
+                value: document.getElementById("mgLaunchSelect").value,
+                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim(),
+                browse: !!document.querySelector('#myGameDetail [data-action="browse-launch"]'),
+                dropZone: !!document.getElementById("myGameDropZone")
+            })`));
+
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mgLaunchSelect");
+                const setter = Object.getOwnPropertyDescriptor(
+                    HTMLSelectElement.prototype, "value").set;
+                setter.call(select, "C:/Games/Night Circuit/Launcher.exe");
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.getElementById("mgLaunchSelect").value.endsWith("Launcher.exe")'
+                + ' && window.__preview.stats().localGameLaunchSelects === 1');
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.getElementById("mgLaunchSelect").value,
+                file: ((document.querySelectorAll("#myGameDetail .mg-path")[1] || {}).textContent || "").trim()
+            })`));
+
+            // A dropped shortcut joins the list and becomes the selected file.
+            await page.evaluate(`(() => {
+                const file = new File(["shortcut"], "Bootstrap.exe");
+                Object.defineProperty(file, "path", {
+                    value: "C:/Games/Night Circuit/Bootstrap.exe"
+                });
+                const data = new DataTransfer();
+                data.items.add(file);
+                document.getElementById("myGameDropZone").dispatchEvent(
+                    new DragEvent("drop", {
+                        bubbles: true, cancelable: true, dataTransfer: data
+                    }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'window.__preview.stats().localGameLaunchAdds === 1'
+                + ' && document.querySelectorAll("#mgLaunchSelect option").length === 3'
+                + ' && !document.getElementById("myGameDropZone").classList.contains("is-busy")');
+            const dropped = JSON.parse(await page.evaluate(`JSON.stringify({
+                options: [...document.querySelectorAll("#mgLaunchSelect option")]
+                    .map((option) => option.textContent.trim()),
+                value: document.getElementById("mgLaunchSelect").value,
+                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim()
+            })`));
+
+            // WebView2 hides `path` on a dropped File; the bare name still
+            // resolves on the Java side, so the drop records the same file.
+            await page.evaluate(`(() => {
+                const file = new File(["shortcut"], "Launcher.exe");
+                const data = new DataTransfer();
+                data.items.add(file);
+                document.getElementById("myGameDropZone").dispatchEvent(
+                    new DragEvent("drop", {
+                        bubbles: true, cancelable: true, dataTransfer: data
+                    }));
+                return true;
+            })()`);
+            await page.waitFor(
+                'document.getElementById("mgLaunchSelect").value.endsWith("Launcher.exe")'
+                + ' && !document.getElementById("myGameDropZone").classList.contains("is-busy")');
+            const named = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.getElementById("mgLaunchSelect").value,
+                adds: window.__preview.stats().localGameLaunchAdds
+            })`));
+
+            // Play flips the button to Now Playing on the same reply, and a
+            // disabled second press never reaches the bridge.
+            const playHit = await clickAt(page, '#myGameDetail [data-action="play"]');
+            await page.waitFor('window.__preview.stats().localGamePlays === 1');
+            await page.waitFor(
+                `(document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent?.indexOf("Now Playing") !== -1`);
+            const playing = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: ((document.querySelector('#myGameDetail [data-action="play"]') || {}).textContent || "").trim(),
+                disabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                live: !!document.querySelector("#myGameDetail .mg-now")
+            })`));
+
+            // Hiatus mode replaces the whole shell with one flat panel; the
+            // views stay mounted behind it, so the session survives.
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const resting = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                const shell = getComputedStyle(document.querySelector(".app-shell"));
+                const backdrop = document.querySelector(".backdrop");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!(panel && panel.querySelector('[data-action="stop-game"]')),
+                    show: !!(panel && panel.querySelector('[data-action="show-vangogh"]')),
+                    hidden: shell.visibility === "hidden",
+                    backdrop: backdrop ? getComputedStyle(backdrop).display === "none" : false,
+                    mounted: document.getElementById("myGamesView") !== null
+                        && document.getElementById("myGameDetail") !== null
+                };
+            })())`));
+
+            // Show Van Gogh lifts hiatus for this game only; the hidden shell
+            // comes back exactly where the session left it.
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="show-vangogh"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const revealed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
+                demo: document.getElementById("myGameDetail") !== null
+            })`));
+
+            await clickAt(page, '#myGameDetail [data-action="play"]');
+            await sleep(250);
+            const playsAfterSecondPress = Number(await page.evaluate(
+                "window.__preview.stats().localGamePlays"));
+
+            // Back on the grid the running row reads Now playing and offers
+            // Stop, while every other card's Play is held by the one launch.
+            await back();
+            const runningCard = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector("#myGamesView .mg-card.is-running");
+                const others = [...document.querySelectorAll("#myGamesView .mg-card:not(.is-running)")];
+                return {
+                    pill: ((card && card.querySelector(".mg-state")) || {}).textContent || "",
+                    hasStop: !!(card && card.querySelector('[data-action="stop"]')),
+                    hasPlay: !!(card && card.querySelector('[data-action="play"]')),
+                    othersBlocked: others.every((other) => {
+                        const play = other.querySelector('[data-action="play"]');
+                        return play ? play.disabled : true;
+                    })
+                };
+            })())`));
+
+            await click('#myGamesView .mg-card.is-running [data-action="stop"]');
+            await page.waitFor('window.__preview.stats().localGameStops === 1');
+            await page.waitFor(
+                `((document.querySelector("#myGamesView .mg-card[data-state=\\"ready\\"] .mg-state") || {}).textContent || "").indexOf("Ready to play") !== -1`);
+            const stopped = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const card = document.querySelector('#myGamesView .mg-card[data-state="ready"]');
+                const play = card.querySelector('[data-action="play"]');
+                return {
+                    pill: (card.querySelector(".mg-state") || {}).textContent || "",
+                    hasStop: !!card.querySelector('[data-action="stop"]'),
+                    playDisabled: play ? play.disabled : true,
+                    hiatus: document.documentElement.hasAttribute("data-hiatus")
+                };
+            })())`));
+
+            // An unlinked row opens the same local page with Play disabled.
+            await click('#myGamesView .mg-card[data-state="unlinked"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            const unlinked = JSON.parse(await page.evaluate(`JSON.stringify({
+                playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
+                hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
+            })`));
+
+            // A lane is the shelf's filter, so it leaves the open game too. It
+            // used to change the lane behind the detail, which made Playing and
+            // Needs setup look dead.
+            await click('#myGamesView .library-bar-item:nth-child(3)');
+            await page.waitFor('document.getElementById("myGameDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mgLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myGamesView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                states: [...document.querySelectorAll("#myGamesView .mg-card[data-game]")]
+                    .map((card) => card.dataset.state).join(",")
+            })`));
+            await click('#myGamesView .library-bar-item:nth-child(1)');
+
+            // Removing a row drops it from the index; the folder is not the
+            // page's to touch.
+            await click('#myGamesView .mg-card[data-state="missing"] .mg-card-open');
+            await page.waitFor('document.getElementById("myGameDetail") !== null');
+            await click('#myGameDetail [data-action="remove"]');
+            await page.waitFor(
+                'document.getElementById("myGameDetail") === null && document.querySelectorAll("#myGamesView .mg-card[data-game]").length === 2');
+            const removed = JSON.parse(await page.evaluate(
+                'document.querySelectorAll("#myGamesView .mg-card[data-game]").length'));
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myGamesView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            // The Zzz button beside Settings parks the app by hand, with no game
+            // running: one Stop hiatus button, and the shell comes back as it
+            // was. The gesture is session state, not a stored switch.
+            await click("#hiatusNav");
+            await page.waitFor('document.getElementById("hiatusView") !== null');
+            const parked = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const panel = document.getElementById("hiatusView");
+                return {
+                    on: document.documentElement.getAttribute("data-hiatus") === "true",
+                    kicker: ((panel.querySelector(".hiatus-kicker") || {}).textContent || "").trim(),
+                    title: ((document.getElementById("hiatusTitle") || {}).textContent || "").trim(),
+                    stop: !!panel.querySelector('[data-action="stop-hiatus"]'),
+                    gameStop: !!panel.querySelector('[data-action="stop-game"]'),
+                    hidden: getComputedStyle(document.querySelector(".app-shell")).visibility === "hidden",
+                    stored: JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}").manual
+                };
+            })())`));
+            await page.evaluate(
+                `document.querySelector('#hiatusView [data-action="stop-hiatus"]').click(); true`);
+            await page.waitFor(
+                'document.getElementById("hiatusView") === null'
+                + ' && !document.documentElement.hasAttribute("data-hiatus")');
+            const resumed = JSON.parse(await page.evaluate(`JSON.stringify({
+                visibility: getComputedStyle(document.querySelector(".app-shell")).visibility,
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Games opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden && opened.appHeader === false,
+                    opened.visible + " / " + opened.browseHidden + " / " + opened.appHeader),
+                check("the destination has its own heading and no form reads active",
+                    opened.topbar && opened.navActive && opened.formActive === 0,
+                    opened.topbar + " / " + opened.navActive + " / " + opened.formActive),
+                check("the nav bar offers the install lanes and a + import popover",
+                    opened.lanes === "Installed,Playing,Needs setup"
+                        && opened.addToggle && add.open === "true" && add.folder,
+                    opened.lanes + " / + " + opened.addToggle + " / " + add.open),
+                check("every indexed row paints a card with its install state",
+                    opened.cards === 3 && opened.states === "ready,unlinked,missing",
+                    opened.cards + " / " + opened.states),
+                check("every card carries its own Play control",
+                    cardControls === 3, cardControls + " play buttons"),
+                check("a nav lane leaves the open game and shows its shelf",
+                    lane.heading === "Needs setup" && lane.active === "Needs setup"
+                        && lane.states.split(",").sort().join(",") === "missing,unlinked",
+                    lane.heading + " / " + lane.active + " / " + lane.states),
+                check("a card opens My Games' own detail, not the IGDB game page",
+                    ready.localDetail && ready.gridHidden && ready.catalogueHidden,
+                    ready.localDetail + " / grid " + ready.gridHidden
+                        + " / igdb " + ready.catalogueHidden),
+                check("the local detail names the game and its install",
+                    ready.title === "Night Circuit"
+                        && ready.folder.indexOf("C:/Games/Night Circuit") !== -1
+                        && ready.file.indexOf("NightCircuit.exe") !== -1,
+                    ready.title + " / " + ready.folder + " / " + ready.file),
+                check("the install lists every launch file and starts on the detected one",
+                    launch.options.length === 2
+                        && launch.options[0].indexOf("NightCircuit.exe") === 0
+                        && launch.options[1] === "Launcher.exe"
+                        && launch.value.endsWith("NightCircuit.exe")
+                        && launch.hint.indexOf("2 launch files") === 0
+                        && launch.browse && launch.dropZone,
+                    launch.options.join(", ") + " / " + launch.value),
+                check("picking another file points Play at it",
+                    picked.value.endsWith("Launcher.exe")
+                        && picked.file === "Launcher.exe",
+                    picked.value + " / " + picked.file),
+                check("a dropped shortcut joins the list and becomes the launch file",
+                    dropped.options.length === 3
+                        && dropped.options[2].indexOf("Bootstrap.exe") === 0
+                        && dropped.value.endsWith("Bootstrap.exe")
+                        && dropped.hint.indexOf("3 launch files") === 0,
+                    dropped.options.join(", ") + " / " + dropped.value),
+                check("a drop without a path resolves by name, no duplicate row",
+                    named.value.endsWith("Launcher.exe") && named.adds === 1,
+                    named.value + " / " + named.adds + " added"),
+                check("the stat band leads with Steam-style total playtime",
+                    ready.playtime === "3.4 hours" && ready.playDisabled === false,
+                    ready.playtime + " / play disabled " + ready.playDisabled),
+                check("Play is a live control on a ready row",
+                    playHit.hit && ready.playLabel.indexOf("Play") !== -1,
+                    playHit.hit + " / " + ready.playLabel.trim()),
+                check("Play turns into Now Playing and disables itself",
+                    playing.label.indexOf("Now Playing") !== -1 && playing.disabled && playing.live,
+                    playing.label + " / " + playing.disabled + " / " + playing.live),
+                check("hiatus replaces the shell with one flat panel while a game runs",
+                    resting.on && resting.title === "Night Circuit" && resting.stop
+                        && resting.show && resting.hidden && resting.backdrop && resting.mounted,
+                    resting.on + " / " + resting.title + " / hidden " + resting.hidden
+                        + " / backdrop " + resting.backdrop + " / mounted " + resting.mounted),
+                check("Show Van Gogh lifts hiatus without losing the session",
+                    revealed.visibility !== "hidden" && revealed.demo,
+                    revealed.visibility + " / detail " + revealed.demo),
+                check("a second press cannot start another copy",
+                    playsAfterSecondPress === 1, playsAfterSecondPress + " launches"),
+                check("the running card reads Now playing and offers Stop",
+                    runningCard.pill.indexOf("Now playing") !== -1 && runningCard.hasStop
+                        && !runningCard.hasPlay && runningCard.othersBlocked,
+                    runningCard.pill + " / stop " + runningCard.hasStop
+                        + " / others blocked " + runningCard.othersBlocked),
+                check("Stop returns the card to Ready to play",
+                    stopped.pill.indexOf("Ready to play") !== -1 && !stopped.hasStop
+                        && stopped.playDisabled === false && stopped.hiatus === false,
+                    stopped.pill + " / stop " + stopped.hasStop
+                        + " / play disabled " + stopped.playDisabled
+                        + " / hiatus " + stopped.hiatus),
+                check("an unlinked row disables Play and says why",
+                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
+                        && unlinked.hint.indexOf("Link the folder") !== -1,
+                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)
+                        + " / " + unlinked.hint.slice(0, 22)),
+                check("removing a row drops it from the index", removed === 2, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("the sidebar Zzz parks the app with no game running",
+                    parked.on && parked.kicker === "Hiatus" && parked.title === "Van Gogh is resting"
+                        && parked.stop && !parked.gameStop && parked.hidden
+                        && parked.stored === undefined,
+                    parked.on + " / " + parked.title + " / stop " + parked.stop
+                        + " / hidden " + parked.hidden),
+                check("Stop hiatus brings the parked shell back",
+                    resumed.visibility !== "hidden" && resumed.browse,
+                    resumed.visibility + " / browse " + resumed.browse),
+                check("My Games adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
+    {
+        name: "my books: a card opens its local detail, the PDF picker switches files",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            await click('#sidebarNav [data-nav="mybooks"]');
+            await page.waitFor(
+                '!document.getElementById("myBooksView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length === 3');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myBooksView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myBooksView .library-bar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mybooks"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myBooksView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("books-add-toggle"),
+                cards: document.querySelectorAll("#myBooksView .mb-card[data-book]").length,
+                states: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.state).join(","),
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // Both import routes live behind +, like My Music's add popover.
+            await click('#books-add-toggle');
+            await page.waitFor(
+                '!!document.getElementById("addBookFile") && !!document.getElementById("addBookFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("books-add-toggle").getAttribute("aria-expanded"),
+                file: !!document.getElementById("addBookFile"),
+                folder: !!document.getElementById("addBookFolder")
+            })`));
+            await click('#books-add-toggle');
+
+            // The folder row is the one with more than one PDF to pick from.
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            const heroShape = await shapeInvariants(page, "#myBookDetail .mb-hero");
+            const detail = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: (document.querySelector("#mbDetailTitle") || {}).textContent.trim(),
+                state: document.querySelector("#myBookDetail").dataset.state,
+                readDisabled: document.querySelector('#myBookDetail [data-action="read"]').disabled,
+                options: [...document.querySelectorAll("#mbFileSelect option")].map((o) => o.value),
+                selected: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim(),
+                progress: (document.querySelector("#myBookDetail .mb-stat-value") || {})
+                    .textContent.trim()
+            })`));
+
+            // Switching the picker writes the chosen PDF onto the row.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mbFileSelect");
+                select.value = "C:/Books/Le Guin/dispossessed.pdf";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(`(() => {
+                const paths = document.querySelectorAll("#myBookDetail .mb-paths");
+                return paths.length > 0
+                    && paths[0].querySelectorAll("dd")[1].textContent.trim()
+                        === "dispossessed.pdf";
+            })()`);
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.querySelector("#mbFileSelect").value,
+                current: document.querySelectorAll("#myBookDetail .mb-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail beside an open reader is a plain flow column. A sticky
+            // box with its own scrollbar let one tile paint over the next, so
+            // the split stage is exercised here even without a real PDF.
+            await page.resize(1280, 900);
+            const rail = JSON.parse(await page.evaluate(`(() => {
+                const stage = document.querySelector("#myBookDetail .mb-stage");
+                const before = stage.dataset.reader;
+                stage.dataset.reader = "split";
+                const bento = document.querySelector("#myBookDetail .mb-bento");
+                const style = getComputedStyle(bento);
+                const shape = {
+                    display: style.display,
+                    position: style.position,
+                    overflow: style.overflowY
+                };
+                const boxes = [...document.querySelectorAll("#myBookDetail .mb-tile")]
+                    .map((tile) => tile.getBoundingClientRect())
+                    .filter((box) => box.height > 0);
+                stage.dataset.reader = before;
+                const overlaps = boxes.some((box, index) =>
+                    boxes.slice(index + 1).some((other) =>
+                        box.bottom > other.top + 1 && other.bottom > box.top + 1
+                        && box.right > other.left + 1 && other.right > box.left + 1));
+                return JSON.stringify({
+                    display: shape.display,
+                    position: shape.position,
+                    overflow: shape.overflow,
+                    overlaps,
+                    boxes: boxes.length
+                });
+            })()`));
+            await page.resetViewport();
+
+            // The nav lanes filter the shelf, so they leave an open book too.
+            // They used to change the lane behind the detail, which made the
+            // bar's Reading and To read items look dead.
+            await click('#myBooksView .library-bar-item:nth-child(2)');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mbLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myBooksView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                cards: [...document.querySelectorAll("#myBooksView .mb-card[data-book]")]
+                    .map((card) => card.dataset.book).join(",")
+            })`));
+
+            // Re-open the book, then walk the detail's own back button to the
+            // shelf, which also restores the unfiltered lane.
+            await click('#myBooksView .library-bar-item:nth-child(1)');
+            await click('#myBooksView .mb-card[data-book="folder:C:/Books/Le Guin"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            await click('#myBookDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            await click('#myBooksView .mb-card[data-book="file:C:/Books/poems.pdf"] .mb-card-open');
+            await page.waitFor('!!document.getElementById("myBookDetail")');
+            await click('#myBookDetail [data-action="remove"]');
+            await page.waitFor('document.getElementById("myBookDetail") === null');
+            const removed = await page.evaluate(
+                'document.querySelectorAll("#myBooksView .mb-card[data-book]").length');
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myBooksView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Books opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden
+                        && !opened.appHeader && opened.topbar,
+                    opened.visible + " / browse hidden " + opened.browseHidden
+                        + " / header " + opened.appHeader + " / topbar " + opened.topbar),
+                check("the destination has its own heading and no form reads active",
+                    opened.navActive && opened.formActive === 0,
+                    opened.navActive + " / forms " + opened.formActive),
+                check("the shelf offers both import routes",
+                    add.open === "true" && add.file && add.folder,
+                    add.open + " / " + add.file + " / " + add.folder),
+                check("the nav bar carries the three reading lanes",
+                    opened.lanes === "Shelf,Reading,To read" && opened.addToggle,
+                    opened.lanes + " / + " + opened.addToggle),
+                check("every indexed row paints a card with its PDF state",
+                    opened.cards === 3 && opened.states === "ready,ready,unlinked",
+                    opened.cards + " / " + opened.states),
+                check("a card opens My Books' own detail, not the Open Library page",
+                    detail.title === "Le Guin shelf" && detail.state === "ready",
+                    detail.title + " / " + detail.state),
+                check("the detail lists every PDF in the folder and starts on the recorded one",
+                    detail.options.length === 2
+                        && detail.selected === "C:/Books/Le Guin/darkness.pdf"
+                        && detail.current === "darkness.pdf"
+                        && detail.progress === "Page 42 of 320",
+                    detail.options.join(", ") + " / " + detail.current
+                        + " / " + detail.progress),
+                check("the reader waits for the local server in the preview",
+                    detail.readDisabled === true, detail.readDisabled),
+                check("picking another PDF points the reader at it",
+                    picked.value === "C:/Books/Le Guin/dispossessed.pdf"
+                        && picked.current === "dispossessed.pdf",
+                    picked.value + " / " + picked.current),
+                check("the reading rail flows beside the PDF, not inside a sticky scroller",
+                    rail.display === "flex" && rail.position === "static"
+                        && rail.overflow === "visible" && rail.boxes === 4,
+                    rail.display + " / " + rail.position + " / " + rail.overflow
+                        + " / " + rail.boxes + " tiles"),
+                check("rail tiles keep their own height and never overlap",
+                    rail.overlaps === false, rail.overlaps),
+                check("a nav lane leaves the open book and shows its shelf",
+                    lane.heading === "Reading now" && lane.active === "Reading"
+                        && lane.cards === "folder:C:/Books/Le Guin",
+                    lane.heading + " / " + lane.active + " / " + lane.cards),
+                check("removing a row drops it from the index", removed === 2, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Books adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
+    {
+        name: "my movies: a card opens its local detail, the video picker switches files",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const click = (selector) => page.evaluate(
+                `document.querySelector(${JSON.stringify(selector)}).click(); true`);
+
+            await click('#sidebarNav [data-nav="mymovies"]');
+            await page.waitFor(
+                '!document.getElementById("myMoviesView").classList.contains("hidden")');
+            await page.waitFor(
+                'document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length === 4');
+            // The shelf streams each row's poster the way the window does; the
+            // preview paints a 2:3 fixture in place of the TMDB image.
+            await page.waitFor(
+                'document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img").length === 4');
+
+            const opened = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("myMoviesView").classList.contains("hidden"),
+                browseHidden: document.getElementById("browseView").classList.contains("hidden"),
+                appHeader: !!document.querySelector(".app-header"),
+                topbar: !!document.querySelector("#myMoviesView .library-bar"),
+                navActive: document.querySelector('#sidebarNav [data-nav="mymovies"]')
+                    .classList.contains("active"),
+                formActive: document.querySelectorAll("#sidebarNav [data-domain].active").length,
+                lanes: [...document.querySelectorAll("#myMoviesView .library-bar-item")]
+                    .map((item) => (item.childNodes[0]?.textContent || "").trim()).join(","),
+                addToggle: !!document.getElementById("movies-add-toggle"),
+                cards: document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length,
+                states: [...document.querySelectorAll("#myMoviesView .mm-card[data-movie]")]
+                    .map((card) => card.dataset.state).join(","),
+                frames: [...document.querySelectorAll("#myMoviesView .mm-card-art")]
+                    .map((art) => Math.round(art.getBoundingClientRect().height))
+                    .filter((height) => height > 0).length,
+                art: (() => {
+                    const box = document.querySelector("#myMoviesView .mm-card-art")
+                        .getBoundingClientRect();
+                    return Math.round((box.height / box.width) * 100) / 100;
+                })(),
+                covers: [...document.querySelectorAll("#myMoviesView .mm-card img.mm-card-img")]
+                    .filter((img) => img.src.startsWith("data:image")).length,
+                coverFit: getComputedStyle(
+                    document.querySelector("#myMoviesView .mm-card img.mm-card-img")).objectFit,
+                overflow: Math.max(0,
+                    document.documentElement.scrollWidth - document.documentElement.clientWidth)
+            })`));
+
+            // Both import routes live behind +, like My Music's add popover.
+            await click('#movies-add-toggle');
+            await page.waitFor(
+                '!!document.getElementById("addMovieFile") && !!document.getElementById("addMovieFolder")');
+            const add = JSON.parse(await page.evaluate(`JSON.stringify({
+                open: document.getElementById("movies-add-toggle").getAttribute("aria-expanded"),
+                file: !!document.getElementById("addMovieFile"),
+                folder: !!document.getElementById("addMovieFolder")
+            })`));
+            await click('#movies-add-toggle');
+
+            // The folder row is the one with more than one video to pick from.
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Metropolis"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            const heroShape = await shapeInvariants(page, "#myMovieDetail .mm-hero");
+            const detail = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: (document.querySelector("#mmDetailTitle") || {}).textContent.trim(),
+                state: document.querySelector("#myMovieDetail").dataset.state,
+                kind: document.querySelector("#myMovieDetail").dataset.kind,
+                watchDisabled: document.querySelector('#myMovieDetail [data-action="watch"]').disabled,
+                options: [...document.querySelectorAll("#mmFileSelect option")].map((o) => o.value),
+                selected: document.querySelector("#mmFileSelect").value,
+                current: document.querySelectorAll("#myMovieDetail .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim(),
+                progress: (document.querySelector("#myMovieDetail .mm-stat-value") || {})
+                    .textContent.trim(),
+                heroCover: !!document.querySelector("#myMovieDetail .mm-hero .mm-hero-cover"),
+                heroPoster: document.querySelectorAll("#myMovieDetail .mm-hero-cover img").length,
+                heroCoverFit: (() => {
+                    const img = document.querySelector("#myMovieDetail .mm-hero-cover img");
+                    return img ? getComputedStyle(img).objectFit : "";
+                })(),
+                heroTitle: !!document.querySelector("#myMovieDetail .mm-hero #mmDetailTitle"),
+                heroWatch: !!document.querySelector('#myMovieDetail .mm-hero [data-action="watch"]'),
+                heroTiles: document.querySelectorAll("#myMovieDetail .mm-bento > .mm-hero").length
+            })`));
+
+            // Switching the picker writes the chosen video onto the row.
+            await page.evaluate(`(() => {
+                const select = document.getElementById("mmFileSelect");
+                select.value = "C:/Films/Metropolis/extras/restoration.mp4";
+                select.dispatchEvent(new Event("change", { bubbles: true }));
+                return true;
+            })()`);
+            await page.waitFor(`(() => {
+                const paths = document.querySelectorAll("#myMovieDetail .mm-paths");
+                return paths.length > 0
+                    && paths[0].querySelectorAll("dd")[1].textContent.trim()
+                        === "restoration.mp4";
+            })()`);
+            const picked = JSON.parse(await page.evaluate(`JSON.stringify({
+                value: document.querySelector("#mmFileSelect").value,
+                current: document.querySelectorAll("#myMovieDetail .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail beside an open player is a plain flow column, the same
+            // shape the book reader needed: a sticky box let one tile paint
+            // over the next.
+            await page.resize(1280, 900);
+            const rail = JSON.parse(await page.evaluate(`(() => {
+                const stage = document.querySelector("#myMovieDetail .mm-stage");
+                const before = stage.dataset.player;
+                stage.dataset.player = "open";
+                const bento = document.querySelector("#myMovieDetail .mm-bento");
+                const style = getComputedStyle(bento);
+                const shape = {
+                    display: style.display,
+                    position: style.position,
+                    overflow: style.overflowY
+                };
+                const boxes = [...document.querySelectorAll("#myMovieDetail .mm-tile")]
+                    .map((tile) => tile.getBoundingClientRect())
+                    .filter((box) => box.height > 0);
+                stage.dataset.player = before;
+                const overlaps = boxes.some((box, index) =>
+                    boxes.slice(index + 1).some((other) =>
+                        box.bottom > other.top + 1 && other.bottom > box.top + 1
+                        && box.right > other.left + 1 && other.right > box.left + 1));
+                return JSON.stringify({
+                    display: shape.display,
+                    position: shape.position,
+                    overflow: shape.overflow,
+                    overlaps,
+                    boxes: boxes.length
+                });
+            })()`));
+            await page.resetViewport();
+
+            // The series row is a watch page: the player slot is there on the
+            // first paint, the rail lists episodes in natural order, and the
+            // rail switches the episode the player points at.
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Andor"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await page.waitFor(
+                'document.querySelectorAll("#mmEpisodeList .mm-episode").length === 3');
+            const series = JSON.parse(await page.evaluate(`JSON.stringify({
+                kind: document.querySelector("#myMovieDetail").dataset.kind,
+                player: !!document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap"),
+                playerState: document.querySelector("#myMovieDetail .mm-series-stage")
+                    .dataset.player,
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.dataset.episode),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                toggle: [...document.querySelectorAll("#myMovieDetail .mm-kind-option")]
+                    .map((button) => button.getAttribute("aria-pressed")).join(","),
+                facts: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-tile").length
+            })`));
+
+            await click(
+                '#mmEpisodeList .mm-episode[data-episode="C:/Films/Andor/Episode 2.mp4"]');
+            await page.waitFor(`(() => {
+                const current = document.querySelector("#mmEpisodeList .mm-episode.is-selected");
+                return current
+                    && current.dataset.episode === "C:/Films/Andor/Episode 2.mp4";
+            })()`);
+            const episode = JSON.parse(await page.evaluate(`JSON.stringify({
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                current: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[0].textContent.trim(),
+                order: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[1].textContent.trim()
+            })`));
+
+            // The rail is exactly the player's height; the title box may run
+            // past it, but the rail never grows to the whole column.
+            await page.resize(1280, 900);
+            await page.waitFor(`(() => {
+                const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
+                const player = document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
+                return !!rail && !!player
+                    && Math.abs(rail.getBoundingClientRect().height
+                        - player.getBoundingClientRect().height) <= 1;
+            })()`);
+            const seriesFrame = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const wrap = document.querySelector(
+                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
+                const frame = wrap.querySelector(".mm-video");
+                const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
+                const column = document.querySelector("#myMovieDetail .mm-series-main");
+                const list = document.querySelector("#mmEpisodeList");
+                const head = document.querySelector("#myMovieDetail .mm-series-head");
+                return {
+                    player: Math.round(frame.getBoundingClientRect().height),
+                    wrap: Math.round(wrap.getBoundingClientRect().height),
+                    column: Math.round(column.getBoundingClientRect().height),
+                    rail: Math.round(rail.getBoundingClientRect().height),
+                    railVar: rail.style.getPropertyValue("--mm-rail-height"),
+                    list: getComputedStyle(list).overflowY,
+                    railBox: getComputedStyle(rail).overflow,
+                    header: head.classList.contains("mm-tile"),
+                    headerBox: Math.round(head.getBoundingClientRect().width) > 0
+                };
+            })())`));
+            await page.resetViewport();
+
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+
+            // The nav lanes filter the shelf, so they leave an open movie too.
+            await click('#myMoviesView .library-bar-item:nth-child(2)');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            const lane = JSON.parse(await page.evaluate(`JSON.stringify({
+                heading: document.getElementById("mmLibraryHeading").childNodes[0]
+                    .textContent.trim(),
+                active: document.querySelector("#myMoviesView .library-bar-item.is-active")
+                    .childNodes[0].textContent.trim(),
+                cards: [...document.querySelectorAll("#myMoviesView .mm-card[data-movie]")]
+                    .map((card) => card.dataset.movie).join(",")
+            })`));
+
+            // Re-open the movie, walk the detail's own back button to the shelf,
+            // then remove a row and leave the view with Escape.
+            await click('#myMoviesView .library-bar-item:nth-child(1)');
+            await click('#myMoviesView .mm-card[data-movie="folder:C:/Films/Metropolis"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await click('#myMovieDetail [data-action="back-to-library"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            await click('#myMoviesView .mm-card[data-movie="file:C:/Films/short-film.mp4"] .mm-card-open');
+            await page.waitFor('!!document.getElementById("myMovieDetail")');
+            await click('#myMovieDetail [data-action="remove"]');
+            await page.waitFor('document.getElementById("myMovieDetail") === null');
+            const removed = await page.evaluate(
+                'document.querySelectorAll("#myMoviesView .mm-card[data-movie]").length');
+
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            const closed = JSON.parse(await page.evaluate(`JSON.stringify({
+                hidden: document.getElementById("myMoviesView").classList.contains("hidden"),
+                browse: !document.getElementById("browseView").classList.contains("hidden")
+            })`));
+
+            return [
+                check("My Movies opens from the sidebar and hides the grid",
+                    opened.visible && opened.browseHidden
+                        && !opened.appHeader && opened.topbar,
+                    opened.visible + " / browse hidden " + opened.browseHidden
+                        + " / header " + opened.appHeader + " / topbar " + opened.topbar),
+                check("the destination has its own heading and no form reads active",
+                    opened.navActive && opened.formActive === 0,
+                    opened.navActive + " / forms " + opened.formActive),
+                check("the shelf offers both import routes",
+                    add.open === "true" && add.file && add.folder,
+                    add.open + " / " + add.file + " / " + add.folder),
+                check("the nav bar carries the three watch lanes",
+                    opened.lanes === "Shelf,Watching,Unwatched" && opened.addToggle,
+                    opened.lanes + " / + " + opened.addToggle),
+                check("every indexed row paints the movie grid's tall poster card",
+                    opened.cards === 4 && opened.states === "ready,ready,ready,missing"
+                        && opened.frames === 4 && Math.abs(opened.art - 1.5) <= 0.02,
+                    opened.cards + " / " + opened.states + " / " + opened.frames
+                        + " frames / ratio " + opened.art),
+                check("each shelf card shows its cached poster as a cover",
+                    opened.covers === 4 && opened.coverFit === "cover",
+                    opened.covers + " covers / fit " + opened.coverFit),
+                check("a card opens My Movies' own detail, not the TMDB page",
+                    detail.title === "Metropolis" && detail.state === "ready"
+                        && detail.kind === "movie",
+                    detail.title + " / " + detail.state + " / " + detail.kind),
+                check("the film's cover, title and actions share one boxed hero tile",
+                    detail.heroCover && detail.heroTitle && detail.heroWatch
+                        && detail.heroTiles === 1,
+                    detail.heroCover + " / " + detail.heroTitle + " / "
+                        + detail.heroWatch + " / " + detail.heroTiles + " tile"),
+                check("the detail hero paints the row's cached poster, not a monogram",
+                    detail.heroPoster === 1 && detail.heroCoverFit === "cover",
+                    detail.heroPoster + " poster / fit " + detail.heroCoverFit),
+                check("the detail lists every video in the folder and starts on the recorded one",
+                    detail.options.length === 2
+                        && detail.selected === "C:/Films/Metropolis/metropolis.mkv"
+                        && detail.current === "metropolis.mkv"
+                        && detail.progress === "31:00 of 2:33:00",
+                    detail.options.join(", ") + " / " + detail.current
+                        + " / " + detail.progress),
+                check("the player waits for the local server in the preview",
+                    detail.watchDisabled === true, detail.watchDisabled),
+                check("picking another video points the player at it",
+                    picked.value === "C:/Films/Metropolis/extras/restoration.mp4"
+                        && picked.current === "restoration.mp4",
+                    picked.value + " / " + picked.current),
+                check("the watch rail flows beside the player, not inside a sticky scroller",
+                    rail.display === "flex" && rail.position === "static"
+                        && rail.overflow === "visible" && rail.boxes === 4,
+                    rail.display + " / " + rail.position + " / " + rail.overflow
+                        + " / " + rail.boxes + " tiles"),
+                check("rail tiles keep their own height and never overlap",
+                    rail.overlaps === false, rail.overlaps),
+                check("a series opens as a watch page with its player already in place",
+                    series.kind === "series" && series.player === true
+                        && series.playerState === "open",
+                    series.kind + " / player " + series.player
+                        + " / state " + series.playerState),
+                check("the episode rail lists the folder in natural order",
+                    series.episodes.join("|")
+                        === "C:/Films/Andor/Episode 1.mp4|C:/Films/Andor/Episode 2.mp4"
+                            + "|C:/Films/Andor/Episode 10.mp4"
+                        && series.selected === "Episode 1",
+                    series.episodes.join(", ") + " / " + series.selected),
+                check("the movie / TV series toggle reads the row's layout",
+                    series.toggle === "false,true", series.toggle),
+                check("a series keeps its records below the rail",
+                    series.facts === 3, series.facts),
+                check("the episode rail matches the player's height, not the whole column",
+                    seriesFrame.rail === seriesFrame.wrap
+                        && seriesFrame.column > seriesFrame.wrap,
+                    seriesFrame.rail + " / player " + seriesFrame.wrap
+                        + " / column " + seriesFrame.column
+                        + " / var '" + seriesFrame.railVar + "'"),
+                check("the episode list scrolls inside the fixed rail",
+                    seriesFrame.list === "auto" && seriesFrame.railBox === "hidden",
+                    seriesFrame.list + " / " + seriesFrame.railBox),
+                check("the series header sits in a panel tile like the records",
+                    seriesFrame.header && seriesFrame.headerBox,
+                    seriesFrame.header + " / " + seriesFrame.headerBox),
+                check("picking an episode points the player and the records at it",
+                    episode.selected === "Episode 2" && episode.current === "Episode 2"
+                        && episode.order === "Episode 2 of 3",
+                    episode.selected + " / " + episode.current + " / " + episode.order),
+                check("a nav lane leaves the open movie and shows its shelf",
+                    lane.heading === "Watching now" && lane.active === "Watching"
+                        && lane.cards === "folder:C:/Films/Metropolis",
+                    lane.heading + " / " + lane.active + " / " + lane.cards),
+                check("removing a row drops it from the index", removed === 3, removed),
+                check("Escape returns to the browse grid",
+                    closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
+                check("My Movies adds no horizontal overflow", opened.overflow === 0, opened.overflow)
+            ].concat(heroShape);
+        }
+    },
     myMusicSkinTest("starry"),
     myMusicSkinTest("liquidneon"),
     myMusicSkinTest("darkplatinum"),
@@ -3858,6 +6309,7 @@ async function run() {
 
             let assertions = [];
             try {
+                await page.boot();
                 assertions = await test.run(page);
             } catch (err) {
                 assertions = [check("test crashed: " + err.message, false)];

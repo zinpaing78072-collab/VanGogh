@@ -89,6 +89,52 @@ public class TmdbMovieService {
         return new MovieResolver(client);
     }
 
+    /** The film or show a bare title matched, and the poster URL it carries. */
+    public record PosterMatch(int id, String posterUrl) {}
+
+    /**
+     * The first film-or-show result for {@code title} that has a poster. A blank
+     * title and an empty result set are both {@code None}: My Movies keeps the
+     * card's placeholder rather than guessing. The search itself is a network
+     * call, so controllers run this on their IO pool.
+     */
+    public Either<FetchError, Option<PosterMatch>> posterMatch(String title) {
+        return (title == null || title.trim().isEmpty())
+                ? Either.right(Option.none())
+                : client.searchMulti(title.trim())
+                        .toEither()
+                        .mapLeft(e -> (FetchError) new FetchError.Transport("TMDB search", e))
+                        .flatMap(res -> requireSuccess("TMDB search", res))
+                        .flatMap(this::firstPoster);
+    }
+
+    private Either<FetchError, Option<PosterMatch>> firstPoster(String body) {
+        return Try.of(() -> {
+                    JsonArray rows = JsonParser.parseString(body)
+                            .getAsJsonObject()
+                            .getAsJsonArray("results");
+                    for (int i = 0; i < rows.size(); i++) {
+                        JsonObject row = rows.get(i).getAsJsonObject();
+                        String media = optString(row, "media_type");
+                        if (!media.isEmpty() && !"movie".equals(media) && !"tv".equals(media)) {
+                            continue;
+                        }
+                        String path = optString(row, "poster_path");
+                        if (path.isEmpty()) {
+                            continue;
+                        }
+                        int id = Option.of(row.get("id"))
+                                .filter(json -> !json.isJsonNull())
+                                .map(json -> json.getAsInt())
+                                .getOrElse(0);
+                        return Option.some(new PosterMatch(id, TmdbClient.posterPath(path)));
+                    }
+                    return Option.<PosterMatch>none();
+                })
+                .toEither()
+                .mapLeft(e -> new FetchError.Payload("TMDB", "payload shape", e));
+    }
+
     private Either<FetchError, String> requireSuccess(String api, ApiResponse res) {
         return res.isSuccess()
                 ? Either.right(res.body)

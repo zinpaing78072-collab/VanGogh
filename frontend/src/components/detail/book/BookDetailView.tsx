@@ -5,9 +5,12 @@ import { useStore } from "../../../app/store";
 import type { Book, BookAuthor, BookDetail } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
 import { useSavedItem } from "../../../hooks/useLibrary";
+import { useMyBook } from "../../../hooks/useMyBooks";
 import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
 import { bookDraft } from "../../../lib/library";
+import { bookKey, draftOfBook } from "../../../lib/myBooks";
+import { CollectionMenuButton } from "../CollectionMenuButton";
 
 /**
  * Book detail: the bento layout — a 12-column dashboard of cover, record
@@ -280,6 +283,7 @@ function Identity({
 }) {
   const [sampleOpen, setSampleOpen] = useState(false);
   const saved = useSavedItem("book", detail.workKey, () => bookDraft(detail));
+  const myBook = useMyBook(bookKey(detail.workKey), () => draftOfBook(detail));
 
   const chips = [
     detail.year ? String(detail.year) : "",
@@ -330,12 +334,23 @@ function Identity({
         ) : null}
         <button
           type="button"
+          className={cn("book-action", myBook.added && "active")}
+          data-action="my-books"
+          aria-pressed={myBook.added}
+          disabled={myBook.added || myBook.busy}
+          onClick={myBook.add}
+        >
+          <span aria-hidden="true">{myBook.added ? "✓" : "+"}</span>{" "}
+          {myBook.added ? "In My Books" : myBook.busy ? "Adding…" : "Add to My Books"}
+        </button>
+        <button
+          type="button"
           className={cn("book-action", saved.watchlist && "active")}
           data-action="watchlist"
           aria-pressed={saved.watchlist}
           onClick={saved.toggleWatchlist}
         >
-          {saved.watchlist ? "✓ Want to read" : "+ Want to read"}
+          {saved.watchlist ? "✓ Saved" : "+ Save"}
         </button>
         <button
           type="button"
@@ -346,6 +361,12 @@ function Identity({
         >
           <span aria-hidden="true">{saved.favorite ? "♥" : "♡"}</span> Favorite
         </button>
+        <CollectionMenuButton
+          className="book-action"
+          title={detail.title}
+          collectionIds={saved.collectionIds}
+          build={() => bookDraft(detail)}
+        />
         {openLibrary ? (
           <a
             className="book-action"

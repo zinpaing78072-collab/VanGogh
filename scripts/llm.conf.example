@@ -11,12 +11,14 @@
 # Or open Settings inside the app: it reads and writes this same file. That is
 # the only source of truth — environment variables are not consulted.
 
-# Required. Any OpenAI-compatible provider's key.
-apiKey = sk-or-v1-...
+# Required. Any OpenAI-compatible provider's key. A free Groq key starts with
+# gsk_ and is the fastest option the engine ships for.
+apiKey = gsk_...
 
-# Optional — defaults shown.
-# baseUrl = https://openrouter.ai/api/v1
-# model   = baidu/ernie-5.5-flash-preview:free
-# timeoutSeconds = 60
+# Optional — defaults shown. Groq is the fastest free tier; any compatible
+# endpoint works, so a local server (Ollama, LM Studio) is a valid baseUrl.
+# baseUrl = https://api.groq.com/openai/v1
+# model   = llama-3.3-70b-versatile
+# timeoutSeconds = 30
 # titles = 10
 # temperature = 0.7

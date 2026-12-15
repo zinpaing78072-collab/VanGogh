@@ -17,7 +17,10 @@ import java.util.Map;
 
 /**
  * Provider-neutral LLM settings: any OpenAI-compatible endpoint needs only a
- * base URL, a key and a model id. Nothing here is OpenRouter-specific.
+ * <p>Provider-neutral LLM settings: any OpenAI-compatible endpoint needs only a
+ * base URL, a key and a model id. The shipped default is Groq — the fastest
+ * free tier, and the one the engine is tuned for — but nothing here is
+ * Groq-specific.
  *
  * <p>One source of truth: {@code ~/.van-gogh/llm.conf} ({@code key=value}
  * lines, {@code #}/{@code ;} comments). Environment variables are deliberately
@@ -39,9 +42,14 @@ public record LlmConfig(
         double temperature
 ) {
 
-    public static final String DEFAULT_BASE_URL = "https://openrouter.ai/api/v1";
-    public static final String DEFAULT_MODEL = "baidu/ernie-5.5-flash-preview:free";
-    public static final int DEFAULT_TIMEOUT_SECONDS = 60;
+    public static final String DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
+    /**
+     * Groq's fast instruct model. Not a reasoning model on purpose: the prompt
+     * asks for ten lines, and thinking first costs seconds for nothing.
+     */
+    public static final String DEFAULT_MODEL = "llama-3.3-70b-versatile";
+    /** Groq answers in a second or two; a longer wait means the request is lost. */
+    public static final int DEFAULT_TIMEOUT_SECONDS = 30;
     public static final int DEFAULT_TITLES = 10;
 
     /** OpenAI's documented range; 0.7 is the value the engine shipped with. */

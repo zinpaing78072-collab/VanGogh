@@ -1,5 +1,15 @@
 import { useSyncExternalStore } from "react";
-import type { AppState, BrowseState, DomainKey, HomeState, Session } from "./types";
+import type {
+  AppState,
+  BrowseState,
+  CreateState,
+  DomainKey,
+  HomeState,
+  MyBooksState,
+  MyGamesState,
+  MyMoviesState,
+  Session,
+} from "./types";
 import type { HomeSeed } from "../bridge/types";
 
 export function emptyBrowse(title: string): BrowseState<never> {
@@ -27,6 +37,7 @@ function emptySession<I, D>(title: string): Session<I, D> {
 export function emptyHome(): HomeState {
   return {
     status: "idle",
+    reveal: 0,
     builtAt: "",
     seeds: [] as HomeSeed[],
     rows: {
@@ -50,11 +61,91 @@ export function emptyHome(): HomeState {
   };
 }
 
+/** No artifact open: the fields the artifact view reads before a load. */
+export function emptyArtifact(): CreateState["artifact"] {
+  return {
+    status: "idle",
+    path: "",
+    concept: null,
+    dirty: false,
+    conflict: false,
+    adjustBusy: false,
+    adjustGeneration: 0,
+    adjustNote: "",
+    error: null,
+    notice: "",
+  };
+}
+
+export function emptyCreate(): CreateState {
+  return {
+    status: "idle",
+    projects: [],
+    root: "",
+    defaultRoot: "",
+    rootConfirm: "",
+    rootError: "",
+    error: null,
+    seeds: [],
+    template: null,
+    angle: "",
+    language: "en",
+    destination: "",
+    existingProject: false,
+    newProjectName: "",
+    lastUsed: "",
+    seedFilter: "all",
+    notice: "",
+    noticeKind: "",
+    generating: false,
+    generation: 0,
+    failure: null,
+    artifact: emptyArtifact(),
+    filterKind: "all",
+    projectName: "",
+    discardOpen: false,
+  };
+}
+
+export function emptyMyGames(): MyGamesState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    selectedKey: null,
+    notice: "",
+  };
+}
+
+export function emptyMyBooks(): MyBooksState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    baseUrl: "",
+    selectedKey: null,
+    notice: "",
+  };
+}
+
+export function emptyMyMovies(): MyMoviesState {
+  return {
+    status: "idle",
+    rows: [],
+    error: null,
+    baseUrl: "",
+    selectedKey: null,
+    notice: "",
+    art: {},
+  };
+}
+
 export function initialState(): AppState {
   return {
     activeDomain: "movie",
     view: "home",
     ai: false,
+    searchReset: 0,
     settingsReturn: "home",
     profileReturn: "home",
     detailReturn: "home",
@@ -62,6 +153,8 @@ export function initialState(): AppState {
     collectionReturn: "favorites",
     favoritesScroll: 0,
     collectionScroll: 0,
+    searchesScroll: 0,
+    searchSetScroll: 0,
     profile: {
       name: "John",
       username: "john",
@@ -71,6 +164,14 @@ export function initialState(): AppState {
       status: "Active",
       editing: false,
       passwordOpen: false,
+    },
+    account: {
+      status: "loading",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
     },
     library: {
       status: "idle",
@@ -89,6 +190,18 @@ export function initialState(): AppState {
       game: emptySession("Trending Games"),
     },
     home: emptyHome(),
+    myGames: emptyMyGames(),
+    create: emptyCreate(),
+    myBooks: emptyMyBooks(),
+    myMovies: emptyMyMovies(),
+    searches: {
+      status: "idle",
+      entries: [],
+      error: null,
+      openId: null,
+      updating: false,
+      notice: "",
+    },
   };
 }
 

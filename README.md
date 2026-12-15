@@ -53,11 +53,23 @@ mvn test        # JUnit 5, network stubbed
 
 Off until you add a key. Open **Settings → AI recommendations**, paste a key
 from any OpenAI-compatible provider, and save; the next AI search picks it up
-without a restart. Headless setup: `scripts/setup-llm.sh` on macOS/Linux,
-`scripts\setup-llm.ps1` on Windows.
+without a restart. The default is Groq's free tier (`llama-3.3-70b-versatile`),
+the fastest option that costs nothing. Headless setup: `scripts/setup-llm.sh` on
+macOS/Linux, `scripts\setup-llm.ps1` on Windows.
 
 The config lives in `~/.van-gogh/llm.conf` and is never committed. Defaults,
 clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engine.md).
+
+## Accounts
+
+First run creates the one profile on this machine: name, email and password,
+confirmed by a six-digit code mailed over SMTP. The mail settings live in
+`~/.van-gogh/mail.conf` and are never committed; without a server the signup
+form still opens but its send fails with `email is not configured; see
+docs/account.md`. Headless setup: `scripts/setup-mail.sh` on macOS/Linux,
+`scripts\setup-mail.ps1` on Windows; `node scripts/check-smtp.mjs` checks the
+login without sending mail. Setup, the code rules and troubleshooting:
+[docs/account.md](docs/account.md).
 
 ## Layout
 
@@ -79,6 +91,7 @@ clamps, error text and the request contract: [docs/llm-engine.md](docs/llm-engin
 | [docs/features.md](docs/features.md) | What ships and the settled roadmap |
 | [architecture.md](architecture.md) | How a content domain is wired, end to end, and how to add one |
 | [docs/llm-engine.md](docs/llm-engine.md) | AI configuration, prompts, resolution, errors |
+| [docs/account.md](docs/account.md) | Mail setup, the signup code rules, and where account state lives |
 | [docs/themes.md](docs/themes.md) | Theme layers, the role-token contract, and how to add a skin |
 | [docs/preview-harness.md](docs/preview-harness.md) | The browser harness, its scenarios and its headless checks |
 | [docs/music-domain.md](docs/music-domain.md) | The MusicBrainz album slice and its pacing rules |

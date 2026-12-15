@@ -7,12 +7,14 @@ import io.vavr.Tuple2;
 import io.vavr.control.Option;
 import io.vavr.control.Try;
 
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Request;
+import okhttp3.RequestBody;
+import okhttp3.Response;
+
 import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -40,6 +42,10 @@ import java.util.concurrent.Semaphore;
  * Image URLs live on {@code images.igdb.com} and do not count against the API
  * budget; they stream through the same {@code wsrv.nl} failover and preference
  * marker as the other forms' artwork.
+ *
+ * <p>Requests ride on OkHttp rather than the JDK client because a name here can
+ * resolve to four addresses of which half never finish a handshake. OkHttp
+ * walks the list; the JDK client dialed the first one and gave up.
  */
 public class IgdbClient {
 
@@ -55,6 +61,9 @@ public class IgdbClient {
     private static final long TRANSPORT_RETRY_PAUSE_MILLIS = 400L;
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration IMAGE_TIMEOUT = Duration.ofSeconds(5);
+    /** Per-address budget: a dead edge is abandoned after this, not after 10 s. */
+    private static final Duration TRANSPORT_CONNECT_TIMEOUT = Duration.ofSeconds(2);
+    private static final MediaType REQUEST_TYPE = MediaType.get("text/plain; charset=utf-8");
     private static final Path PROXY_MARKER = Path.of(
             System.getProperty("user.home"), ".van-gogh", "poster-proxy.conf");
 
@@ -74,7 +83,23 @@ public class IgdbClient {
 
     private final String clientId;
     private final String clientSecret;
-    private final HttpClient http = HttpClient.newHttpClient();
+    /**
+     * Queries. The connect timeout is short on purpose: {@code api.igdb.com}
+     * answers with four addresses and two of them never complete a handshake
+     * from some networks, so a dead edge has to be cheap to abandon. OkHttp
+     * tries the next address on its own; the JDK client tried one and gave up.
+     */
+    private final OkHttpClient http = new OkHttpClient.Builder()
+            .connectTimeout(TRANSPORT_CONNECT_TIMEOUT)
+            .readTimeout(REQUEST_TIMEOUT)
+            .callTimeout(REQUEST_TIMEOUT.plus(TRANSPORT_CONNECT_TIMEOUT))
+            .build();
+
+    /** Artwork: same address fallback, a tighter budget, no rate-limit gate. */
+    private final OkHttpClient imageHttp = http.newBuilder()
+            .readTimeout(IMAGE_TIMEOUT)
+            .callTimeout(IMAGE_TIMEOUT.plus(TRANSPORT_CONNECT_TIMEOUT))
+            .build();
 
     /** The 8-open-request ceiling, shared by every caller. */
     private final Semaphore openRequests = new Semaphore(MAX_OPEN_REQUESTS);
@@ -94,7 +119,10 @@ public class IgdbClient {
         this.clientSecret = clientSecret == null ? "" : clientSecret.trim();
     }
 
-    /** False when the Twitch credentials are missing; callers surface a clear error. */
+    /**
+     * False when the Twitch pair is missing; callers surface a clear error
+     * instead of a network round-trip.
+     */
     public boolean configured() {
         return !clientId.isEmpty() && !clientSecret.isEmpty();
     }
@@ -142,7 +170,8 @@ public class IgdbClient {
     public Try<ApiResponse> post(String endpoint, String body) {
         if (!configured()) {
             return Try.failure(new IllegalStateException(
-                    "IGDB credentials are not configured (IGDB_CLIENT_ID / IGDB_CLIENT_SECRET)"));
+                    "IGDB is not configured: set IGDB_CLIENT_ID and "
+                            + "IGDB_CLIENT_SECRET"));
         }
         return Try.of(() -> {
             Reply reply = retryTransportFailure(
@@ -188,19 +217,29 @@ public class IgdbClient {
         awaitPermit();
         openRequests.acquire();
         try {
-            HttpRequest request = HttpRequest.newBuilder(URI.create(BASE + "/" + endpoint))
-                    .timeout(REQUEST_TIMEOUT)
-                    .header("Client-ID", clientId)
-                    .header("Authorization", "Bearer " + accessToken())
-                    .header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                    .build();
-            HttpResponse<String> response = send(request);
-            return new Reply(response.statusCode(), response.body(),
-                    response.headers().firstValue("retry-after").orElse(null));
+            try (Response response = http.newCall(buildRequest(endpoint, body, accessToken())).execute()) {
+                String payload = response.body() == null ? "" : response.body().string();
+                return new Reply(response.code(), payload, response.header("retry-after"));
+            }
         } finally {
             openRequests.release();
         }
+    }
+
+    /** One request, with the Twitch credentials IGDB expects. */
+    Request buildRequest(String endpoint, String body, String token) {
+        return new Request.Builder()
+                .url(apiUrl(endpoint))
+                .header("Accept", "application/json")
+                .header("Client-ID", clientId)
+                .header("Authorization", "Bearer " + token)
+                .post(RequestBody.create(body, REQUEST_TYPE))
+                .build();
+    }
+
+    /** The full URL for one IGDB endpoint. */
+    String apiUrl(String endpoint) {
+        return BASE + "/" + endpoint;
     }
 
     /** Blocks until a slot in the rolling one-second window is free. */
@@ -249,15 +288,6 @@ public class IgdbClient {
         }
     }
 
-    private HttpResponse<String> send(HttpRequest request) throws Exception {
-        try {
-            return http.send(request, HttpResponse.BodyHandlers.ofString());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("IGDB request interrupted", e);
-        }
-    }
-
     // --------------------------------------------------------------- auth
 
     private String accessToken() throws Exception {
@@ -274,16 +304,21 @@ public class IgdbClient {
                     + "?client_id=" + URLEncoder.encode(clientId, StandardCharsets.UTF_8)
                     + "&client_secret=" + URLEncoder.encode(clientSecret, StandardCharsets.UTF_8)
                     + "&grant_type=client_credentials";
-            HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(REQUEST_TIMEOUT)
-                    .POST(HttpRequest.BodyPublishers.noBody())
+            Request request = new Request.Builder()
+                    .url(url)
+                    .post(RequestBody.create(new byte[0], null))
                     .build();
-            HttpResponse<String> response = send(request);
-            if (response.statusCode() != 200) {
-                throw new IllegalStateException("IGDB token HTTP " + response.statusCode()
-                        + ": " + truncate(response.body(), 200));
+            int status;
+            String payload;
+            try (Response response = http.newCall(request).execute()) {
+                status = response.code();
+                payload = response.body() == null ? "" : response.body().string();
             }
-            JsonObject json = JsonParser.parseString(response.body()).getAsJsonObject();
+            if (status != 200) {
+                throw new IllegalStateException("IGDB token HTTP " + status
+                        + ": " + truncate(payload, 200));
+            }
+            JsonObject json = JsonParser.parseString(payload).getAsJsonObject();
             accessToken = json.get("access_token").getAsString();
             tokenExpiresAt = Instant.now().getEpochSecond() + json.get("expires_in").getAsLong();
             return accessToken;
@@ -346,22 +381,19 @@ public class IgdbClient {
     }
 
     private String fetchAsUri(String source) throws Exception {
-        HttpRequest request = HttpRequest.newBuilder(URI.create(source))
-                .timeout(IMAGE_TIMEOUT)
-                .GET()
-                .build();
-        HttpResponse<byte[]> response;
-        try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw e;
+        Request request = new Request.Builder().url(source).get().build();
+        int status;
+        String contentType;
+        byte[] body;
+        try (Response response = imageHttp.newCall(request).execute()) {
+            status = response.code();
+            contentType = response.header("content-type");
+            body = response.body() == null ? new byte[0] : response.body().bytes();
         }
-        if (response.statusCode() != 200) {
-            throw new IllegalStateException("image source returned HTTP " + response.statusCode());
+        if (status != 200) {
+            throw new IllegalStateException("image source returned HTTP " + status);
         }
-        String uri = toDataUri(response.body(),
-                response.headers().firstValue("content-type").orElse(null));
+        String uri = toDataUri(body, contentType);
         if (uri == null) {
             throw new IllegalStateException("image body was empty");
         }

@@ -1,5 +1,6 @@
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { finishHomeSet } from "../../app/actions";
 import { resetStore, setState } from "../../app/store";
 import type { HomeRowState } from "../../app/types";
 import type { Movie } from "../../bridge/types";
@@ -78,5 +79,53 @@ describe("HomeView rows", () => {
 
     expect(cards(movie)).toBe(0);
     expect(skeletons(movie)).toBeGreaterThan(0);
+  });
+});
+
+describe("HomeView set reveal", () => {
+  const firstCard = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>(
+      '#homeView .home-row[data-form="movie"] .home-rail-card:not(.skeleton-card)'
+    );
+
+  it("remounts the rail cards on a revealed set so the entrance replays", () => {
+    // The same pick as before: without a key change this node would be reused
+    // and the card would sit still while only the new picks animated.
+    setHome({ movie: row("ready", MOVIES) });
+    const { container } = render(<HomeView hidden={false} />);
+    const before = firstCard(container);
+
+    act(() => {
+      finishHomeSet({
+        version: 1,
+        builtAt: "2026-12-10T00:00:00Z",
+        seeds: [],
+        rows: { movie: MOVIES, music: [], book: [], game: [] },
+      });
+    });
+
+    const after = firstCard(container);
+    expect(after).not.toBe(before);
+    expect(after?.textContent).toContain("Inception");
+  });
+
+  it("leaves the cards in place when artwork streams in", () => {
+    // Reveal is the only thing that remounts: a drain filling `art` must not
+    // restart the entrance under the reader.
+    setHome({ movie: row("ready", MOVIES) });
+    const { container } = render(<HomeView hidden={false} />);
+    const before = firstCard(container);
+
+    act(() => {
+      setState((state) => ({
+        ...state,
+        home: {
+          ...state.home,
+          art: { "movie:27205": "data:image/jpeg;base64,x" },
+        },
+      }));
+    });
+
+    expect(firstCard(container)).toBe(before);
   });
 });

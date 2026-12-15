@@ -4,6 +4,7 @@ import {
   pollBrowse,
   pollDetail,
   pollDetailArt,
+  refreshArt,
   requestBrowse,
   requestDetail,
 } from "./commands";
@@ -84,6 +85,23 @@ describe("pollArt", () => {
   });
 });
 
+describe("refreshArt", () => {
+  it("maps each form to the re-arm of its current result set", async () => {
+    await refreshArt("movie");
+    await refreshArt("game");
+    await refreshArt("music");
+    await refreshArt("book");
+
+    expect(calls.map((call) => call.command)).toEqual([
+      "refreshMoviePosters",
+      "refreshGamePosters",
+      "refreshGeniusMusicPosters",
+      "refreshBookCovers",
+    ]);
+    expect(calls.map((call) => call.args)).toEqual([{}, {}, {}, {}]);
+  });
+});
+
 describe("requestDetail", () => {
   it("sends the identity field each Java handler expects", async () => {
     await requestDetail("movie", { id: 603 } as Movie);
@@ -122,16 +140,17 @@ describe("pollDetail", () => {
 });
 
 describe("pollDetailArt", () => {
-  it("drains artwork for three forms and resolves -1 for songs", async () => {
+  it("maps each form to its detail-art drain", async () => {
     await pollDetailArt("movie");
     await pollDetailArt("game");
     await pollDetailArt("book");
-    await expect(pollDetailArt("music")).resolves.toBe(-1);
+    await pollDetailArt("music");
 
     expect(calls.map((call) => call.command)).toEqual([
       "pollMovieDetailArt",
       "pollGameDetailArt",
       "pollBookDetailArt",
+      "pollSongDetailArt",
     ]);
   });
 });

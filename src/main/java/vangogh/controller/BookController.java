@@ -52,6 +52,16 @@ public class BookController {
     private final AtomicInteger coverDelivered = new AtomicInteger();
     private final AtomicInteger coverSkipped = new AtomicInteger();
 
+    /**
+     * The current result set's cover sources, so a re-arm can retry exactly
+     * the images that failed. Cleared by the next request.
+     */
+    private record CoverRef(String workKey, String url) {}
+
+    private final java.util.Set<String> coverFailed = ConcurrentHashMap.newKeySet();
+    private volatile int coverRefsGen = -1;
+    private volatile java.util.List<CoverRef> coverRefs = java.util.List.of();
+
     /** One-slot handoff for the latest completed fetch (written by the IO pool, drained on the UI thread). */
     private final LatestResult<Either<FetchError, java.util.List<Book>>> pendingData = new LatestResult<>();
 
@@ -198,6 +208,10 @@ public class BookController {
                         Option.none())
                 : result.get();
         Either<FetchError, java.util.List<Book>> either = loaded.data();
+        java.util.List<Book> books = either.isRight() ? either.get() : java.util.List.of();
+        // Remember this request's cover sources before the data drain runs, so
+        // a re-arm after the drain can retry only the images that failed.
+        setCoverRefs(gen, books);
 
         if (loaded.artwork().isDefined()) {
             java.util.Map<String, String> artwork = loaded.artwork().get();
@@ -208,7 +222,6 @@ public class BookController {
             return;
         }
 
-        java.util.List<Book> books = either.isRight() ? either.get() : java.util.List.of();
         List<Book> coverable = List.ofAll(books)
                 .filter(b -> b.coverUrl() != null && !b.coverUrl().isEmpty());
         java.util.Map<String, String> artwork = new ConcurrentHashMap<>();
@@ -274,12 +287,69 @@ public class BookController {
         return Math.max(outstanding, 0);
     }
 
+    /**
+     * Re-arms the covers that failed for the result set on screen, so a Home
+     * search row's skipped card gets a second chance without re-running the
+     * search or the recommendation. Returns the outstanding count, or −1 when
+     * every cover with a URL is already on its card.
+     */
+    @KremaCommand
+    public int refreshBookCovers() {
+        int gen = generation.get();
+        if (coverRefsGen != gen) {
+            return -1;
+        }
+        int outstanding = coverTotal.get() - coverDelivered.get() - coverSkipped.get();
+        if (outstanding > 0) {
+            return outstanding; // the first stream is still landing
+        }
+        java.util.List<CoverRef> retry = new java.util.ArrayList<>();
+        for (CoverRef ref : coverRefs) {
+            if (coverFailed.remove(ref.workKey())) {
+                retry.add(ref);
+            }
+        }
+        if (retry.isEmpty()) {
+            return -1;
+        }
+        coverTotal.addAndGet(retry.size());
+        for (CoverRef ref : retry) {
+            executor.submit(() -> retryCover(ref, gen));
+        }
+        return retry.size();
+    }
+
+    /** Remembers the result set's cover sources, replacing the previous set's. */
+    private void setCoverRefs(int gen, java.util.List<Book> books) {
+        java.util.List<CoverRef> refs = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (Book book : books) {
+            String url = book.coverUrl();
+            String key = book.workKey();
+            if (key != null && !key.isBlank() && url != null && !url.isEmpty() && seen.add(key)) {
+                refs.add(new CoverRef(key, url));
+            }
+        }
+        coverFailed.clear();
+        coverRefs = java.util.List.copyOf(refs);
+        coverRefsGen = gen;
+    }
+
+    private void retryCover(CoverRef ref, int gen) {
+        fetchCover(ref.workKey(), ref.url(), gen)
+                .filter(ignore -> generation.get() == gen)
+                .peek(uri -> coverQueue.offer(new PendingCover(ref.workKey(), uri)));
+    }
+
     /** Clears the cover bookkeeping for a fresh render (UI-thread only). */
     private void resetCoverTracking() {
         coverQueue.clear();
         coverTotal.set(0);
         coverDelivered.set(0);
         coverSkipped.set(0);
+        coverFailed.clear();
+        coverRefs = java.util.List.of();
+        coverRefsGen = -1;
     }
 
     // -------------------------------------------------------------- detail
@@ -404,15 +474,26 @@ public class BookController {
 
     private void fetchAndOffer(String workKey, String coverUrl, int gen,
                                java.util.Map<String, String> artwork) {
+        Option<String> uri = fetchCover(workKey, coverUrl, gen);
+        if (uri.isEmpty()) {
+            return;
+        }
+        artwork.put(workKey, uri.get());
+        coverQueue.offer(new PendingCover(workKey, uri.get()));
+    }
+
+    /** One cover fetch plus the failure bookkeeping a re-arm reads. */
+    private Option<String> fetchCover(String workKey, String coverUrl, int gen) {
         Option<String> uri = service.coverDataUri(coverUrl)
                 .filter(ignore -> generation.get() == gen);
         if (uri.isEmpty()) {
             if (generation.get() == gen) {
                 coverSkipped.incrementAndGet();
+                coverFailed.add(workKey);
             }
-            return;
+            return Option.none();
         }
-        artwork.put(workKey, uri.get());
-        coverQueue.offer(new PendingCover(workKey, uri.get()));
+        coverFailed.remove(workKey);
+        return uri;
     }
 }

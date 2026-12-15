@@ -2,10 +2,24 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../bridge/bridge";
 import type { LlmSettingsReply } from "../../bridge/types";
 import { closeSettings } from "../../app/actions";
+import { signOut } from "../../hooks/useAccount";
+import {
+  setHiatusEnabled,
+  setHiatusKeepMusic,
+  useHiatusState,
+} from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
 import { chooseTheme, openThemeCard, useTheme } from "../../theme/theme";
+import {
+  resetMiniPlayerPosition,
+  setMiniStopOnClose,
+  setMiniVisualizer,
+  showMiniPlayer,
+  useMiniPlayer,
+} from "../mymusic/miniPlayer";
+import { usePlayerValue } from "../mymusic/transport";
 
 /**
  * Settings: Appearance (theme chips from the Java registry) and the AI
@@ -22,11 +36,10 @@ import { chooseTheme, openThemeCard, useTheme } from "../../theme/theme";
  */
 
 const PRESETS: Record<string, string> = {
-  openrouter: "https://openrouter.ai/api/v1",
-  openai: "https://api.openai.com/v1",
+  groq: "https://api.groq.com/openai/v1",
 };
 
-const PLACEHOLDER_EMPTY = "sk-…";
+const PLACEHOLDER_EMPTY = "gsk_…";
 const PLACEHOLDER_STORED = "Key saved — type a new one to replace it";
 
 function providerOf(value: string): string {
@@ -112,6 +125,153 @@ function AppearanceCard() {
   );
 }
 
+function PlaybackCard() {
+  const mini = useMiniPlayer();
+  const hasTrack = usePlayerValue((player) => player.track !== null);
+
+  return (
+    <section className="settings-card" id="playbackCard" aria-labelledby="playbackCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="playbackCardTitle">
+            Playback
+          </h2>
+          <p className="settings-section-sub">
+            The small player that stays on screen after you leave My Music.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="miniStopLabel">
+            Stop music when the small player closes
+          </span>
+          <p className="settings-hint">
+            When off, closing it only hides the window and playback keeps going.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="miniStopOnClose"
+            aria-labelledby="miniStopLabel"
+            checked={mini.stopOnClose}
+            onChange={(event) => setMiniStopOnClose(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="miniVizLabel">
+            Show the visualizer in the small player
+          </span>
+          <p className="settings-hint">
+            The same spectrum as Now playing, sized for the floating window.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="miniVisualizer"
+            aria-labelledby="miniVizLabel"
+            checked={mini.visualizer}
+            onChange={(event) => setMiniVisualizer(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle-actions">
+        <button
+          type="button"
+          className="settings-btn"
+          id="showMiniPlayer"
+          disabled={!hasTrack}
+          title={hasTrack ? "Show the floating player now" : "Play a track first"}
+          onClick={showMiniPlayer}
+        >
+          Show small player
+        </button>
+        <button
+          type="button"
+          className="settings-btn"
+          id="resetMiniPlayerPosition"
+          onClick={resetMiniPlayerPosition}
+        >
+          Reset position
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function HiatusCard() {
+  const hiatus = useHiatusState();
+
+  return (
+    <section className="settings-card" id="hiatusCard" aria-labelledby="hiatusCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="hiatusCardTitle">
+            Game hiatus
+          </h2>
+          <p className="settings-section-sub">
+            What Van Gogh does while a game from My Games is running.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusEnabledLabel">
+            Hide Van Gogh while a game is running
+          </span>
+          <p className="settings-hint">
+            The app is replaced by one flat Now playing panel, so the game keeps the
+            CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
+            The Zzz button beside Settings parks the app by hand.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusEnabled"
+            aria-labelledby="hiatusEnabledLabel"
+            checked={hiatus.enabled}
+            onChange={(event) => setHiatusEnabled(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusMusicLabel">
+            Keep music playing during hiatus
+          </span>
+          <p className="settings-hint">
+            Off by default: hiatus pauses playback and stops the visualizer. Turn this on
+            to keep the song going for the whole session.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusKeepMusic"
+            aria-labelledby="hiatusMusicLabel"
+            checked={hiatus.keepMusic}
+            onChange={(event) => setHiatusKeepMusic(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+    </section>
+  );
+}
+
 function LlmForm() {
   const view = useStore((state) => state.view);
   const baseUrlRef = useRef<HTMLInputElement>(null);
@@ -121,7 +281,7 @@ function LlmForm() {
   const titlesRef = useRef<HTMLInputElement>(null);
   const temperatureRef = useRef<HTMLInputElement>(null);
 
-  const [provider, setProvider] = useState("openrouter");
+  const [provider, setProvider] = useState("groq");
   const [hasStoredKey, setHasStoredKey] = useState(false);
   const storedKeyRef = useRef(false);
   const [revealed, setRevealed] = useState(false);
@@ -274,7 +434,7 @@ function LlmForm() {
           role="group"
           aria-labelledby="settingsProviderLabel"
         >
-          {(["openrouter", "openai", "custom"] as const).map((key) => (
+          {(["groq", "custom"] as const).map((key) => (
             <button
               key={key}
               type="button"
@@ -283,12 +443,13 @@ function LlmForm() {
               aria-pressed={provider === key}
               onClick={() => chooseProvider(key)}
             >
-              {key === "openrouter" ? "OpenRouter" : key === "openai" ? "OpenAI" : "Custom"}
+              {key === "groq" ? "Groq" : "Custom"}
             </button>
           ))}
         </div>
         <p className="settings-hint">
-          Any OpenAI-compatible endpoint works — a preset only fills in the base URL.
+          Groq is the fastest free tier. Any OpenAI-compatible endpoint works —
+          a preset only fills in the base URL.
         </p>
       </div>
 
@@ -302,7 +463,7 @@ function LlmForm() {
           name="baseUrl"
           type="url"
           ref={baseUrlRef}
-          defaultValue="https://openrouter.ai/api/v1"
+          defaultValue="https://api.groq.com/openai/v1"
           spellCheck={false}
           autoComplete="off"
         />
@@ -318,7 +479,7 @@ function LlmForm() {
           name="model"
           type="text"
           ref={modelRef}
-          defaultValue="baidu/ernie-5.5-flash-preview:free"
+          defaultValue="llama-3.3-70b-versatile"
           spellCheck={false}
           autoComplete="off"
         />
@@ -377,9 +538,9 @@ function LlmForm() {
             max="300"
             step="5"
             ref={timeoutRef}
-            defaultValue="60"
+            defaultValue="30"
           />
-          <p className="settings-hint">10–300. Free tiers can take 20 s.</p>
+          <p className="settings-hint">10–300. Groq answers in a second or two.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTitles">
@@ -462,6 +623,64 @@ function LlmForm() {
   );
 }
 
+/**
+ * The one profile on this Mac, and the way out of it. Signing out closes the
+ * session row; the gate then shows the sign-in form, and every list, favorite
+ * and download stays where it is.
+ */
+function AccountCard() {
+  const user = useStore((state) => state.account.user);
+  const busy = useStore((state) => state.account.busy);
+  const error = useStore((state) => state.account.error);
+
+  return (
+    <section className="settings-card" id="accountCard" aria-labelledby="accountCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="accountCardTitle">
+            Account
+          </h2>
+          <p className="settings-section-sub">
+            The profile on this Mac. Signing out keeps your lists, favorites and
+            downloads here.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-row">
+        <div className="settings-field">
+          <span className="settings-label">Signed in as</span>
+          <p className="settings-hint">
+            <span id="accountSettingName">{user?.name ?? "—"}</span>
+            {" · "}
+            <span id="accountSettingEmail">{user?.email ?? "no address"}</span>
+          </p>
+        </div>
+        <div className="settings-buttons">
+          <button
+            type="button"
+            className="settings-btn"
+            id="settingsSignOut"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            {busy ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+      </div>
+
+      <p
+        className={error ? "settings-status is-error" : "settings-status"}
+        id="accountSettingStatus"
+        role="status"
+        aria-live="polite"
+      >
+        {error ?? ""}
+      </p>
+    </section>
+  );
+}
+
 export function SettingsView({ hidden }: { hidden: boolean }) {
   return (
     <section
@@ -475,12 +694,15 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
             Settings
           </h1>
           <p className="settings-subtitle">
-            How Van Gogh looks and how it turns a search into recommendations.
+            How Van Gogh looks, plays music, and turns a search into recommendations.
           </p>
         </header>
 
         <AppearanceCard />
+        <PlaybackCard />
+        <HiatusCard />
         <LlmForm />
+        <AccountCard />
       </div>
     </section>
   );

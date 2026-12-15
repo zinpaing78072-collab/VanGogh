@@ -23,7 +23,7 @@ import java.util.function.Predicate;
  * an {@code <audio>} element cannot seek without HTTP ranges), so the app
  * serves the files itself. Two guards keep this from becoming a general file
  * server: the URL carries a random per-launch token, and only paths already in
- * {@code local_song} (or written by a dropped-file import) are served.
+ * {@code local_song} (scanned or picked in the native file dialog) are served.
  *
  * <p>Range requests are implemented because Howler's HTML5 mode seeks through
  * {@code <audio>}; without {@code Accept-Ranges}/{@code 206} the scrubber would

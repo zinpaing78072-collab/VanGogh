@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { openHomeDetail, openSettings } from "../../app/actions";
+import { useHiatusActive } from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import type { DomainKey } from "../../app/types";
 import { DOMAINS, itemId } from "../../bridge/domains";
@@ -10,6 +11,7 @@ import { MusicCard } from "../cards/MusicCard";
 import { PosterCard } from "../cards/PosterCard";
 import { retryHomeRow } from "../../hooks/useHome";
 import { useRailFlow } from "../../hooks/useRailFlow";
+import { SaveSearchButton } from "../searches/SaveSearchButton";
 
 interface HomeViewProps {
   hidden: boolean;
@@ -126,12 +128,16 @@ function RowTitle({ form }: { form: DomainKey }) {
   );
 }
 
-function RowCards({ form }: { form: DomainKey }) {
+function RowCards({ form, decorative }: { form: DomainKey; decorative: boolean }) {
   const row = useStore((state) => state.home.rows[form]);
   const art = useStore((state) => state.home.art);
   const busy = useStore((state) => state.home.busy);
   const mode = useStore((state) => state.home.mode);
   const query = useStore((state) => state.home.query);
+  // A revealed set bumps `reveal`; folding it into each card key remounts the
+  // rail so the staggered entrance replays, instead of only the cards whose own
+  // id changed animating while repeats sat still.
+  const reveal = useStore((state) => state.home.reveal);
 
   // A print in flight must not blank a row that already has cards: Surprise
   // during the launch print would otherwise replace the prepared set with
@@ -159,13 +165,14 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Movie[]).map((item, index) => (
             <PosterCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               domain="movie"
               item={item}
               index={index}
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -175,13 +182,14 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Game[]).map((item, index) => (
             <PosterCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               domain="game"
               item={item}
               index={index}
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -191,12 +199,13 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Song[]).map((item, index) => (
             <MusicCard
-              key={item.id}
+              key={`${reveal}:${item.id}`}
               item={item}
               index={index}
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -206,12 +215,13 @@ function RowCards({ form }: { form: DomainKey }) {
         <>
           {(row.items as Book[]).map((item, index) => (
             <BookCard
-              key={item.workKey}
+              key={`${reveal}:${item.workKey}`}
               item={item}
               index={index}
               artwork={artwork(item)}
               onOpen={() => open(form, item)}
               rail
+              decorative={decorative}
             />
           ))}
         </>
@@ -255,9 +265,8 @@ function Row({ form, index, paused }: { form: DomainKey; index: number; paused: 
               key={copy}
               className="home-rail-set"
               aria-hidden={copy > 0 || undefined}
-              inert={copy > 0 || undefined}
             >
-              <RowCards form={form} />
+              <RowCards form={form} decorative={copy > 0} />
             </div>
           ))}
         </div>
@@ -274,18 +283,26 @@ export function HomeView({ hidden }: HomeViewProps) {
   const builtAt = useStore((state) => state.home.builtAt);
   const notice = useStore((state) => state.home.notice);
   const busy = useStore((state) => state.home.busy);
+  // Hiatus hides this page without unmounting it, so the flowing rails would
+  // keep scrolling scrollLeft behind the panel. Park them with the page.
+  const hiatus = useHiatusActive();
 
   return (
     <main className={cn("home-page", hidden && "hidden")} id="homeView">
       <div className="home-wrap home-a">
         <header className="home-head">
-          <h1 className="home-title">Home</h1>
-          {mode === "set" && seeds.length > 0 ? (
-            <p className="home-seeds">
-              {seedLine(seeds)}
-              {builtAt ? <span className="home-built"> · {builtLabel(builtAt)}</span> : null}
-            </p>
-          ) : null}
+          <div className="home-head-row">
+            <div>
+              <h1 className="home-title">Home</h1>
+              {mode === "set" && seeds.length > 0 ? (
+                <p className="home-seeds">
+                  {seedLine(seeds)}
+                  {builtAt ? <span className="home-built"> · {builtLabel(builtAt)}</span> : null}
+                </p>
+              ) : null}
+            </div>
+            <SaveSearchButton scope="home" />
+          </div>
           {notice ? (
             <p className="home-notice" role="status">
               {notice.includes("open Settings") ? (
@@ -309,7 +326,7 @@ export function HomeView({ hidden }: HomeViewProps) {
 
         <div className={cn("home-rows", busy && "is-busy")}>
           {ORDER.map((form, index) => (
-            <Row key={form} form={form} index={index} paused={hidden} />
+            <Row key={form} form={form} index={index} paused={hidden || hiatus} />
           ))}
         </div>
       </div>
