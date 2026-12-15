@@ -257,6 +257,22 @@ export async function signOut(): Promise<void> {
 }
 
 /**
+ * Development shortcut: open the shell without the sign-in ceremony. It is a
+ * page-side identity only — nothing is written to `user` or `session`, so the
+ * next launch reads the real account back. The sequence bump discards a launch
+ * read or form submit still in flight, exactly like {@link backToSignUp}.
+ */
+export function devBypass(): void {
+  operationSeq += 1;
+  accountConfirmed({
+    id: 1,
+    name: "Dev",
+    email: "dev@localhost",
+    createdAt: Math.floor(Date.now() / 1000),
+  });
+}
+
+/**
  * Back from the code screen: drop the page's copy of the pending address and
  * supersede any confirm still in flight. The Java-side pending signup is
  * replaced by the next `requestSignUp`; there is no `clearPending` command.

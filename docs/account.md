@@ -193,6 +193,15 @@ Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`),
 change-password wired to the stored hash (the profile dialog's password step is
 still a local mock), and editing the email. Slice 4 adds password reset.
 
+## Development bypass
+
+Press **F8** on any gate screen — splash, error, signup, code or sign-in — to
+open the shell without the password. The bypass is page-side only: it writes no
+`user` or `session` row, so a relaunch returns to the gate, and Settings →
+Account → Sign out still ends the dev session. It exists so a screen behind the
+gate can be worked on without a mailbox; it is not a way to skip signup for
+good.
+
 ## Testing without an outside provider
 
 Mailpit is a local SMTP server with a web inbox: the signup code is real, but it
