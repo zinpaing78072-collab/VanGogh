@@ -477,4 +477,98 @@ class TmdbMovieServiceTest {
         // Lenient facade: the page's grid gets "no cards", not an exception.
         assertTrue(result.isEmpty());
     }
+
+    // --- My Movies shelf poster: the first film-or-show result with a poster ---
+
+    @Test
+    void posterMatchTakesTheFirstFilmOrShowResultCarryingAPoster() {
+        TmdbMovieService service = new TmdbMovieService(new TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<ApiResponse> searchMulti(String query) {
+                return io.vavr.control.Try.success(new ApiResponse(200, """
+                    {"page":1,"results":[
+                      {"id":500,"media_type":"person","name":"Someone","profile_path":"/p.jpg"},
+                      {"id":27205,"media_type":"movie","title":"Inception"},
+                      {"id":1399,"media_type":"tv","name":"Game of Thrones","poster_path":"/got.jpg"}
+                    ]}
+                    """, null));
+            }
+        });
+
+        var result = service.posterMatch("Game of Thrones");
+
+        assertTrue(result.isRight());
+        assertTrue(result.get().isDefined());
+        assertEquals(1399, result.get().get().id());
+        assertEquals("https://image.tmdb.org/t/p/w500/got.jpg",
+                result.get().get().posterUrl());
+    }
+
+    @Test
+    void posterMatchSkipsAResultWithoutAPoster() {
+        TmdbMovieService service = new TmdbMovieService(new TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<ApiResponse> searchMulti(String query) {
+                return io.vavr.control.Try.success(new ApiResponse(200, """
+                    {"page":1,"results":[
+                      {"id":1,"media_type":"movie","title":"Draft","poster_path":null},
+                      {"id":2,"media_type":"movie","title":"Found","poster_path":"/f.jpg"}
+                    ]}
+                    """, null));
+            }
+        });
+
+        var result = service.posterMatch("Found");
+
+        assertTrue(result.get().isDefined());
+        assertEquals(2, result.get().get().id());
+    }
+
+    @Test
+    void posterMatchWithNoPosterAnswersNone() {
+        TmdbMovieService service = new TmdbMovieService(new TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<ApiResponse> searchMulti(String query) {
+                return io.vavr.control.Try.success(new ApiResponse(200, """
+                    {"page":1,"results":[
+                      {"id":1,"media_type":"movie","title":"Draft","poster_path":""}
+                    ]}
+                    """, null));
+            }
+        });
+
+        var result = service.posterMatch("Draft");
+
+        assertTrue(result.isRight());
+        assertTrue(result.get().isEmpty());
+    }
+
+    @Test
+    void posterMatchWithABlankTitleNeverSearches() {
+        TmdbMovieService service = new TmdbMovieService(new TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<ApiResponse> searchMulti(String query) {
+                throw new AssertionError("a blank title must not search TMDB");
+            }
+        });
+
+        assertTrue(service.posterMatch("  ").get().isEmpty());
+        assertTrue(service.posterMatch(null).get().isEmpty());
+    }
+
+    @Test
+    void posterMatchReportsANon2xxAsHttpStatus() {
+        TmdbMovieService service = new TmdbMovieService(new TmdbClient("test-key") {
+            @Override
+            public io.vavr.control.Try<ApiResponse> searchMulti(String query) {
+                return io.vavr.control.Try.success(new ApiResponse(401, "invalid key", null));
+            }
+        });
+
+        var result = service.posterMatch("Inception");
+
+        assertTrue(result.isLeft());
+        assertEquals("TMDB search failed: HTTP 401 invalid key",
+                vangogh.error.FetchError.uiMessage(result.getLeft()));
+    }
 }

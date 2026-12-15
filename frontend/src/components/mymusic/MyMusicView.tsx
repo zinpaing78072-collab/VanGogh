@@ -1,11 +1,5 @@
-import {
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type DragEvent as ReactDragEvent,
-} from "react";
-import { useStore } from "../../app/store";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useHiatusActive } from "../../app/hiatus";
 import { cn } from "../../lib/cn";
 import {
   filterTracks,
@@ -19,7 +13,6 @@ import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
 import {
   clearLocalFiles,
-  dropHasFolder,
   folderName,
   folderOf,
   importMusicFiles,
@@ -36,6 +29,7 @@ import {
 import { myMusicPlayer, usePlayerValue } from "./transport";
 import { CloseIcon, GripIcon, PauseIcon, PlayIcon } from "./playerIcons";
 import { VisualizerStage } from "./visualizer/VisualizerStage";
+import { UserProfile } from "../profile/UserProfile";
 import {
   EQ_BANDS,
   EQ_PRESETS,
@@ -123,12 +117,6 @@ function greeting(): string {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The avatar fallback used everywhere the signed-in user is shown. */
-function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean).slice(0, 2);
-  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "U";
-}
-
 /** A demo row has no path, so it belongs to the bundled fallback folder. */
 function trackFolder(track: Track): string {
   return track.demo ? "Bundled demo library" : folderOf(track.path);
@@ -160,7 +148,9 @@ function formatOf(track: Track): string {
  * leaves the rest of VanGogh exactly as it was.
  */
 export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed: boolean }) {
-  const profile = useStore((state) => state.profile);
+  // Hiatus only hides this page in CSS; the stage's rAF loop is stopped here,
+  // because a hidden canvas would keep drawing for a game that needs the GPU.
+  const hiatus = useHiatusActive();
   const [tab, setTab] = useState<MusicView>("home");
   const [query, setQuery] = useState("");
   const [sortValue, setSortValue] = useState(SORTS[0]?.value ?? "title:asc");
@@ -171,7 +161,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const [notiOpen, setNotiOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [dropActive, setDropActive] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   // WebKit can fire the first `dragover` before React commits the drag-start
@@ -264,7 +253,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     setToast(playerError);
   }
 
-  // A drop outside the + panel must not make the webview navigate to the file.
+  // A file dropped on the page must not make the webview navigate to it.
   useEffect(() => {
     if (hidden) return;
     const prevent = (event: DragEvent) => event.preventDefault();
@@ -330,26 +319,9 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     await importMusicFiles();
   };
 
-  // A webview drop never exposes the dropped file's path, so the drop hands
-  // the choice back to the OS: a folder opens the folder picker, files open
-  // the multi-file picker. Either way the originals are indexed in place.
-  const dropFiles = async (event: ReactDragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setDropActive(false);
-    if (event.dataTransfer.types.length === 0) {
-      notify("Drop audio files or a folder in this panel.");
-      return;
-    }
-    if (dropHasFolder(event.dataTransfer)) {
-      notify("Pick the dropped folder to scan it in place…");
-      await importMusicFolder();
-      return;
-    }
-    notify("Pick the dropped files to link them in place…");
-    await importMusicFiles();
-  };
-
+  // A webview drop never exposes the dropped file's path, so import is done
+  // through the OS pickers: a folder opens the folder picker, files open the
+  // multi-file picker. Either way the originals are indexed in place.
   const removeTrack = async (track: Track) => {
     if (track.demo || !track.path) return;
     await removeLocalFile(track.path);
@@ -462,7 +434,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                   <header className="popover-head">
                     <div>
                       <div className="eyebrow">ADD MUSIC</div>
-                      <h2>Open a folder or drop files</h2>
+                      <h2>Open a folder or add files</h2>
                     </div>
                     <button
                       type="button"
@@ -473,38 +445,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       ×
                     </button>
                   </header>
-                  <div
-                    className={cn("add-dropzone", dropActive && "is-over")}
-                    tabIndex={0}
-                    role="button"
-                    aria-label="Import music"
-                    onClick={() => void openFolder()}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        void openFolder();
-                      }
-                    }}
-                    onDragEnter={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragOver={(event) => {
-                      event.preventDefault();
-                      setDropActive(true);
-                    }}
-                    onDragLeave={() => setDropActive(false)}
-                    onDrop={(event) => void dropFiles(event)}
-                  >
-                    <span className="dropzone-icon" aria-hidden="true">
-                      ⇣
-                    </span>
-                    <strong>Drop audio files or folders here</strong>
-                    <span>
-                      Files are indexed where they live and streamed from there — nothing is
-                      copied.
-                    </span>
-                  </div>
                   <div className="shortcuts">
                     <button
                       type="button"
@@ -593,73 +533,31 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
               )}
             </div>
 
-            <div className="menu-anchor">
-              <button
-                type="button"
-                className="avatar-btn"
-                id="user-btn"
-                aria-label="Account menu"
-                aria-haspopup="menu"
-                aria-expanded={userOpen}
-                onClick={toggleUser}
-              >
-                <span className="avatar">
-                  {profile.photo ? (
-                    <img src={profile.photo} alt="" />
-                  ) : (
-                    initialsOf(profile.name)
-                  )}
-                </span>
-                <span className="avatar-name">{profile.name}</span>
-                <span className="avatar-caret" aria-hidden="true">
-                  ▾
-                </span>
-              </button>
-              {userOpen && (
-                <div
-                  className="popover user-popover"
-                  id="user-popover"
-                  role="menu"
-                  aria-label="Account menu"
-                >
-                  <div className="user-card">
-                    <span className="avatar avatar-lg">
-                      {profile.photo ? (
-                        <img src={profile.photo} alt="" />
-                      ) : (
-                        initialsOf(profile.name)
-                      )}
-                    </span>
-                    <div>
-                      <strong>{profile.name}</strong>
-                      <span>@{profile.username}</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="menu-row"
-                    role="menuitem"
-                    onClick={() => {
-                      closePopovers();
-                      setDrawer(true);
-                    }}
-                  >
-                    <span aria-hidden="true">⚙</span> Settings
-                  </button>
-                  <button
-                    type="button"
-                    className="menu-row"
-                    role="menuitem"
-                    onClick={() => {
-                      closePopovers();
-                      void clearLibrary();
-                    }}
-                  >
-                    <span aria-hidden="true">⌫</span> Clear local library
-                  </button>
-                </div>
-              )}
-            </div>
+            <UserProfile
+              id="user-btn"
+              menuId="user-popover"
+              open={userOpen}
+              onToggle={toggleUser}
+              onClose={() => setUserOpen(false)}
+              actions={[
+                {
+                  label: "Settings",
+                  icon: "⚙",
+                  onSelect: () => {
+                    closePopovers();
+                    setDrawer(true);
+                  },
+                },
+                {
+                  label: "Clear local library",
+                  icon: "⌫",
+                  onSelect: () => {
+                    closePopovers();
+                    void clearLibrary();
+                  },
+                },
+              ]}
+            />
           </div>
         </header>
 
@@ -1144,7 +1042,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     </dl>
                   </div>
                 </article>
-                <VisualizerStage track={current} active={!hidden} />
+                <VisualizerStage track={current} active={!hidden && !hiatus} />
               </div>
             </section>
           )}

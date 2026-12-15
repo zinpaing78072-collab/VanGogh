@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "../../bridge/bridge";
 import type { LlmSettingsReply } from "../../bridge/types";
 import { closeSettings } from "../../app/actions";
+import { signOut } from "../../hooks/useAccount";
+import {
+  setHiatusEnabled,
+  setHiatusKeepMusic,
+  useHiatusState,
+} from "../../app/hiatus";
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
@@ -197,6 +203,70 @@ function PlaybackCard() {
         >
           Reset position
         </button>
+      </div>
+    </section>
+  );
+}
+
+function HiatusCard() {
+  const hiatus = useHiatusState();
+
+  return (
+    <section className="settings-card" id="hiatusCard" aria-labelledby="hiatusCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="hiatusCardTitle">
+            Game hiatus
+          </h2>
+          <p className="settings-section-sub">
+            What Van Gogh does while a game from My Games is running.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusEnabledLabel">
+            Hide Van Gogh while a game is running
+          </span>
+          <p className="settings-hint">
+            The app is replaced by one flat Now playing panel, so the game keeps the
+            CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
+            The Zzz button beside Settings parks the app by hand.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusEnabled"
+            aria-labelledby="hiatusEnabledLabel"
+            checked={hiatus.enabled}
+            onChange={(event) => setHiatusEnabled(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="hiatusMusicLabel">
+            Keep music playing during hiatus
+          </span>
+          <p className="settings-hint">
+            Off by default: hiatus pauses playback and stops the visualizer. Turn this on
+            to keep the song going for the whole session.
+          </p>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="hiatusKeepMusic"
+            aria-labelledby="hiatusMusicLabel"
+            checked={hiatus.keepMusic}
+            onChange={(event) => setHiatusKeepMusic(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
       </div>
     </section>
   );
@@ -553,6 +623,64 @@ function LlmForm() {
   );
 }
 
+/**
+ * The one profile on this Mac, and the way out of it. Signing out closes the
+ * session row; the gate then shows the sign-in form, and every list, favorite
+ * and download stays where it is.
+ */
+function AccountCard() {
+  const user = useStore((state) => state.account.user);
+  const busy = useStore((state) => state.account.busy);
+  const error = useStore((state) => state.account.error);
+
+  return (
+    <section className="settings-card" id="accountCard" aria-labelledby="accountCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="accountCardTitle">
+            Account
+          </h2>
+          <p className="settings-section-sub">
+            The profile on this Mac. Signing out keeps your lists, favorites and
+            downloads here.
+          </p>
+        </div>
+      </div>
+
+      <div className="settings-row">
+        <div className="settings-field">
+          <span className="settings-label">Signed in as</span>
+          <p className="settings-hint">
+            <span id="accountSettingName">{user?.name ?? "—"}</span>
+            {" · "}
+            <span id="accountSettingEmail">{user?.email ?? "no address"}</span>
+          </p>
+        </div>
+        <div className="settings-buttons">
+          <button
+            type="button"
+            className="settings-btn"
+            id="settingsSignOut"
+            disabled={busy}
+            onClick={() => void signOut()}
+          >
+            {busy ? "Signing out…" : "Sign out"}
+          </button>
+        </div>
+      </div>
+
+      <p
+        className={error ? "settings-status is-error" : "settings-status"}
+        id="accountSettingStatus"
+        role="status"
+        aria-live="polite"
+      >
+        {error ?? ""}
+      </p>
+    </section>
+  );
+}
+
 export function SettingsView({ hidden }: { hidden: boolean }) {
   return (
     <section
@@ -572,7 +700,9 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
 
         <AppearanceCard />
         <PlaybackCard />
+        <HiatusCard />
         <LlmForm />
+        <AccountCard />
       </div>
     </section>
   );

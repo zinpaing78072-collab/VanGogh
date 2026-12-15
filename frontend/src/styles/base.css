@@ -187,8 +187,22 @@ body {
 
 .sidebar-foot {
     flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     border-top: 1px solid var(--border);
     padding-top: 10px;
+}
+
+.sidebar-foot .nav-item {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* The Zzz button parks the whole app (hiatus mode). It sits to the right of
+ * Settings, mirroring the collapse toggle beside the brand. */
+.sidebar-sleep {
+    flex: 0 0 auto;
 }
 
 .nav-label {
@@ -272,6 +286,15 @@ body {
     justify-content: center;
     gap: 0;
     padding: 11px 0;
+}
+
+.sidebar.collapsed .sidebar-foot {
+    flex-direction: column;
+    gap: 6px;
+}
+
+.sidebar.collapsed .sidebar-sleep {
+    width: 100%;
 }
 
 /* Icon buttons — sidebar toggle + the notification/profile corner */
@@ -447,6 +470,12 @@ body {
 
 .app-header.profile-mode .profile-bar {
     display: flex;
+}
+
+/* A page with no query of its own keeps the bar for the quick actions only, so
+   the cluster stays where the eye already looks for it. */
+.app-header.no-search {
+    justify-content: flex-end;
 }
 
 .search-input {
@@ -1323,6 +1352,204 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
     }
 }
 
+/* ------------------------------------------------------------- hiatus mode */
+
+/* While a game launched from My Games is alive the page is one flat panel.
+ * `visibility: hidden` (not display: none) keeps every view mounted and laid
+ * out, so scroll positions and the My Games session survive the pause; nothing
+ * under the shell paints, animates or tweens. The backdrop is display: none,
+ * because its blur is the single most expensive thing the window does.
+ *
+ * The attribute rules carry an extra class-level selector so a theme sheet -
+ * which loads after this bundle - cannot win them back. */
+html[data-hiatus="true"] .backdrop,
+html[data-hiatus="true"] .veil,
+html[data-hiatus="true"] .mini-player {
+    display: none;
+}
+
+html[data-hiatus="true"] .app-shell {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+html[data-hiatus="true"] .app-shell * {
+    animation: none !important;
+    transition: none !important;
+}
+
+/* The panel itself: one flat surface, no blur, no shadow, no motion. */
+.hiatus {
+    position: fixed;
+    inset: 0;
+    z-index: 200;
+    display: flex;
+    overflow: auto;
+    padding: clamp(20px, 5vw, 44px);
+    background-color: var(--bg);
+    color: var(--text);
+}
+
+.hiatus:focus {
+    outline: none;
+}
+
+.hiatus-card {
+    margin: auto;
+    width: min(440px, 100%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    text-align: center;
+}
+
+.hiatus-art {
+    position: relative;
+    width: 168px;
+    height: 252px;
+    display: grid;
+    place-items: center;
+    margin-bottom: 4px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+}
+
+.hiatus-art-fallback {
+    font-size: 46px;
+    font-weight: 700;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-art-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Manual hiatus (the sidebar Zzz) has no artwork: one Zzz glyph. */
+.hiatus-art-idle svg {
+    width: 64px;
+    height: 64px;
+    color: var(--accent);
+    opacity: 0.7;
+}
+
+.hiatus-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--accent);
+}
+
+.hiatus-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--accent);
+}
+
+.hiatus-title {
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -0.3px;
+    text-wrap: balance;
+}
+
+.hiatus-meta {
+    font-size: 13px;
+    color: var(--text-muted);
+}
+
+.hiatus-clock {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-soft);
+}
+
+.hiatus-sep {
+    margin: 0 7px;
+}
+
+.hiatus-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.hiatus-btn {
+    min-height: 42px;
+    padding: 0 20px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.hiatus-btn:hover:not(:disabled) {
+    border-color: var(--text-muted);
+}
+
+.hiatus-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.hiatus-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.hiatus-btn-primary {
+    border-color: var(--accent);
+    background-color: var(--accent);
+    color: var(--accent-ink);
+    font-weight: 600;
+}
+
+.hiatus-btn-primary:hover:not(:disabled) {
+    border-color: var(--accent-hover);
+    background-color: var(--accent-hover);
+}
+
+.hiatus-error {
+    font-size: 13px;
+    color: var(--danger);
+}
+
+.hiatus-note {
+    max-width: 34ch;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+@media (max-height: 640px) {
+    .hiatus-art {
+        width: 112px;
+        height: 168px;
+    }
+
+    .hiatus-title {
+        font-size: 24px;
+    }
+}
+
 /* Responsive — one ladder, shared by every skin.
  *
  * The step is a property of the grid's room, not of the theme, so no theme file
@@ -1600,3 +1827,206 @@ button:focus-visible, .search-input:focus-visible, .nav-item:focus-visible {
 }
 
 .surprise-btn svg { width: 15px; height: 15px; }
+
+/* ----------------------------------------------------------- account gate */
+
+/* The first screen when no account is signed in: one card over the shared
+   backdrop, with no sidebar and no header. `App` renders this instead of the
+   shell, so the grid never paints behind it. Themes repaint it by overriding
+   the role tokens only — the block reflows nothing. */
+.account-gate {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 32px 20px;
+}
+
+.account-card {
+    width: 100%;
+    max-width: 440px;
+    padding: 32px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--panel-firm-a88);
+    color: var(--text);
+    backdrop-filter: var(--blur-glass);
+    -webkit-backdrop-filter: var(--blur-glass);
+}
+
+.account-splash {
+    text-align: center;
+    padding: 24px 0;
+}
+
+.account-eyebrow {
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin: 0 0 10px;
+}
+
+.account-title {
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.2;
+    margin: 0 0 8px;
+}
+
+.account-sub {
+    color: var(--text-soft);
+    font-size: 14px;
+    margin: 0 0 22px;
+}
+
+.account-sub strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.account-splash-line {
+    color: var(--text-muted);
+    font-size: 14px;
+    margin: 0;
+}
+
+.account-form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.account-head {
+    margin: 0 0 4px;
+}
+
+.account-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.account-label {
+    color: var(--label);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.account-input {
+    width: 100%;
+    padding: 11px 14px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: var(--panel-inset);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 15px;
+}
+
+.account-input::placeholder {
+    color: var(--placeholder);
+}
+
+.account-input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+    border-color: var(--focus);
+}
+
+.account-code {
+    font-size: 20px;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.32em;
+    text-align: center;
+}
+
+.account-hint {
+    color: var(--text-muted);
+    font-size: 12px;
+    margin: 0;
+}
+
+/* The form's one message line: empty by default, tinted when it speaks. The
+   line always occupies its height so the card does not jump on an error. */
+.account-line {
+    min-height: 20px;
+    color: var(--text-soft);
+    font-size: 13px;
+    margin: 0;
+}
+
+.account-line.is-error { color: var(--danger); }
+.account-line.is-notice { color: var(--success); }
+
+.account-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.account-btn {
+    padding: 10px 18px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background-color: transparent;
+    color: var(--text-soft);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.account-btn:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent-hover);
+}
+
+.account-btn.primary {
+    border-color: var(--accent-a55);
+    background-color: var(--accent-a12);
+    color: var(--accent-hover);
+}
+
+.account-btn.primary:hover:not(:disabled) {
+    border-color: var(--accent);
+    background-color: var(--accent-hover-a22);
+}
+
+.account-btn:disabled {
+    opacity: 0.55;
+    cursor: default;
+}
+
+.account-btn:focus-visible,
+.account-link:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
+.account-placeholder {
+    text-align: left;
+}
+
+.account-foot {
+    margin-top: 2px;
+}
+
+.account-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.account-link:hover { color: var(--accent-hover); }

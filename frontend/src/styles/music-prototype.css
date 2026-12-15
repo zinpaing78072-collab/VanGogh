@@ -165,8 +165,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 
 .topbar-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; margin-left: auto; }
 
-.menu-anchor { position: relative; display: flex; align-items: center; }
-
 .add-btn { font-size: 20px; line-height: 1; }
 
 .noti-btn { position: relative; }
@@ -190,55 +188,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 }
 .badge[hidden] { display: none; }
 
-.avatar-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px 4px 4px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--panel-inset);
-  color: var(--text-soft);
-  font-size: 12px;
-}
-.avatar-btn:hover { border-color: var(--border-strong); background: var(--panel-hover); color: var(--text); }
-
-.avatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  border-radius: 50%;
-  overflow: hidden;
-  background: linear-gradient(135deg, var(--accent), var(--focus));
-  color: var(--accent-ink);
-  font-family: var(--mono);
-  font-size: 10.5px;
-  font-weight: 700;
-}
-.avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.avatar-lg { width: 38px; height: 38px; flex-basis: 38px; font-size: 13px; }
-.avatar-caret { font-size: 9px; opacity: 0.7; }
-
                                                                                
-
-.popover {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  z-index: 190;
-  width: min(380px, calc(100vw - 24px));
-  padding: 14px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--panel-firm);
-  -webkit-backdrop-filter: var(--blur-glass);
-  backdrop-filter: var(--blur-glass);
-  box-shadow: 0 26px 60px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-.popover[hidden] { display: none !important; }
 
 .popover-head {
   display: flex;
@@ -248,31 +198,6 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
   margin-bottom: 8px;
 }
 .popover-head h2 { margin-top: 2px; font-size: 15px; letter-spacing: -0.2px; }
-
-.add-dropzone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  margin: 12px 0 10px;
-  padding: 24px 16px;
-  border: 1px dashed var(--accent);
-  border-radius: 6px;
-  background: var(--panel-inset);
-  color: var(--text-muted);
-  text-align: center;
-  font-size: 11.5px;
-  cursor: pointer;
-  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
-}
-.add-dropzone strong { color: var(--text); font-size: 12.5px; }
-.add-dropzone:hover,
-.add-dropzone.is-over {
-  border-color: var(--accent-hover);
-  background: var(--accent-a10);
-  transform: translateY(-1px);
-}
-.dropzone-icon { font-size: 26px; line-height: 1; color: var(--accent); }
 
 .popover-wide { width: 100%; }
 .popover-note { margin-top: 9px; color: var(--text-muted); font-size: 10.5px; line-height: 1.45; }
@@ -306,37 +231,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .noti-main span { color: var(--text-muted); font-size: 11px; }
 .noti-time { margin-left: auto; flex: 0 0 auto; font-family: var(--mono); font-size: 9px; color: var(--text-muted); }
 
-.user-popover { width: min(260px, calc(100vw - 24px)); padding: 8px; }
-.user-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 8px 12px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--border);
-}
-.user-card div { display: flex; flex-direction: column; min-width: 0; }
-.user-card strong { font-size: 12.5px; }
-.user-card span { color: var(--text-muted); font-size: 10.5px; }
-.menu-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text-soft);
-  font-size: 12px;
-  text-align: left;
-}
-.menu-row:hover { background: var(--panel-hover); color: var(--text); }
-.menu-row span { width: 16px; color: var(--focus); text-align: center; }
-.menu-row.danger { color: var(--danger); }
-.menu-row.danger span { color: var(--danger); }
-
-                                                                              
+                                                                               
 
 .view {
   width: 100%;
@@ -1218,7 +1113,6 @@ kbd {
 @media (max-width: 1040px) {
   .topbar { flex-wrap: wrap; gap: 10px; }
   .topnav { order: 3; width: 100%; padding-top: 2px; }
-  .avatar-name { display: none; }
 }
 
 @media (max-width: 900px) {

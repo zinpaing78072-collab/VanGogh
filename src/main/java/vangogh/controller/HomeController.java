@@ -37,8 +37,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Fetched images are kept in {@code home-art.json} beside the set, so the
  * next launch paints complete rails with no network: {@link #loadHomeSet()}
  * returns the cached artwork with the set, and a refresh only fetches the cards
- * that have no entry yet. The cache is pruned when a new set replaces the old
- * one, so it never grows beyond what the current rows can show.
+ * that have no entry yet. The cache is pruned on every save, so it never grows
+ * beyond what the last two sets can show.
  */
 public class HomeController {
 
@@ -51,8 +51,15 @@ public class HomeController {
 
     private volatile EventEmitter events;
 
-    /** The set the page last loaded; the art stream is armed for this one. */
+    /** The set the page last loaded or saved; the art stream can drain for this one. */
     private volatile HomeSet loaded;
+
+    /**
+     * The set {@link #loaded} replaced. A Surprise print saves the next set
+     * while the page still shows this one, so a reveal's retry has to be able
+     * to name it.
+     */
+    private volatile HomeSet previous;
 
     /** Artwork for the loaded set, keyed {@code form:sourceId}. */
     private final Map<String, String> artCache = new ConcurrentHashMap<>();
@@ -129,13 +136,21 @@ public class HomeController {
         return store.save(set).fold(
                 error -> SaveReply.error(FetchError.uiMessage(error)),
                 saved -> {
+                    previous = loaded;
                     loaded = saved;
                     artBuiltAt = saved.builtAt();
                     ensureArtLoaded();
-                    artCache.keySet().retainAll(keys(saved));
-                    Map<String, String> kept = Map.copyOf(artCache);
+                    // Keep the previous set's pictures too: the page may still
+                    // be showing it, and its re-arm must not fetch them again.
+                    Set<String> keep = new HashSet<>(keys(saved));
+                    if (previous != null) {
+                        keep.addAll(keys(previous));
+                    }
+                    artCache.keySet().retainAll(keep);
+                    Map<String, String> kept = Map.copyOf(artFor(saved));
                     // Best effort: a set that saved is a success even if the
-                    // cache file could not be written.
+                    // cache file could not be written. Only the new set's
+                    // entries are written; the rest are for the page on screen.
                     artStore.save(saved.builtAt(), kept);
                     artDirty.set(false);
                     return SaveReply.ok(kept);
@@ -143,20 +158,18 @@ public class HomeController {
     }
 
     /**
-     * Arms the artwork queue for the set the page is showing and returns the
-     * number of images it will fetch (−1 when every card is already cached).
+     * Arms the artwork queue for the set the page names and returns the number
+     * of images it will fetch (−1 when every card is already cached).
+     *
+     * <p>The page passes the {@code builtAt} it is showing. Surprise prints the
+     * next set in the background, so {@link #loaded} may already be that newer
+     * set while the old one is still on screen; draining by name keeps a
+     * reveal's retry on the cards the person can actually see. A blank or
+     * unknown name falls back to the latest set.
      */
     @KremaCommand
-    public int refreshHomeArt() {
-        HomeSet set = loaded;
-        if (set == null) {
-            set = store.load().getOrNull();
-            loaded = set;
-            if (set != null) {
-                ensureArtLoaded();
-                artBuiltAt = set.builtAt();
-            }
-        }
+    public int refreshHomeArt(String builtAt) {
+        HomeSet set = setFor(builtAt);
         if (set == null) {
             return -1;
         }
@@ -176,6 +189,30 @@ public class HomeController {
             executor.submit(() -> fetchArt(ref, generation));
         }
         return missing.isEmpty() ? -1 : missing.size();
+    }
+
+    /** The set the page is draining: the named one, else the latest. */
+    private HomeSet setFor(String builtAt) {
+        HomeSet latest = loaded;
+        HomeSet before = previous;
+        if (builtAt != null && !builtAt.isBlank()) {
+            if (latest != null && builtAt.equals(latest.builtAt())) {
+                return latest;
+            }
+            if (before != null && builtAt.equals(before.builtAt())) {
+                return before;
+            }
+        }
+        if (latest != null) {
+            return latest;
+        }
+        HomeSet stored = store.load().getOrNull();
+        loaded = stored;
+        if (stored != null) {
+            ensureArtLoaded();
+            artBuiltAt = stored.builtAt();
+        }
+        return stored;
     }
 
     /**
@@ -228,13 +265,17 @@ public class HomeController {
     /**
      * Writes the cache when a stream finished with new entries. An interrupted
      * stream keeps the flag set, so the next completed stream writes everything
-     * — including images whose own poll never ran.
+     * — including images whose own poll never ran. Only the latest set's
+     * entries are written: the page may be draining an older one, but the file
+     * is read back with {@link #loadHomeSet()}'s set, and extras would be
+     * dropped there anyway.
      */
     private void persistArt() {
         if (!artDirty.getAndSet(false)) {
             return;
         }
-        artStore.save(artBuiltAt, Map.copyOf(artCache));
+        HomeSet set = loaded;
+        artStore.save(artBuiltAt, set == null ? Map.copyOf(artCache) : Map.copyOf(artFor(set)));
     }
 
     private static Set<String> keys(HomeSet set) {

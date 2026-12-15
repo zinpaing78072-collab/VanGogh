@@ -315,6 +315,7 @@ describe("ProfileView", () => {
     expect(container.querySelector("#profileBack")?.closest(".app-header")).toBe(header());
 
     fireEvent.click(screen.getByRole("button", { name: "Profile" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /profile/i }));
 
     expect(header().classList.contains("profile-mode")).toBe(true);
     const back = screen.getByRole("button", { name: /back/i });

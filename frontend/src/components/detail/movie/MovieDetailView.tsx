@@ -5,9 +5,11 @@ import { useStore } from "../../../app/store";
 import type { Movie, MovieDetail, SimilarMovie } from "../../../bridge/types";
 import { useEscape } from "../../../hooks/useEscape";
 import { useSavedItem } from "../../../hooks/useLibrary";
+import { useMyMovie } from "../../../hooks/useMyMovies";
 import { cn } from "../../../lib/cn";
 import { secureLink } from "../../../lib/format";
 import { movieDraft } from "../../../lib/library";
+import { catalogueKey, draftOfMovie } from "../../../lib/myMovies";
 import { youtubeEmbedUrl, youtubeVideoId } from "../../../lib/youtube";
 import { CollectionMenuButton } from "../CollectionMenuButton";
 
@@ -268,6 +270,7 @@ function Identity({ detail }: { detail: MovieDetail }) {
   // Saved state is the library store, not local state: the same record can be
   // open in another form, and the queue paints the star this button sets.
   const saved = useSavedItem("movie", String(detail.id), () => movieDraft(detail));
+  const myMovie = useMyMovie(catalogueKey(detail.id), () => draftOfMovie(detail));
   const [trailerOpen, setTrailerOpen] = useState(false);
   const runtime = formatRuntime(detail.runtimeMinutes);
   const chips = [detail.year, detail.certification, runtime].filter(Boolean);
@@ -331,6 +334,17 @@ function Identity({ detail }: { detail: MovieDetail }) {
             <span aria-hidden="true">▶</span> Watch trailer
           </a>
         ) : null}
+        <button
+          type="button"
+          className={cn("movie-action", myMovie.added && "active")}
+          data-action="my-movies"
+          aria-pressed={myMovie.added}
+          disabled={myMovie.added || myMovie.busy}
+          onClick={myMovie.add}
+        >
+          <span aria-hidden="true">{myMovie.added ? "✓" : "+"}</span>{" "}
+          {myMovie.added ? "In My Movies" : myMovie.busy ? "Adding…" : "Add to My Movies"}
+        </button>
         <button
           type="button"
           className={cn("movie-action", saved.watchlist && "active")}
