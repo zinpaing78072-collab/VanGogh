@@ -304,8 +304,9 @@ class LocalMovieControllerTest {
                 return io.vavr.control.Option.some("data:image/jpeg;base64,cG9zdGVy");
             }
         });
+        Path posterDir = temp.resolve("my-movie-posters");
         var controller = new LocalMovieController(service,
-                new vangogh.localmovies.LocalMoviePosters(database, tmdb));
+                new vangogh.localmovies.LocalMoviePosters(database, tmdb, posterDir));
         TestEventEmitter events = new TestEventEmitter();
         controller.setEventEmitter(events);
 
@@ -328,11 +329,14 @@ class LocalMovieControllerTest {
         assertEquals(key, payload.get("id"));
         assertEquals("data:image/jpeg;base64,cG9zdGVy", payload.get("dataUri"));
 
-        // The lookup wrote the image before the drain finished: a re-open reads
-        // the cache instead of searching TMDB again.
+        // The lookup wrote the URL row and saved the image before the drain
+        // finished: a re-open reads the file instead of searching TMDB again.
         assertTrue(new vangogh.storage.LocalMoviePosterRepository(database)
                 .byKey(new vangogh.storage.UserRepository(database).local().get().id(), key)
                 .get().isDefined());
+        try (var saved = Files.list(posterDir)) {
+            assertEquals(1, saved.count(), "the poster image is saved under ~/.van-gogh");
+        }
     }
 
     @Test

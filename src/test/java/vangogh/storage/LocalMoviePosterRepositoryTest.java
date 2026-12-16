@@ -5,20 +5,20 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import vangogh.storage.model.Poster;
+import vangogh.storage.model.MoviePoster;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * The My Movies poster cache: one image per row key, replaced on a re-resolve,
+ * The My Movies poster cache: one URL per row key, replaced on a re-resolve,
  * and dropped with the row it decorates.
  */
 class LocalMoviePosterRepositoryTest {
 
     private static final String KEY = "folder:C:/Films/Metropolis";
+    private static final String URL = "https://image.tmdb.org/t/p/w500/poster.jpg";
 
     @TempDir
     Path temp;
@@ -44,14 +44,13 @@ class LocalMoviePosterRepositoryTest {
     }
 
     @Test
-    void aWrittenPosterReadsBackWithItsBytesAndMime() {
-        byte[] bytes = "jpeg-bytes".getBytes(StandardCharsets.UTF_8);
+    void aWrittenPosterReadsBackWithItsUrlAndMime() {
+        assertTrue(posters.write(userId, KEY, 19, URL, "image/jpeg", 1000L).get());
 
-        assertTrue(posters.write(userId, KEY, 19, bytes, "image/jpeg", 1000L).get());
-
-        Option<Poster> stored = posters.byKey(userId, KEY).get();
+        Option<MoviePoster> stored = posters.byKey(userId, KEY).get();
         assertTrue(stored.isDefined());
-        assertArrayEquals(bytes, stored.get().bytes());
+        assertEquals(19, stored.get().tmdbId());
+        assertEquals(URL, stored.get().url());
         assertEquals("image/jpeg", stored.get().mime());
     }
 
@@ -61,15 +60,15 @@ class LocalMoviePosterRepositoryTest {
     }
 
     @Test
-    void writingTheSameKeyReplacesTheOldImage() {
-        posters.write(userId, KEY, 19, "old".getBytes(StandardCharsets.UTF_8),
-                "image/jpeg", 1000L);
+    void writingTheSameKeyReplacesTheOldReference() {
+        posters.write(userId, KEY, 19, URL, "image/jpeg", 1000L);
 
-        assertTrue(posters.write(userId, KEY, 77, "new".getBytes(StandardCharsets.UTF_8),
-                "image/png", 2000L).get());
+        String replacement = "https://image.tmdb.org/t/p/w500/new.png";
+        assertTrue(posters.write(userId, KEY, 77, replacement, "image/png", 2000L).get());
 
-        Option<Poster> stored = posters.byKey(userId, KEY).get();
-        assertArrayEquals("new".getBytes(StandardCharsets.UTF_8), stored.get().bytes());
+        Option<MoviePoster> stored = posters.byKey(userId, KEY).get();
+        assertEquals(77, stored.get().tmdbId());
+        assertEquals(replacement, stored.get().url());
         assertEquals("image/png", stored.get().mime());
 
         int rows = database.read(context -> context
@@ -80,12 +79,11 @@ class LocalMoviePosterRepositoryTest {
 
     @Test
     void droppingTheRowCascadesItsPoster() {
-        posters.write(userId, KEY, 19, "bytes".getBytes(StandardCharsets.UTF_8),
-                "image/jpeg", 1000L);
+        posters.write(userId, KEY, 19, URL, "image/jpeg", 1000L);
 
         assertEquals(1, new LocalMovieRepository(database).remove(userId, KEY).get());
 
         assertTrue(posters.byKey(userId, KEY).get().isEmpty(),
-                "the foreign key drops the cached image with its row");
+                "the foreign key drops the cached poster with its row");
     }
 }
