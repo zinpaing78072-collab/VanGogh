@@ -64,7 +64,8 @@ contract.
 - **My Music** — a local library indexed in `local_song`. Import a folder
   (recursively, junctions followed) or add files through the native picker;
   every path is referenced where it lives, never copied into the app.
-  Tags are read with music-metadata once, saved back into the row, and covers
+  Tags are read with music-metadata once and saved back into per-user
+  artist/album/genre/folder lookup rows referenced by the song, and covers
   are read from the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
   genre/folder views, a play queue with drag-to-reorder and per-row remove
@@ -111,7 +112,8 @@ contract.
 - **My Books** — the local PDF library, separate from My Lists and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
   press "Add to My Books" on a book detail to keep the catalogue title until a
-  file is linked. Paths are referenced in place and never copied; a folder row
+  file is linked. Paths are referenced in place and never copied, and repeated
+  authors and folders are shared per-user lookup rows; a folder row
   lists every PDF inside it and a dropdown chooses the one the reader opens,
   while a single-file row keeps just that file. Every row reports whether it is
   ready, has no file, lost its folder or has no PDF. Read opens the stage: the
@@ -167,7 +169,8 @@ contract.
   same step, up and down nudge the volume, and F toggles full screen. The shelf
   uses the movie catalogue's tall 2:3 poster card: each row's title is matched
   on TMDB once and the first film-or-show result with a poster is fetched and
-  cached as bytes in `local_movie_poster`, so a re-open costs no network; an
+  cached as a URL in `local_movie_poster` with the image saved under
+  `~/.van-gogh/my-movie-posters`, so a re-open costs no network; an
   unmatched title keeps the monogram placeholder. Cards pack
   from 176px (140px below 720px), so more film frames fit across a wide shelf.
   Escape

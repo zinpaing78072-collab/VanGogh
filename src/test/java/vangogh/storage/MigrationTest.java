@@ -1,8 +1,11 @@
 package vangogh.storage;
 
+import org.flywaydb.core.Flyway;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import vangogh.storage.model.LocalBook;
+import vangogh.storage.model.LocalSong;
 
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -28,9 +31,11 @@ class MigrationTest {
 
     private static final List<String> DOMAIN_TABLES = List.of(
             "user", "item", "saved", "search", "search_item",
-            "collection", "collection_item", "local_song", "local_game",
-            "local_game_launch", "local_book", "local_movie", "local_movie_episode",
-            "local_movie_poster", "password_reset", "session", "create_root");
+            "collection", "collection_item", "local_song", "local_artist",
+            "local_album", "local_genre", "local_folder", "local_author",
+            "local_game", "local_game_launch", "local_book", "local_movie",
+            "local_movie_episode", "local_movie_poster", "password_reset",
+            "session", "create_root");
 
     @TempDir
     Path temp;
@@ -85,6 +90,136 @@ class MigrationTest {
                 assertEquals(1, row.getInt("created_at"), "the legacy row was kept, not reseeded");
             }
             assertEquals(0, count(legacy, "session"), "no session is seeded");
+        }
+    }
+
+    @Test
+    void v13BackfillsLegacySongTagsIntoLookupTables() throws Exception {
+        Path legacyFile = temp.resolve("legacy-v12.db");
+        Flyway.configure()
+                .dataSource("jdbc:sqlite:" + legacyFile, null, null)
+                .locations("classpath:db/migration")
+                .target("12")
+                .load()
+                .migrate();
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacyFile);
+             Statement statement = raw.createStatement()) {
+            statement.execute(
+                    "insert into \"user\" (id, name, created_at) values (1, 'local', 1)");
+            statement.execute(
+                    "insert into local_song (user_id, uri, title, artist, album, album_artist,"
+                            + " genre, year, duration_ms, track_no, folder, tags_read_at)"
+                            + " values (1, '/music/rock/one.mp3', 'One', 'Artist', 'Album',"
+                            + " 'Artist', 'Rock', 1999, 1000, 1, '/music/rock', 50)");
+            statement.execute(
+                    "insert into local_song (user_id, uri, title, artist, album, album_artist,"
+                            + " genre, year, duration_ms, track_no, folder, tags_read_at)"
+                            + " values (1, '/music/rock/two.mp3', 'Two', 'Artist', 'Album',"
+                            + " 'Artist', 'Rock', 1999, 2000, 2, '/music/rock', 50)");
+            statement.execute(
+                    "insert into local_song (user_id, uri, title, artist, album, album_artist,"
+                            + " genre, year, duration_ms, track_no, folder, tags_read_at)"
+                            + " values (1, '/music/jazz/three.mp3', 'Three', 'Other', 'Album',"
+                            + " 'Other', 'Jazz', 2000, 3000, 3, '/music/jazz', 50)");
+            statement.execute("insert into local_song (user_id, uri) values (1, '/music/raw/four.mp3')");
+        }
+
+        try (Database migrated = Database.open(legacyFile)) {
+            io.vavr.collection.List<LocalSong> rows =
+                    new LocalSongRepository(migrated).list(1L).get();
+            assertEquals(4, rows.size(), "every legacy song survives the rebuild");
+            LocalSong one = rows.find(row -> row.uri().equals("/music/rock/one.mp3")).get();
+            assertEquals("One", one.title());
+            assertEquals("Artist", one.artist());
+            assertEquals("Album", one.album());
+            assertEquals("Artist", one.albumArtist());
+            assertEquals("Rock", one.genre());
+            assertEquals(1999, one.year());
+            assertEquals(1000, one.durationMs());
+            assertEquals(1, one.trackNo());
+            assertEquals("/music/rock", one.folder());
+            assertEquals(50L, one.tagsReadAt());
+
+            LocalSong raw = rows.find(row -> row.uri().equals("/music/raw/four.mp3")).get();
+            assertNull(raw.artist());
+            assertNull(raw.album());
+            assertEquals(0L, raw.tagsReadAt());
+
+            assertEquals(4, count(migrated, "local_song"));
+            assertEquals(2, count(migrated, "local_artist"));
+            assertEquals(2, count(migrated, "local_album"));
+            assertEquals(2, count(migrated, "local_genre"));
+            assertEquals(2, count(migrated, "local_folder"));
+        }
+    }
+
+    @Test
+    void v14BackfillsLegacyBookAuthorAndFolderIntoLookupTables() throws Exception {
+        Path legacyFile = temp.resolve("legacy-v13.db");
+        Flyway.configure()
+                .dataSource("jdbc:sqlite:" + legacyFile, null, null)
+                .locations("classpath:db/migration")
+                .target("13")
+                .load()
+                .migrate();
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacyFile);
+             Statement statement = raw.createStatement()) {
+            statement.execute(
+                    "insert into \"user\" (id, name, created_at) values (1, 'local', 1)");
+            statement.execute(
+                    "insert into local_book (user_id, book_key, title, author, year,"
+                            + " cover_url, folder, file, added_at)"
+                            + " values (1, 'file:/books/a/one.pdf', 'One', 'Jane Austen',"
+                            + " 1813, '', '/books/a', '/books/a/one.pdf', 10)");
+            statement.execute(
+                    "insert into local_book (user_id, book_key, title, author, year,"
+                            + " cover_url, folder, file, added_at, last_read_at, last_page,"
+                            + " page_count, progress)"
+                            + " values (1, 'file:/books/a/two.pdf', 'Two', 'Jane Austen',"
+                            + " 1815, '', '/books/a', '/books/a/two.pdf', 20, 99, 7, 20, 0.35)");
+            statement.execute(
+                    "insert into local_book (user_id, book_key, title, author, year,"
+                            + " cover_url, folder, file, added_at)"
+                            + " values (1, 'openlibrary:OL1W', 'Three', 'Other Author',"
+                            + " 2001, 'cover.jpg', NULL, NULL, 30)");
+            statement.execute(
+                    "insert into local_book (user_id, book_key, title, author, year,"
+                            + " cover_url, folder, file, added_at)"
+                            + " values (1, 'openlibrary:OL2W', 'Four', '',"
+                            + " 0, '', NULL, NULL, 40)");
+        }
+
+        try (Database migrated = Database.open(legacyFile)) {
+            io.vavr.collection.List<LocalBook> rows =
+                    new LocalBookRepository(migrated).list(1L).get();
+            assertEquals(4, rows.size(), "every legacy book survives the rebuild");
+            LocalBook one = rows.find(row -> row.key().equals("file:/books/a/one.pdf")).get();
+            assertEquals("One", one.title());
+            assertEquals("Jane Austen", one.author());
+            assertEquals("/books/a", one.folder());
+            assertEquals("/books/a/one.pdf", one.file());
+            assertEquals(10L, one.addedAt());
+
+            LocalBook two = rows.find(row -> row.key().equals("file:/books/a/two.pdf")).get();
+            assertEquals("Jane Austen", two.author());
+            assertEquals(99L, two.lastReadAt());
+            assertEquals(7, two.lastPage());
+            assertEquals(20, two.pageCount());
+            assertEquals(0.35, two.progress(), 0.0001);
+            assertEquals(20L, two.addedAt());
+
+            LocalBook three = rows.find(row -> row.key().equals("openlibrary:OL1W")).get();
+            assertEquals("Other Author", three.author());
+            assertEquals("cover.jpg", three.coverUrl());
+            assertNull(three.folder());
+            assertNull(three.file());
+
+            LocalBook four = rows.find(row -> row.key().equals("openlibrary:OL2W")).get();
+            assertEquals("", four.author());
+            assertNull(four.folder());
+
+            assertEquals(2, count(migrated, "local_author"));
+            assertEquals(1, count(migrated, "local_folder"));
         }
     }
 

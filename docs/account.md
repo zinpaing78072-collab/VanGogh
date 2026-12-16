@@ -43,9 +43,10 @@ credentials.
 
    The same file can be written by a script: `scripts/setup-mail.sh` on
    macOS/Linux, `powershell -ExecutionPolicy Bypass -File scripts\setup-mail.ps1`
-   on Windows. Both ask for the address and the app password (hidden), write the
-   file with owner-only permissions and check the login without sending mail.
-   Every key is listed in `scripts/mail.conf.example`.
+   — or the double-clickable `scripts\setup-mail.cmd` — on Windows. They ask
+   for the address and the app password (hidden), write the file with
+   owner-only permissions and check the login without sending mail. Every key
+   is listed in `scripts/mail.conf.example`.
 3. Restart the app. There is no in-app mail settings screen and the file is read
    once at startup, so an edit while the app runs changes nothing until the next
    launch.
