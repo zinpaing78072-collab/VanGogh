@@ -1,5 +1,6 @@
+import { useEffect } from "react";
 import { useStore } from "../../app/store";
-import { loadAccount } from "../../hooks/useAccount";
+import { devBypass, loadAccount } from "../../hooks/useAccount";
 import { SignInView } from "./SignInView";
 import { SignUpView } from "./SignUpView";
 import { VerifyCodeView } from "./VerifyCodeView";
@@ -11,10 +12,26 @@ import { VerifyCodeView } from "./VerifyCodeView";
  *
  * The gate owns the frame and the loading/error states; the three forms own their
  * fields and messages.
+ *
+ * F8 is the development bypass: it opens the shell without a password and
+ * without touching the database, so the next launch still reads the real
+ * session. It listens on the window because every gate screen — splash, error,
+ * signup, code and sign-in — is covered by the same card.
  */
 export function AccountGate() {
   const status = useStore((state) => state.account.status);
   const error = useStore((state) => state.account.error);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "F8" || event.repeat) return;
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      devBypass();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   if (status === "signed-in") return null;
 
