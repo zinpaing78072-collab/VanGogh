@@ -59,6 +59,10 @@ export function readPlayerPrefs(): PlayerPrefs {
   }
 }
 
+export type PlayerPrefsListener = (prefs: PlayerPrefs) => void;
+
+const listeners = new Set<PlayerPrefsListener>();
+
 /** Persist one change on top of what is stored; a blocked storage keeps it live. */
 export function writePlayerPrefs(patch: Partial<PlayerPrefs>): PlayerPrefs {
   const current = readPlayerPrefs();
@@ -67,13 +71,23 @@ export function writePlayerPrefs(patch: Partial<PlayerPrefs>): PlayerPrefs {
     autoNext: typeof patch.autoNext === "boolean" ? patch.autoNext : current.autoNext,
     volume: patch.volume === undefined ? current.volume : clampVolume(patch.volume, current.volume),
   };
-  if (typeof window === "undefined") return next;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Private mode: the player still uses these values for this session.
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Private mode: the player still uses these values for this session.
+    }
   }
+  listeners.forEach((listener) => listener(next));
   return next;
+}
+
+/** Let the Settings page and an open player share one preference value. */
+export function subscribePlayerPrefs(listener: PlayerPrefsListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /** The step alone, for callers that only need the skip size. */

@@ -199,17 +199,27 @@ contract.
   history, delete confirmation and a vanished-file state. Projects lists only
   folders that hold a concept; Favorites can start a run from up to five of a
   collection's works. See `docs/create.md`.
-- **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
-  vector alt of each, swapped live from Settings. The header's sun control tunes
-  the backdrop's brightness and blur per skin. See `docs/themes.md`.
+- **Six skins** - Starry Night (default), Liquid Neon, Dark Platinum and a
+  vector alt of each, swapped live from Settings. The header's sun control and
+  Settings' Background card tune the backdrop's brightness and blur per skin.
+  See `docs/themes.md`.
 - **Accounts, first-run signup.** One profile per machine: name, email and
   password, confirmed by a six-digit code mailed over SMTP. A code lasts
   ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
   five per hour. A relaunch resumes the stored session; Settings → Account signs
   out, and the gate then asks for the email and password. See `docs/account.md`.
-- **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
-  The Game hiatus card turns hiatus mode off, or lets music keep playing while
-  it is on. **Profile** shows the signed-up name and member date from the
+- **Settings** is split into five tabs: **General** (Appearance - `theme.conf`,
+  Background brightness and blur per skin (the same pair as the header's sun
+  control), AI recommendations - `~/.van-gogh/llm.conf`, Account), **Movie**
+  (seek step, auto-play next episode, default volume), **Song** (music volume
+  and playback speed, floating player switches and position, equalizer preset
+  and bands, visualizer default mode and HUD, local music library import and
+  clear), **Book** (PDF page fit, paper grade and full-width pane) and **Game**
+  (the hiatus switch and keeping music playing during hiatus). Player
+  preferences and music controls persist locally. The Game hiatus card turns
+  hiatus mode off, or lets music keep playing while it is on. **Profile** shows
+  the signed-up name
+  and member date from the
   session store and ships the hand-drawn page with Edit Profile and Change
   Password dialogs; password verification and OTP delivery are a clearly
   labelled local mock until slice 3. Notifications, `Menu` and `Library` are

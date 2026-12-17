@@ -33,6 +33,10 @@ const STORAGE_KEY = "vangogh.pdf-reader";
 const PAPERS: readonly ReaderPaper[] = ["theme", "dark", "original"];
 const LAYOUTS: readonly ReaderLayout[] = ["width", "page", "strip"];
 
+/** Settings and an open reader share one stored pair through these listeners. */
+export type ReaderPrefsListener = (prefs: ReaderPrefs) => void;
+const listeners = new Set<ReaderPrefsListener>();
+
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === "string" && (allowed as readonly string[]).includes(value)
     ? (value as T)
@@ -59,12 +63,22 @@ export function readReaderPrefs(): ReaderPrefs {
 
 /** Persist the preferences; a blocked storage keeps them for this session. */
 export function writeReaderPrefs(prefs: ReaderPrefs): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // Private mode: the reader still works with these values.
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
+    } catch {
+      // Private mode: the reader still works with these values.
+    }
   }
+  listeners.forEach((listener) => listener({ ...prefs }));
+}
+
+/** Let Settings and the book detail page share one reader choice. */
+export function subscribeReaderPrefs(listener: ReaderPrefsListener): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }
 
 /** Test seam: forget the stored preferences. */
@@ -75,4 +89,5 @@ export function resetReaderPrefsForTest(): void {
   } catch {
     // Nothing to clear.
   }
+  listeners.forEach((listener) => listener({ ...READER_DEFAULTS }));
 }

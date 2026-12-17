@@ -25,7 +25,7 @@ import {
   readerUrl,
   resumePage,
 } from "../../lib/myBooks";
-import { readReaderPrefs, writeReaderPrefs, type ReaderPrefs } from "../../lib/readerPrefs";
+import { useReaderPrefs } from "../../hooks/useReaderPrefs";
 import { PdfReader } from "./PdfReader";
 
 /**
@@ -86,7 +86,7 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
   const [readerOpen, setReaderOpen] = useState(false);
   // The reader's display choices live here because a widened pane drops the
   // detail rail, so the stage and the reader must agree on the same choice.
-  const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(readReaderPrefs);
+  const [readerPrefs, changeReaderPrefs] = useReaderPrefs();
   const [readerHidden, setReaderHidden] = useState(false);
   const readerRef = useRef<HTMLDivElement>(null);
 
@@ -101,14 +101,6 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
       : readerPrefs.fullWidth
         ? "wide"
         : "split";
-
-  const changeReaderPrefs = (patch: Partial<ReaderPrefs>) => {
-    setReaderPrefs((current) => {
-      const next = { ...current, ...patch };
-      writeReaderPrefs(next);
-      return next;
-    });
-  };
 
   const closeReader = () => {
     setReaderHidden(false);
