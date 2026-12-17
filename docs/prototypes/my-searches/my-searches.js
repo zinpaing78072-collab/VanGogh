@@ -95,8 +95,12 @@
   /* -------------------------------------------------------------- rendering */
   function rowHTML(form, cards, opts) {
     opts = opts || {};
-    var title = LABELS[form] + " · " + cards.length +
-      (opts.query ? ' <span class="row-q">for “' + esc(opts.query) + '”</span>' : "");
+    // The saved set strips the row heading to its label alone; the live
+    // results page keeps count + query.
+    var title = opts.minimal
+      ? LABELS[form]
+      : LABELS[form] + " · " + cards.length +
+        (opts.query ? ' <span class="row-q">for “' + esc(opts.query) + '”</span>' : "");
     return (
       '<section class="home-row" data-form="' + form + '">' +
         '<div class="home-row-head">' +
@@ -159,25 +163,35 @@
     var forms = scope === "home" ? FORMS : [scope];
     var shelves = state.live.shelves;
     var home = scope === "home";
+    var searching = state.live.kind === "search";
 
     $("resultsEyebrow").textContent = home
-      ? "Home // Search results"
-      : LABELS[scope] + " // Search results";
-    $("resultsQuery").textContent = "“" + state.live.query + "”";
-    $("resultsLede").textContent = home
-      ? "AI is on. Four shelves came from one query. Save the ones you want to keep — nothing is written until you do."
-      : "AI is on. One shelf came from the " + LABELS[scope] +
-        " tab. Saving keeps that shelf and nothing else.";
+      ? (searching ? "Home // Search results" : "Home // Trending")
+      : LABELS[scope] + (searching ? " // Search results" : " // Trending");
+    $("resultsTitle").innerHTML = searching
+      ? 'For <span class="home-q">“' + esc(state.live.query) + '”</span>'
+      : "Trending now";
+    $("resultsLede").textContent = searching
+      ? (home
+        ? "AI is on. Four shelves came from one query. Save the ones you want to keep — nothing is written until you do."
+        : "AI is on. One shelf came from the " + LABELS[scope] +
+          " tab. Saving keeps that shelf and nothing else.")
+      : "Default picks — not an answer to a query, so Save this search stays hidden. " +
+        "Type a query above and press Search to see the button appear.";
+    $("saveSearchBtn").hidden = !searching;
 
     $("liveRows").innerHTML = forms.map(function (form) {
       var cards = shelves[form] || [];
-      return rowHTML(form, cards, { query: state.live.query });
+      return rowHTML(form, cards, searching ? { query: state.live.query } : {});
     }).join("");
 
-    $("scopeHint").innerHTML = home
-      ? "Saving now keeps <strong>all four shelves</strong> — the set Home produced. Cards and artwork are frozen together; nothing else is fetched."
-      : "Saving now keeps <strong>only the " + LABELS[scope] +
-        " shelf</strong> — the other three were never searched on this tab, so they are not invented at save time.";
+    $("scopeHint").innerHTML = searching
+      ? (home
+        ? "Saving now keeps <strong>all four shelves</strong> — the set Home produced. Cards and artwork are frozen together; nothing else is fetched."
+        : "Saving now keeps <strong>only the " + LABELS[scope] +
+          " shelf</strong> — the other three were never searched on this tab, so they are not invented at save time.")
+      : "Trending and For you have no Save button — it appears only when a query is active. " +
+        "Prototype: type a query above and press Search.";
     $("searchInput").value = state.live.query;
   }
 
@@ -240,17 +254,11 @@
     showView("detail");
 
     $("detailName").textContent = entry.name;
-    $("detailEyebrow").textContent = "Library // My Searches // " + scopeLabel(entry.scope);
-    $("detailMeta").innerHTML =
-      "Query <strong>“" + esc(entry.query) + "”</strong> · " + esc(savedLabel(entry.savedAt)) +
-      " · " + cardCount(entry.shelves) + " cards · " + formsOf(entry.shelves).length +
-      (formsOf(entry.shelves).length === 1 ? " shelf" : " shelves");
+    $("detailMeta").textContent = savedLabel(entry.savedAt);
 
     var forms = formsOf(entry.shelves);
     $("savedRows").innerHTML = forms.map(function (form) {
-      return rowHTML(form, entry.shelves[form], {
-        badge: { text: "saved", className: "frozen-chip" }
-      });
+      return rowHTML(form, entry.shelves[form], { minimal: true });
     }).join("");
 
     window.scrollTo(0, 0);
@@ -258,6 +266,7 @@
 
   /* ------------------------------------------------------------ save dialog */
   function openSaveDialog() {
+    if (state.live.kind !== "search") return;
     var scope = state.live.scope;
     var forms = scope === "home" ? FORMS : [scope];
     var count = forms.reduce(function (sum, form) { return sum + (state.live.shelves[form] || []).length; }, 0);
@@ -339,8 +348,9 @@
     if (!entry) return;
     state.pendingUpdateId = entry.id;
     $("updateCopy").innerHTML =
-      "“" + esc(entry.name) + "” will run “" + esc(entry.query) + "” again and replace its " +
-      cardCount(entry.shelves) + " saved cards and artwork.";
+      "“" + esc(entry.name) + "” will run “" + esc(entry.query) + "” again. Any cards that come " +
+      "back new are added to the front of each shelf; its " + cardCount(entry.shelves) +
+      " saved cards are kept.";
     $("updateDialog").hidden = false;
     $("updateConfirm").focus();
   }
@@ -348,14 +358,22 @@
   function confirmUpdate() {
     var entry = findSaved(state.pendingUpdateId);
     if (!entry) return;
+    var added = 0;
     formsOf(entry.shelves).forEach(function (form) {
-      var previous = entry.shelves[form].map(function (card) { return card.id; });
-      entry.shelves[form] = D.rerun(form, previous, entry.shelves[form].length);
+      var existing = entry.shelves[form];
+      var ids = existing.map(function (card) { return card.id; });
+      var fresh = D.rerun(form, ids, 3).filter(function (card) {
+        return ids.indexOf(card.id) === -1;
+      });
+      added += fresh.length;
+      // Merge: new cards go to the front, the saved ones stay after them.
+      entry.shelves[form] = fresh.concat(existing);
     });
-    entry.savedAt = new Date().toISOString();
     closeDialog("updateDialog");
     renderDetail(entry.id);
-    toast("Results updated and re-frozen.");
+    toast(added === 0
+      ? "No new cards this time."
+      : "Added " + added + " new " + (added === 1 ? "card" : "cards") + ".");
   }
 
   /* -------------------------------------------------------------- card detail */
@@ -503,7 +521,9 @@
       var term = $("searchInput").value.trim();
       var scope = state.live.scope;
       var forms = scope === "home" ? FORMS : [scope];
-      state.live.query = term || "trending now";
+      var searching = term.length > 0;
+      state.live.kind = searching ? "search" : "trending";
+      state.live.query = term;
       state.live.builtAt = new Date().toISOString();
       forms.forEach(function (form) {
         var previous = (state.live.shelves[form] || []).map(function (card) { return card.id; });
@@ -511,7 +531,9 @@
         state.live.shelves[form] = D.rerun(form, previous, count);
       });
       renderResults();
-      toast("Prototype: ran a fresh set for “" + state.live.query + "”.");
+      toast(searching
+        ? "Prototype: ran a fresh set for “" + term + "”."
+        : "Prototype: back to trending — Save is hidden.");
     });
 
     var ai = $("aiToggle");

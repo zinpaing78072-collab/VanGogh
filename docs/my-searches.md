@@ -15,7 +15,8 @@ The screen comes from `docs/prototypes/my-searches/`, rebuilt as real page state
 and one local JSON file.
 
 Saving is explicit. A result set is kept only when the user presses **Save this
-search**; nothing is recorded in the background.
+search** on an actual query's results; nothing is recorded in the background.
+Trending and other query-less views have no Save button.
 
 ## Shape
 
@@ -55,13 +56,18 @@ re-run the same query the same way. A blank query means trending.
   (no AI or Surprise) like My Lists, and there is no "new search" button: the
   only way in is a Save action on a page that has results.
 - `components/searches/SavedSearchView.tsx` — one saved set, painted from the
-  entry's own shelves and `art` map. Cards are the shared poster/cover/Book
-  cards in rail form, so a poster keeps its 2:3 frame; a card still opens the
-  real per-form detail page, which fetches live. **Update results** asks in a
-  dialog before re-running.
-- `components/searches/SaveSearchButton.tsx` — **Save this search**, mounted on
-  Home's header row and on a form's grid header. It reads only readiness and a
-  card count, then freezes the snapshot on the click, so the dialog saves exactly
+  entry's own shelves and `art` map. The header shows only the saved name, the
+  saved date and **Update results**; each shelf is titled with just its form
+  label (`Movies`, `Music`, …). Cards are the shared poster/cover/Book cards in
+  rail form, so a poster keeps its 2:3 frame; a card still opens the real
+  per-form detail page, which fetches live. **Update results** asks in a dialog
+  before re-running.
+- `components/searches/SaveSearchButton.tsx` — **Save this search**. Home mounts
+  it only while `home.mode === "search"` (a real query or AI recommend query, not
+  the cached default set); a form tab mounts it only when a query is active
+  (`browse.kind !== "trending"` and a non-blank query). A zero-result search
+  keeps the button mounted but disabled. It reads only readiness and a card
+  count, then freezes the snapshot on the click, so the dialog saves exactly
   what the user saw. The name field starts from the query (`Trending now` when
   the query is blank).
 - `lib/savedSearch.ts` — pure helpers: the forms a scope covers, shelf card
@@ -71,20 +77,31 @@ re-run the same query the same way. A blank query means trending.
 - `hooks/useSavedSearches.ts` — one list read per page load, the save/replace
   write, and the only network path: `rerunSavedSearch` asks each form in scope
   for a fresh generation, drains it, captures the posters those generations
-  stream through `captureSavedSearchArt` (called from `useArtwork`), then writes
-  the same id back. A newer update supersedes an older one, and a failed form
-  leaves the saved set untouched rather than inventing an empty shelf.
+  stream through `captureSavedSearchArt` (called from `useArtwork`), merges the
+  new cards to the front of each shelf, and writes the same id back. A newer
+  update supersedes an older one, and a failed form leaves the saved set
+  untouched rather than inventing an empty shelf.
 
 ## Saving, duplicates, updating
 
-- A save freezes the current result set. The button is disabled until every shelf
-  in scope has answered and at least one card exists.
+- A save freezes the current result set. The button only appears on real search
+  results (never on trending/default pages) and is disabled until every shelf in
+  scope has answered and at least one card exists.
 - Names are unique, compared trimmed and case-insensitively. A save whose name
   is already taken answers `duplicate` and **writes nothing**; the dialog then
-  offers Replace (resend with `replace: true`) or Rename.
-- Replacing keeps the entry's `id` and `savedAt`; only the shelves and artwork
-  move. **Update results** is the same write with the same id: the entry stays
-  where it is in the list and the saved day does not change.
+  offers Replace (resend with `replace: true`) or Rename. Replace is a full
+  overwrite from the current page: its shelves and artwork replace the old
+  entry's. It keeps the entry's `id` and `savedAt`.
+- **Update results** is separate from Replace. It re-runs the saved entry's own
+  query and scope, then **merges**: cards the entry does not already hold
+  (`form:id`) go to the front of each shelf, every saved card stays after them
+  in its existing order, nothing is removed and there is no cap. A brand-new
+  poster replaces an old card's art when one arrives; otherwise the saved art
+  is kept. The entry's `id` and `savedAt` do not change. The dialog says
+  `Any cards that come back new are added to the front of each shelf; its N
+  saved cards are kept.` and the primary button reads `Update results`; on
+  success the notice reads `Added N new cards.` (singular `card`) or
+  `No new cards this time.`
 - A successful save shows a small toast with an **Open** action instead of
   navigating away from the results.
 
@@ -120,10 +137,11 @@ the card keeps its placeholder.
 `SavedSearchStoreTest` (round-trip, version guard, atomic refusal of an unusable
 entry, art sanitization, duplicate ids), `SavedSearchControllerTest` (save,
 duplicate, replace keeps id/day, update, blank name, missing shelves), and
-`node preview/check.js` — the "my searches" case: sidebar order and count, list
-rows and thumbnails, a frozen set painting with no request, rail shape
-invariants, detail round-trip, duplicate → Replace, a second save, and Update
-re-running and refreezing in place.
+`node preview/check.js` — the "my searches" case: Save hidden on trending and
+shown on search results (Home and form tabs), sidebar order and count, list rows
+and thumbnails, a frozen set painted with only its name/date/shelves, rail shape
+invariants, detail round-trip, duplicate → Replace (full overwrite), a second
+save, and Update merging new cards to the front while keeping the saved cards.
 
 The preview mock implements both commands over `fixtures.savedSearches` and
 exposes `searchesLoads`, `searchesSaves`, `searchesReplaces`,

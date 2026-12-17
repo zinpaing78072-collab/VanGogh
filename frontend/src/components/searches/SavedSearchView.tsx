@@ -10,7 +10,6 @@ import {
   cardKey,
   rerunQuery,
   savedLabel,
-  scopeLabel,
   shelfCards,
   shownForms,
 } from "../../lib/savedSearch";
@@ -50,21 +49,6 @@ const UPDATE_ICON = (
   >
     <path d="M21 12a9 9 0 1 1-3-6.7" />
     <path d="M21 4v5h-5" />
-  </svg>
-);
-
-const FROZEN_ICON = (
-  <svg
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    <path d="M4 4h16v16H4z" />
-    <path d="m8 12 3 3 5-6" />
   </svg>
 );
 
@@ -120,26 +104,15 @@ function SavedRail({
   form,
   cards,
   art,
-  query,
 }: {
   form: DomainKey;
   cards: unknown[];
   art: Record<string, string>;
-  query: string;
 }) {
   return (
     <section className="home-row" data-form={form} data-saved-row={form}>
       <div className="home-row-head">
-        <h2 className="home-row-title">
-          {DOMAINS[form].label} · {cards.length}
-          {query.trim() === "" ? null : (
-            <>
-              {" "}
-              <span className="home-q">for “{query}”</span>
-            </>
-          )}
-        </h2>
-        <span className="search-chip frozen-chip">saved</span>
+        <h2 className="home-row-title">{DOMAINS[form].label}</h2>
       </div>
       <div
         className="home-rail"
@@ -222,7 +195,6 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
   }
 
   const forms = shownForms(entry.shelves);
-  const saved = cardCount(entry.shelves);
 
   return (
     <main
@@ -235,17 +207,10 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
       </button>
 
       <header className="searches-head">
-        <p className="searches-eyebrow">
-          Library // My Searches // {scopeLabel(entry.scope)}
-        </p>
         <div className="searches-set-head">
           <div>
             <h1 className="searches-title">{entry.name}</h1>
-            <p className="searches-set-meta">
-              Query <strong>“{rerunQuery(entry) || "trending"}”</strong> ·{" "}
-              {savedLabel(entry.savedAt)} · {saved} {saved === 1 ? "card" : "cards"} ·{" "}
-              {forms.length} {forms.length === 1 ? "shelf" : "shelves"}
-            </p>
+            <p className="searches-set-meta">{savedLabel(entry.savedAt)}</p>
           </div>
           <button
             type="button"
@@ -259,17 +224,6 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
           </button>
         </div>
       </header>
-
-      <div className="snapshot-banner" role="note">
-        {FROZEN_ICON}
-        <div>
-          <strong>Frozen snapshot — opens without network.</strong>
-          <span>
-            Cards and artwork were saved with the set. A card's detail page still
-            loads live when you open it.
-          </span>
-        </div>
-      </div>
 
       {notice ? (
         <p className="searches-notice" role="status">
@@ -290,7 +244,6 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
               form={form}
               cards={shelfCards(entry.shelves, form)}
               art={entry.art}
-              query={entry.query}
             />
           ))}
         </div>
@@ -361,12 +314,12 @@ function UpdateDialog({
       </div>
       <div className="pm-scroll">
         <p className="pm-lede">
-          “{entry.name}” will run{" "}
-          <strong>“{rerunQuery(entry) || "trending"}”</strong> again and replace its{" "}
-          {cardCount(entry.shelves)} saved cards and artwork.
+          “{entry.name}” will run <strong>“{rerunQuery(entry) || "trending"}”</strong>{" "}
+          again. Any cards that come back new are added to the front of each shelf;
+          its {cardCount(entry.shelves)} saved cards are kept.
         </p>
         <p className="pm-hint">
-          The saved shelves are replaced in place. This cannot be undone.
+          New cards go to the front of each shelf; the cards already saved are kept.
         </p>
       </div>
       <div className="pm-foot">
@@ -375,7 +328,7 @@ function UpdateDialog({
             Cancel
           </button>
           <button type="button" className="pm-btn pm-btn-primary" onClick={onConfirm}>
-            Replace results
+            Update results
           </button>
         </div>
       </div>

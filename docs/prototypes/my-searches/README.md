@@ -29,12 +29,12 @@ python -m http.server 8642
 | 1 | A saved search keeps **every shelf the query produced** | Home searches save four shelves; a Movies-tab search saves one. The active sidebar tab decides the scope, as in the app. |
 | 2 | The entry lives in the **sidebar's Library group, under Favorites** | `My Searches` row with a live count, between Favorites and Settings. |
 | 3 | Saving is **explicit**, never automatic | `Save this search` opens a naming dialog prefilled with the query. Nothing is written by searching. |
-| 4 | Opening paints the **frozen shelves**, offline | The detail view renders stored cards; the banner says so. |
+| 4 | Opening paints the **frozen shelves**, offline | The detail view renders stored cards with no fetch; its header is only the saved name, date, Update results and the shelves. |
 | 5 | Cards open their **normal live detail page** | Clicking a card opens a full detail page (a stand-in here), not a drawer. It states that the real per-form page loads live and that Back returns to the saved set. |
-| 6 | **Any result set** can be saved | AI, typed search and the trending reset all run through the same live set. |
+| 6 | Only **search results** can be saved | `Save this search` appears after a query runs. Trending and For you shelves have no Save button; a blank search returns to trending. |
 | 7 | A tab search saves **only the shelf that existed** | Selecting Movies in the sidebar gives a one-shelf result set; saving keeps those cards, not a fabricated four-shelf set. |
 | 8 | **Artwork is frozen with the set** | Cards and images come from local files, so "opens without network" is literal. The real slice uses the Home 1 MB-per-image cap and prunes art on replace. |
-| 9 | **Update results** re-runs and **replaces in place** | The detail header's Update action asks for confirmation, then swaps shelves and timestamp under the same name. |
+| 9 | **Update results** re-runs and **merges** | The confirm adds cards the saved set did not have to the front of each shelf and keeps every saved card. The notice says how many were added. |
 | 10 | Names are **unique** | Saving a duplicate name flips the dialog to Replace; editing the name saves a second entry instead. |
 | 11 | No rename or delete **for now** | Deliberately absent; noted under open questions. |
 
@@ -46,8 +46,9 @@ python -m http.server 8642
 - **Navigation.** Home and the four form rows switch which result set is shown;
   My Lists, My Music and Favorites stay inert. The header search bar hides on
   My Searches, which is a library destination rather than a results screen.
-- **Update results.** Same deterministic rotation; it keeps each shelf's card
-  count and replaces the saved snapshot.
+- **Update results.** The same deterministic fresh cards go to the front of each
+  shelf (up to three per form); old cards are never removed, and the saved date
+  stays. Once a pool is exhausted the notice reads "No new cards this time."
 - **Details.** Clicking a card swaps the content area for a full-page stand-in:
   artwork, title, facts and a note naming the real per-form detail page. Back
   restores the origin view and scroll. The real app navigates to the existing
