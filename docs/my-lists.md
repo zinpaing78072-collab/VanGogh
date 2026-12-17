@@ -1,14 +1,14 @@
 ---
-title: "My Lists — the queue, its IPC, and its storage mapping"
+title: "My Saved — the queue, its IPC, and its storage mapping"
 date: 2026-11-30
 project: "[[VanGogh]]"
 tags: [my-lists, storage, sqlite, favorites, queue]
 status: current
 ---
 
-# My Lists — the queue, its IPC, and its storage mapping
+# My Saved — the queue, its IPC, and its storage mapping
 
-My Lists is the first slice that writes to the shared SQLite database
+My Saved is the first slice that writes to the shared SQLite database
 (`vangogh.storage`). The page shows one queue across the four content forms; this
 note records the parts a future slice would otherwise have to rediscover.
 
@@ -38,10 +38,10 @@ note records the parts a future slice would otherwise have to rediscover.
 
 Notes:
 
-- **`watchlist` is always true for a stored row.** A `saved` row *is* the My Lists
+- **`watchlist` is always true for a stored row.** A `saved` row *is* the My Saved
   membership, and Favorites is a flag on it. Turning the bookmark off removes the
   row (even when favorited); clearing the star keeps the row and its collection
-  memberships. Favorites itself is now a separate screen — see
+  memberships. My Collections itself is now a separate screen — see
   `docs/collections.md`.
 - `saved_at` and `fetched_at` are **epoch seconds**, not millis: jOOQ maps SQLite
   `INTEGER` to Java `int`, and epoch millis do not fit.
@@ -63,24 +63,24 @@ so a first run has content and a second never resurrects a removed row.
 
 The 18 art-bearing rows also ship a card poster under
 `src/main/resources/library/seed-posters/<provider>-<id>.jpg`; the seeder writes
-those bytes into `item.poster`, so the first My Lists open paints them from SQLite
+those bytes into `item.poster`, so the first My Saved open paints them from SQLite
 without a network call. A row without a bundled file stays on the artwork stream.
 `preview/fixtures.js` carries a smaller seven-row fixture of the same shape.
 
 ## Page
 
 - `components/library/MyListsView.tsx` — status dropdown, form chips,
-  Favorites-only toggle, two horizontal cards per row above 1180px. Artwork keeps
+  Favorites only toggle, two horizontal cards per row above 1180px. Artwork keeps
   its natural shape (2:3 films/books/games, 1:1 albums). Per row: favorite,
   advance (want → progress → done → want), remove; the row click opens that form's
   detail, and `detailReturn` brings Back/Escape back to the queue.
 - The "already on this form" no-op applies only to Browse and Detail: the form
-  button under My Lists still leaves the queue on the first click, and leaving
+  button under My Saved still leaves the queue on the first click, and leaving
   does not overwrite the covered form's saved scroll.
 - Detail pages share `useSavedItem` (`hooks/useLibrary.ts`), so their
   Save/Favorite/Collections controls read and write the same rows the queue
   paints. Every form labels the bookmark **+ Save** / **✓ Saved**; the song
-  detail's Save is a real My Lists bookmark (its old local-only "Add to
+  detail's Save is a real My Saved bookmark (its old local-only "Add to
   playlist" is gone). The browse grid's `CardSaveActions.tsx` carries the same
   two save controls; a grid save uses only what the card knows
   (`movieCardDraft` etc.), and starring an unsaved card also queues it, because

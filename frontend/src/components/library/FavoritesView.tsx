@@ -184,7 +184,7 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
     >
       {library.status === "error" ? (
         <div className="lib-empty" id="favoritesEmpty">
-          <strong>Could not load Favorites</strong>
+          <strong>Could not load My Collections</strong>
           {library.error || "The library database is unavailable."}
         </div>
       ) : null}
@@ -192,9 +192,9 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
       {library.status !== "error" && !hasShelves && shown.length === 0 ? (
         <div className="lib-empty" id="favoritesEmpty">
           <strong>Nothing filed yet</strong>
-          Star something in My Lists, or open a collection and tick saved items.
+          Star something in My Saved, or open a collection and tick saved items.
           <button type="button" className="fav-new" id="favoritesToLists" onClick={() => openLibrary(false)}>
-            Go to My Lists
+            Go to My Saved
           </button>
         </div>
       ) : null}

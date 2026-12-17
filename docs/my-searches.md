@@ -10,7 +10,7 @@ status: current
 
 My Searches keeps the result set a query produced, exactly as it appeared:
 cards and artwork together, so opening one paints with no network call. It is a
-Library destination of its own, listed directly under Favorites in the sidebar.
+Library destination of its own, listed directly under My Collections in the sidebar.
 The screen comes from `docs/prototypes/my-searches/`, rebuilt as real page state
 and one local JSON file.
 
@@ -52,7 +52,7 @@ re-run the same query the same way. A blank query means trending.
 - `components/searches/MySearchesView.tsx` — the list. One row per saved set:
   name, query, scope and per-shelf card counts, the first four saved posters, the
   day it was saved and an Open affordance. The app header carries its search box
-  (no AI or Surprise) like My Lists, and there is no "new search" button: the
+  (no AI or Surprise) like My Saved, and there is no "new search" button: the
   only way in is a Save action on a page that has results.
 - `components/searches/SavedSearchView.tsx` — one saved set, painted from the
   entry's own shelves and `art` map. Cards are the shared poster/cover/Book

@@ -151,7 +151,7 @@ drain.
 
 ## The run sheet
 
-- Up to five seeds: saved works from My Lists, typed seeds, or finished
+- Up to five seeds: saved works from My Saved, typed seeds, or finished
   concepts. A concept seed preselects its project; it donates its title and
   fields. Saved works donate title, year, metadata and overview where present.
 - Five fixed templates. One optional angle. One language (English or Burmese
@@ -199,7 +199,7 @@ last-modified time, plus New project. Opening one shows a kind filter and the
 shelf in fixed order — worlds, factions, characters, storylines, conflicts —
 with an empty slot in each section that starts a creation with that template.
 
-Favorites has a **Create from this** action on a collection: the first five
+My Collections has a **Create from this** action on a collection: the first five
 members are ticked as seeds and the rest are named in a notice, so the picker
 stays open for swaps and nothing is dropped silently.
 

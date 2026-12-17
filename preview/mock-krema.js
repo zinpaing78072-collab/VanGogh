@@ -3321,7 +3321,7 @@
             return libraryKeyOf(row) === key;
         })[0];
         if (!item) {
-            return libraryError("key: That item is not in My Lists.");
+            return libraryError("key: That item is not in My Saved.");
         }
         var held = item.collectionIds || [];
         if (member && held.indexOf(id) < 0) {
