@@ -2715,7 +2715,7 @@
         };
     }
 
-    function mergeMovieEpisodes(key, paths) {
+    function mergeMovieEpisodes(key, paths, preserveOrder) {
         var previous = {};
         (localMovieEpisodes[key] || []).forEach(function (episode) {
             previous[episode.path] = episode;
@@ -2725,10 +2725,12 @@
             var text = String(path || "");
             if (text && unique.indexOf(text) < 0) unique.push(text);
         });
-        unique.sort(function (left, right) {
-            return movieNameMock(left).localeCompare(
-                movieNameMock(right), undefined, { numeric: true, sensitivity: "base" });
-        });
+        if (!preserveOrder) {
+            unique.sort(function (left, right) {
+                return movieNameMock(left).localeCompare(
+                    movieNameMock(right), undefined, { numeric: true, sensitivity: "base" });
+            });
+        }
         return unique.map(function (path, index) {
             var old = previous[path] || {};
             return {
@@ -2797,14 +2799,52 @@
         if (added.length === 0) {
             return episodesError(args.key, "movie: Choose at least one video.");
         }
-        var paths = (localMovieEpisodes[args.key] || [])
-            .map(function (episode) { return episode.path; })
-            .concat(found.file ? [found.file] : [])
-            .concat(added);
-        localMovieEpisodes[args.key] = mergeMovieEpisodes(args.key, paths);
+        var existing = (localMovieEpisodes[args.key] || []).map(function (episode) {
+            return episode.path;
+        });
+        var settled = existing.slice();
+        if (found.file && settled.indexOf(found.file) < 0) settled.push(found.file);
+        var fresh = added.filter(function (path) {
+            var text = String(path || "");
+            return text && settled.indexOf(text) < 0;
+        });
+        fresh.sort(function (left, right) {
+            return movieNameMock(left).localeCompare(
+                movieNameMock(right), undefined, { numeric: true, sensitivity: "base" });
+        });
+        localMovieEpisodes[args.key] = mergeMovieEpisodes(
+            args.key, settled.concat(fresh), true);
         if (!found.file && localMovieEpisodes[args.key].length > 0) {
             found.file = localMovieEpisodes[args.key][0].path;
         }
+        return episodesReply(args.key);
+    }
+
+    function reorderLocalMovieEpisodesMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        if (found.kind !== "series") {
+            return episodesError(args.key, "movie: Switch this movie to a TV series first.");
+        }
+        var paths = Array.isArray(args.paths) ? args.paths : [];
+        var rows = localMovieEpisodes[args.key] || [];
+        if (paths.length === 0 || paths.length !== rows.length) {
+            return episodesError(args.key, "movie: That episode order is out of date.");
+        }
+        var byPath = {};
+        rows.forEach(function (episode) { byPath[episode.path] = episode; });
+        var seen = {};
+        var ordered = [];
+        for (var i = 0; i < paths.length; i++) {
+            var path = String(paths[i] || "");
+            if (!byPath[path] || seen[path]) {
+                return episodesError(args.key, "movie: That episode order is out of date.");
+            }
+            seen[path] = true;
+            ordered.push(Object.assign({}, byPath[path], { ordinal: ordered.length + 1 }));
+        }
+        localMovieEpisodes[args.key] = ordered;
         return episodesReply(args.key);
     }
 
@@ -2827,6 +2867,42 @@
         return episodesReply(args.key);
     }
 
+    function removeLocalMovieEpisodeMock(args) {
+        args = args || {};
+        var found = localMovieByKey(args.key);
+        if (!found) return episodesError(args.key, "movie: That movie is not in My Movies.");
+        var rows = localMovieEpisodes[args.key] || [];
+        var removedIndex = -1;
+        var remaining = [];
+        rows.forEach(function (episode) {
+            if (episode.path === args.path) {
+                removedIndex = remaining.length;
+            } else {
+                remaining.push(episode);
+            }
+        });
+        if (removedIndex < 0) {
+            return episodesError(args.key, "movie: That episode is not in this series.");
+        }
+        remaining = remaining.map(function (episode, index) {
+            return Object.assign({}, episode, { ordinal: index + 1, selected: false });
+        });
+        localMovieEpisodes[args.key] = remaining;
+        if (found.file === args.path) {
+            var next = remaining.length
+                ? remaining[Math.min(removedIndex, remaining.length - 1)]
+                : null;
+            found.file = next ? next.path : null;
+            found.positionSeconds = next ? next.positionSeconds : 0;
+            found.durationSeconds = next ? next.durationSeconds : 0;
+            found.progress = next ? next.progress : 0;
+            found.lastWatchedAt = next ? next.lastWatchedAt : 0;
+            found.state = found.folder ? "nofile" : "unlinked";
+            if (next) found.state = next.state || "ready";
+        }
+        return episodesReply(args.key);
+    }
+
     function saveLocalMovieEpisodeProgressMock(args) {
         args = args || {};
         var found = localMovieByKey(args.key);
@@ -2835,9 +2911,7 @@
         (localMovieEpisodes[args.key] || []).forEach(function (episode) {
             if (episode.path === args.path) chosen = episode;
         });
-        if (!chosen) {
-            return episodesError(args.key, "movie: That episode is not in this series.");
-        }
+        if (!chosen) return episodesReply(args.key);
         var position = Math.max(0, Number(args.position) || 0);
         var duration = Math.max(0, Number(args.duration) || 0);
         var safe = duration > 0 ? Math.min(position, duration) : position;
@@ -2845,11 +2919,15 @@
         chosen.durationSeconds = duration;
         chosen.progress = duration > 0 ? Math.min(1, safe / duration) : 0;
         chosen.lastWatchedAt = Math.floor(Date.now() / 1000);
-        found.file = chosen.path;
-        found.positionSeconds = chosen.positionSeconds;
-        found.durationSeconds = chosen.durationSeconds;
-        found.progress = chosen.progress;
-        found.lastWatchedAt = chosen.lastWatchedAt;
+        // Only the episode the row still points at mirrors onto the row: a
+        // late save from the player that just unmounted never steals the row
+        // back from the episode the viewer switched to.
+        if (found.file === chosen.path) {
+            found.positionSeconds = chosen.positionSeconds;
+            found.durationSeconds = chosen.durationSeconds;
+            found.progress = chosen.progress;
+            found.lastWatchedAt = chosen.lastWatchedAt;
+        }
         return episodesReply(args.key);
     }
 
@@ -3828,6 +3906,12 @@
             }
             if (command === "selectLocalMovieEpisode") {
                 return Promise.resolve(selectLocalMovieEpisodeMock(args));
+            }
+            if (command === "removeLocalMovieEpisode") {
+                return Promise.resolve(removeLocalMovieEpisodeMock(args));
+            }
+            if (command === "reorderLocalMovieEpisodes") {
+                return Promise.resolve(reorderLocalMovieEpisodesMock(args));
             }
             if (command === "saveLocalMovieEpisodeProgress") {
                 return Promise.resolve(saveLocalMovieEpisodeProgressMock(args));

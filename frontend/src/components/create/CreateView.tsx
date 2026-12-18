@@ -253,7 +253,6 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                   {visibleSaved.length === 0 ? (
                     <p className="cg-hint">
                       No saved {create.seedFilter === "all" ? "works" : create.seedFilter} yet.
-                      Type a seed below, or save something from a form.
                     </p>
                   ) : null}
                 </div>
@@ -296,7 +295,6 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                     </div>
                   ) : null}
                 </form>
-                {picked >= 5 ? <p className="cg-hint">Five seeds maximum.</p> : null}
               </section>
 
               <section className="cg-panel cg-template-panel">
@@ -372,9 +370,6 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                       </button>
                     ))}
                   </div>
-                  <p className="cg-hint">
-                    Labels and names stay English; values and prose follow this.
-                  </p>
                 </div>
                 <div className="cg-dest-wrap">
                   <span className="cg-label">Destination</span>
@@ -466,9 +461,6 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                           Cancel
                         </button>
                       </form>
-                      <p className="cg-hint">
-                        No folder is made yet. The first concept creates it.
-                      </p>
                     </>
                   ) : null}
                   {create.root ? (

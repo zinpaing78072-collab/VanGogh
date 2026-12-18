@@ -135,7 +135,6 @@ describe("FavoritesView", () => {
     const empty = container.querySelector("#favoritesEmpty");
     expect(empty).not.toBeNull();
     expect(empty!.textContent).toContain("No collections yet");
-    expect(empty!.textContent).toContain("Create a collection to file your saved items.");
     expect(container.querySelector("#favoritesIndex")).toBeNull();
     expect(container.querySelector("#favoritesLanes")).toBeNull();
     expect(screen.queryByText("Dune")).toBeNull();

@@ -1155,6 +1155,14 @@ export interface CommandMap {
     args: { key: string; path: string };
     reply: LocalMovieEpisodesReply;
   };
+  removeLocalMovieEpisode: {
+    args: { key: string; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  reorderLocalMovieEpisodes: {
+    args: { key: string; paths: string[] };
+    reply: LocalMovieEpisodesReply;
+  };
   saveLocalMovieEpisodeProgress: {
     args: { key: string; path: string; position: number; duration: number };
     reply: LocalMovieEpisodesReply;

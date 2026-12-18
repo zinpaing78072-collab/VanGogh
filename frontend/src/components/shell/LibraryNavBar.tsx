@@ -7,9 +7,9 @@ import { cn } from "../../lib/cn";
  *
  * The My Music prototype's top bar, shared by the two local libraries: the
  * wordmark appears only once the sidebar has collapsed to icons, the nav items
- * switch the shelf's lane, and the right corner holds the + import popover and
- * the account menu. The bar owns its popovers; Escape closes one before the
- * page's own handler can leave the view.
+ * switch the shelf's lane, and the right corner holds the + import popover, the
+ * activity popover and the account menu. The bar owns its popovers; Escape
+ * closes one before the page's own handler can leave the view.
  */
 
 export interface LibraryNavItem {
@@ -22,7 +22,6 @@ export interface LibraryNavAction {
   /** A stable id for the preview harness and tests. */
   id?: string;
   label: string;
-  hint?: string;
   disabled?: boolean;
   /** The first action is the primary one. */
   primary?: boolean;
@@ -42,10 +41,8 @@ interface LibraryNavBarProps {
   onHome: () => void;
   add: {
     label: string;
-    eyebrow: string;
     heading: string;
     actions: readonly LibraryNavAction[];
-    note?: string;
   };
   onProfile: () => void;
   onSettings: () => void;
@@ -163,7 +160,6 @@ export function LibraryNavBar({
             <div className="library-bar-popover" role="dialog" aria-label={add.label}>
               <header className="library-bar-popover-head">
                 <div>
-                  <div className="library-bar-eyebrow">{add.eyebrow}</div>
                   <h2>{add.heading}</h2>
                 </div>
                 <button
@@ -185,20 +181,10 @@ export function LibraryNavBar({
                     disabled={action.disabled}
                     onClick={action.onClick}
                   >
-                    <span>
-                      {action.label}
-                      {action.hint ? (
-                        <span className="library-bar-action-hint">{action.hint}</span>
-                      ) : null}
-                    </span>
+                    <span>{action.label}</span>
                   </button>
                 ))}
               </div>
-              {add.note ? (
-                <p className="library-bar-note" role="status" aria-live="polite">
-                  {add.note}
-                </p>
-              ) : null}
             </div>
           ) : null}
         </div>

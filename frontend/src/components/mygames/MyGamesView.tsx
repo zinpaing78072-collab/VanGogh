@@ -192,27 +192,14 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
     lane === "playing" ? row.running : lane === "setup" ? row.state !== "ready" : true
   );
 
-  const summary = rows.length
-    ? lane === "playing"
-      ? anyRunning
-        ? "One game is running · Stop ends it and saves the playtime"
-        : "Nothing running · press Play on a card"
-      : lane === "setup"
-        ? `${unlinked} game${unlinked === 1 ? "" : "s"} needing setup`
-        : `${rows.length} game${rows.length === 1 ? "" : "s"}` +
-          (anyRunning ? " · 1 running" : "") +
-          (unlinked ? ` · ${unlinked} needing setup` : " · every install ready")
-    : "Games installed on this machine, indexed in place.";
-
-  const emptyCopy =
+  const emptyTitle =
     lane === "playing"
-      ? { title: "Nothing running", text: "Press Play on a ready game and it appears here while it is live." }
+      ? "Nothing running"
       : lane === "setup"
-        ? { title: "Every install is ready", text: "A row lands here when its folder or launch file needs linking." }
-        : {
-            title: error ? "The index is unavailable" : "No games yet",
-            text: "Add an install folder, or open a game from the Games form and press Add to My Games.",
-          };
+        ? "Every install is ready"
+        : error
+          ? "The index is unavailable"
+          : "No games yet";
 
   // While a launch is alive, re-read the index so the running flag clears when
   // the process exits and the playtime total catches up with the flushes.
@@ -279,21 +266,16 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
         onHome={backToShelf}
         add={{
           label: "Add a game",
-          eyebrow: "ADD TO MY GAMES",
           heading: "Add an install folder",
           actions: [
             {
               id: "addGameFolder",
               label: adding ? "Adding…" : "Add a folder",
-              hint: "The install is referenced where it lives",
               disabled: adding,
               primary: true,
               onClick: () => void addFolder(),
             },
           ],
-          note: adding
-            ? "Waiting for the picker…"
-            : "Launch files are detected inside the folder; nothing is copied into the app.",
         }}
         onProfile={openProfile}
         onSettings={openSettings}
@@ -321,11 +303,7 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
         ) : (
           <section className="mg-library" aria-labelledby="mgLibraryHeading">
             <header className="mg-shelf-head">
-              <p className="mg-kicker">Library</p>
               <h1 className="mg-title">My Games</h1>
-              <p className="mg-sub" id="mgShelfSummary">
-                {summary}
-              </p>
             </header>
 
             <h2 className="mg-library-heading" id="mgLibraryHeading">
@@ -349,8 +327,7 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
             {status !== "loading" && visible.length === 0 ? (
               <div className="mg-empty" id="myGamesEmpty">
-                <strong>{emptyCopy.title}</strong>
-                <p>{emptyCopy.text}</p>
+                <strong>{emptyTitle}</strong>
               </div>
             ) : null}
 

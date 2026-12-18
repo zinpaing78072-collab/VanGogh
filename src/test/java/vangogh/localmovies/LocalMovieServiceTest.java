@@ -307,6 +307,163 @@ class LocalMovieServiceTest {
     }
 
     @Test
+    void aLateSaveFromThePreviousEpisodeNeverStealsTheRowBack() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("Switch"));
+        Path one = folder.resolve("Episode 1.mp4");
+        Path two = folder.resolve("Episode 2.mp4");
+        Files.write(one, "one".getBytes(StandardCharsets.UTF_8));
+        Files.write(two, "two".getBytes(StandardCharsets.UTF_8));
+
+        LocalMovieService service = open();
+        assertTrue(service.addFolder(folder.toString(), LocalMovie.SERIES).isRight());
+        String key = "folder:" + folder;
+        LocalMovieService.Series selected = service.selectEpisode(key, two.toString()).get();
+        assertEquals(two.toString(), selected.movies().get(0).file());
+
+        // Switch to Episode 2, then the unmounted Episode 1 player saves its
+        // last position: the row must stay on Episode 2 and its progress.
+        LocalMovieService.Series late =
+                service.saveEpisodeProgress(key, one.toString(), 30, 100).get();
+        assertEquals(two.toString(), late.movies().get(0).file(),
+                "the row stays on the episode the viewer chose");
+        assertEquals(0, late.movies().get(0).positionSeconds(),
+                "the old episode's position does not overwrite the row");
+        assertEquals(0.3, late.episodes().get(0).progress(), 1e-6,
+                "the old episode keeps its own position");
+        assertTrue(late.episodes().get(1).selected());
+
+        LocalMovieService.Series current =
+                service.saveEpisodeProgress(key, two.toString(), 50, 100).get();
+        assertEquals(two.toString(), current.movies().get(0).file());
+        assertEquals(50, current.movies().get(0).positionSeconds(),
+                "the selected episode still mirrors onto the row");
+        assertEquals(0.5, current.episodes().get(1).progress(), 1e-6);
+    }
+
+    @Test
+    void removingAnEpisodeRenumbersTheRailAndLeavesTheFileOnDisk() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("Remove"));
+        Path one = folder.resolve("Episode 1.mp4");
+        Path two = folder.resolve("Episode 2.mp4");
+        Path three = folder.resolve("Episode 3.mp4");
+        for (Path file : java.util.List.of(one, two, three)) {
+            Files.write(file, "video".getBytes(StandardCharsets.UTF_8));
+        }
+
+        LocalMovieService service = open();
+        assertTrue(service.addFolder(folder.toString(), LocalMovie.SERIES).isRight());
+        String key = "folder:" + folder;
+
+        LocalMovieService.Series afterTwo = service.removeEpisode(key, two.toString()).get();
+        assertEquals(List.of(one.toString(), three.toString()),
+                afterTwo.episodes().map(LocalMovieEpisode.View::path));
+        assertEquals(1, afterTwo.episodes().get(0).ordinal());
+        assertEquals(2, afterTwo.episodes().get(1).ordinal());
+        assertEquals(one.toString(), afterTwo.movies().get(0).file());
+        assertTrue(Files.isRegularFile(two), "removing an episode never deletes the file");
+
+        // Removing the selected episode moves the row to the one that takes
+        // its place (or the first one left).
+        assertTrue(service.selectEpisode(key, three.toString()).isRight());
+        LocalMovieService.Series afterThree = service.removeEpisode(key, three.toString()).get();
+        assertEquals(List.of(one.toString()),
+                afterThree.episodes().map(LocalMovieEpisode.View::path));
+        assertEquals(one.toString(), afterThree.movies().get(0).file());
+
+        LocalMovieService.Series empty = service.removeEpisode(key, one.toString()).get();
+        assertTrue(empty.episodes().isEmpty());
+        assertNull(empty.movies().get(0).file(), "no file remains when the rail empties");
+        assertEquals("nofile", empty.movies().get(0).state());
+        assertTrue(Files.isRegularFile(one), "the last file stays on disk too");
+
+        assertTrue(service.removeEpisode(key, one.toString()).isLeft(),
+                "an episode no longer on the rail is refused");
+    }
+
+    @Test
+    void reorderingEpisodesPersistsTheNewOrderAndKeepsProgress() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("Order"));
+        Path one = folder.resolve("Episode 1.mp4");
+        Path two = folder.resolve("Episode 2.mp4");
+        Path three = folder.resolve("Episode 3.mp4");
+        for (Path file : List.of(one, two, three)) {
+            Files.write(file, "video".getBytes(StandardCharsets.UTF_8));
+        }
+
+        LocalMovieService service = open();
+        assertTrue(service.addFolder(folder.toString(), LocalMovie.SERIES).isRight());
+        String key = "folder:" + folder;
+
+        // Watch Episode 3, then drag it to the top of the rail.
+        assertTrue(service.selectEpisode(key, three.toString()).isRight());
+        assertEquals(0.25, service.saveEpisodeProgress(key, three.toString(), 30, 120)
+                .get().episodes().get(2).progress(), 1e-6);
+
+        LocalMovieService.Series reordered = service.reorderEpisodes(key,
+                java.util.List.of(three.toString(), one.toString(), two.toString())).get();
+        assertEquals(List.of(three.toString(), one.toString(), two.toString()),
+                reordered.episodes().map(LocalMovieEpisode.View::path));
+        assertEquals(List.of(1, 2, 3),
+                reordered.episodes().map(LocalMovieEpisode.View::ordinal));
+        assertTrue(reordered.episodes().get(0).selected(),
+                "the dragged episode stays selected");
+        assertEquals(0.25, reordered.episodes().get(0).progress(), 1e-6,
+                "reordering never drops an episode's progress");
+        assertEquals(three.toString(), reordered.movies().get(0).file(),
+                "the row still points at the selected episode");
+        assertTrue(Files.isRegularFile(one) && Files.isRegularFile(two)
+                && Files.isRegularFile(three), "reordering never touches a file");
+
+        // Adding another episode appends it after the custom order instead of
+        // re-sorting the rail naturally.
+        Path later = Files.createDirectories(temp.resolve("Later")).resolve("Episode 4.mp4");
+        Files.write(later, "video".getBytes(StandardCharsets.UTF_8));
+        LocalMovieService.Series grown = service.addEpisodes(key,
+                java.util.List.of(later.toString())).get();
+        assertEquals(java.util.List.of(three.toString(), one.toString(), two.toString(),
+                        later.toString()),
+                grown.episodes().map(LocalMovieEpisode.View::path).toJavaList());
+
+        assertTrue(service.reorderEpisodes(key, java.util.List.of(one.toString())).isLeft(),
+                "an incomplete order is refused");
+        assertTrue(service.reorderEpisodes(key, java.util.List.of(one.toString(),
+                one.toString(), two.toString(), three.toString())).isLeft(),
+                "duplicates are refused");
+        assertTrue(service.reorderEpisodes(key, java.util.List.of(one.toString(),
+                two.toString(), one.toString(), later.toString())).isLeft(),
+                "unknown paths are refused");
+    }
+
+    @Test
+    void aLaterAddedEpisodeIsServedAndSelectable() throws Exception {
+        Path folder = Files.createDirectories(temp.resolve("Show"));
+        Path first = folder.resolve("Episode 1.mp4");
+        Files.write(first, "first".getBytes(StandardCharsets.UTF_8));
+        Path later = Files.createDirectories(temp.resolve("Later")).resolve("Episode 2.mp4");
+        byte[] bytes = "later-episode-bytes".getBytes(StandardCharsets.UTF_8);
+        Files.write(later, bytes);
+
+        LocalMovieService service = open();
+        assertTrue(service.addFolder(folder.toString(), LocalMovie.SERIES).isRight());
+        String key = "folder:" + folder;
+        LocalMovieService.Series grown =
+                service.addEpisodes(key, java.util.List.of(later.toString())).get();
+        assertEquals(2, grown.episodes().size());
+
+        LocalMovieService.Series selected = service.selectEpisode(key, later.toString()).get();
+        assertEquals(later.toString(), selected.movies().get(0).file());
+        assertEquals("ready", selected.movies().get(0).state());
+
+        URI url = URI.create(service.baseUrl() + "&path="
+                + URLEncoder.encode(later.toString(), StandardCharsets.UTF_8));
+        HttpResponse<byte[]> response = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(url).GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray());
+        assertEquals(200, response.statusCode());
+        assertArrayEquals(bytes, response.body());
+    }
+
+    @Test
     void aDroppedNameResolvesInsideTheRowsFolder() throws Exception {
         Path folder = Files.createDirectories(temp.resolve("Drops"));
         Path film = folder.resolve("feature.mp4");

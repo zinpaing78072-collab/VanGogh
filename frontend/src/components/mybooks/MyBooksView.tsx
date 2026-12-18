@@ -120,7 +120,6 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const [lane, setLane] = useState<BookLane>("shelf");
 
   const sorted = sortBooks(rows);
-  const unlinked = rows.filter((row) => row.state !== "ready").length;
   const reading = rows.filter((row) => row.lastPage > 0 && row.progress < 1).length;
   const unread = rows.filter((row) => row.lastPage === 0).length;
   const visible = sorted.filter((row) =>
@@ -131,25 +130,14 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
         : true
   );
 
-  const summary = rows.length
-    ? lane === "reading"
-      ? `${reading} book${reading === 1 ? "" : "s"} in progress`
-      : lane === "unread"
-        ? `${unread} book${unread === 1 ? "" : "s"} waiting to be opened`
-        : `${rows.length} book${rows.length === 1 ? "" : "s"}` +
-          (reading ? ` · ${reading} in progress` : "") +
-          (unlinked ? ` · ${unlinked} needing a PDF` : " · every book ready")
-    : "PDFs on this machine, indexed in place.";
-
-  const emptyCopy =
+  const emptyTitle =
     lane === "reading"
-      ? { title: "Nothing in progress", text: "Open a book and the reader records the page it stops on." }
+      ? "Nothing in progress"
       : lane === "unread"
-        ? { title: "Every book is started", text: "Open a book to begin; its page is remembered from then on." }
-        : {
-            title: error ? "The index is unavailable" : "No books yet",
-            text: "Add a PDF or a folder of PDFs, or open a book from the Books form and press Add to My Books.",
-          };
+        ? "Every book is started"
+        : error
+          ? "The index is unavailable"
+          : "No books yet";
 
   // A lane is the shelf's filter, so picking one also leaves an open book. The
   // detail used to swallow the click: the lane changed while the detail stayed,
@@ -204,13 +192,11 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
         onHome={backToShelf}
         add={{
           label: "Add books",
-          eyebrow: "ADD TO MY BOOKS",
           heading: "Add a PDF or a folder",
           actions: [
             {
               id: "addBookFile",
               label: adding === "file" ? "Adding…" : "Add a PDF",
-              hint: "One file, referenced where it lives",
               disabled: adding !== null,
               primary: true,
               onClick: () => void addFile(),
@@ -218,14 +204,10 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
             {
               id: "addBookFolder",
               label: adding === "folder" ? "Adding…" : "Add a folder",
-              hint: "Every PDF inside becomes a shelf row",
               disabled: adding !== null,
               onClick: () => void addFolder(),
             },
           ],
-          note: adding
-            ? "Waiting for the picker…"
-            : "Folders are scanned recursively; nothing is copied into the app.",
         }}
         onProfile={openProfile}
         onSettings={openSettings}
@@ -253,11 +235,7 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
         ) : (
           <section className="mb-library" aria-labelledby="mbLibraryHeading">
             <header className="mb-shelf-head">
-              <p className="mb-kicker">Library</p>
               <h1 className="mb-title">My Books</h1>
-              <p className="mb-sub" id="mbShelfSummary">
-                {summary}
-              </p>
             </header>
 
             <h2 className="mb-library-heading" id="mbLibraryHeading">
@@ -281,8 +259,7 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
             {status !== "loading" && visible.length === 0 ? (
               <div className="mb-empty" id="myBooksEmpty">
-                <strong>{emptyCopy.title}</strong>
-                <p>{emptyCopy.text}</p>
+                <strong>{emptyTitle}</strong>
               </div>
             ) : null}
 

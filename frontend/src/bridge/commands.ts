@@ -581,6 +581,22 @@ export function selectLocalMovieEpisode(
   return invoke("selectLocalMovieEpisode", { key, path });
 }
 
+/** Drops one episode from a series' rail; the file on disk stays. */
+export function removeLocalMovieEpisode(
+  key: string,
+  path: string
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("removeLocalMovieEpisode", { key, path });
+}
+
+/** Saves a dragged episode order; only the ordinals move, never a file. */
+export function reorderLocalMovieEpisodes(
+  key: string,
+  paths: string[]
+): Promise<LocalMovieEpisodesReply> {
+  return invoke("reorderLocalMovieEpisodes", { key, paths });
+}
+
 /** Records an episode's position; the rail and the row both update. */
 export function saveLocalMovieEpisodeProgress(
   key: string,

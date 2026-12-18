@@ -329,9 +329,54 @@ public final class LocalMovieService implements AutoCloseable {
     }
 
     /**
-     * Adds dropped or picked videos to a series. The set is re-sorted naturally
-     * and renumbered, so an episode dropped between two others lands in the
-     * right place. A movie row refuses: the page toggles it to a series first.
+     * Reorders a series' rail. The caller sends the same episode paths in the
+     * new order: the set must match what is stored, so a stale page can never
+     * drop or invent an episode. Only the ordinals move; no file on disk is
+     * touched and every episode keeps its own progress and selected flag.
+     */
+    public Either<FetchError, Series> reorderEpisodes(String key,
+                                                      java.util.List<String> rawPaths) {
+        if (key == null || key.isBlank()) {
+            return Either.left(new FetchError.BadInput("movie", "No episode order to save."));
+        }
+        if (rawPaths == null || rawPaths.isEmpty()) {
+            return Either.left(new FetchError.BadInput("movie", "Choose at least one episode."));
+        }
+        return movies.find(userId, key).flatMap(found -> found
+                .map(row -> {
+                    if (!LocalMovie.SERIES.equals(row.kind())) {
+                        return Either.<FetchError, Series>left(new FetchError.BadInput(
+                                "movie", "Switch this movie to a TV series first."));
+                    }
+                    return episodes.list(userId, key).flatMap(rows -> {
+                        java.util.List<String> stored = rows
+                                .map(LocalMovieEpisode::path)
+                                .toJavaList();
+                        java.util.ArrayList<String> ordered = new ArrayList<>();
+                        for (String raw : rawPaths) {
+                            String path = absolute(raw);
+                            if (path.isEmpty() || ordered.contains(path)) {
+                                return Either.<FetchError, Series>left(new FetchError.BadInput(
+                                        "movie", "That episode order is out of date."));
+                            }
+                            ordered.add(path);
+                        }
+                        if (ordered.size() != stored.size() || !ordered.containsAll(stored)) {
+                            return Either.<FetchError, Series>left(new FetchError.BadInput(
+                                    "movie", "That episode order is out of date."));
+                        }
+                        return saveEpisodes(key, ordered).flatMap(changed -> series(key));
+                    });
+                })
+                .getOrElse(Either.left(new FetchError.BadInput(
+                        "movie", "That movie is not in My Movies."))));
+    }
+
+    /**
+     * Adds dropped or picked videos to a series. New paths join in natural
+     * order after the episodes already on the rail, so a custom order the
+     * viewer arranged by hand survives adding another episode. A movie row
+     * refuses: the page toggles it to a series first.
      */
     public Either<FetchError, Series> addEpisodes(String key,
                                                   java.util.List<String> rawPaths) {
@@ -389,7 +434,13 @@ public final class LocalMovieService implements AutoCloseable {
                         "movie", "That movie is not in My Movies."))));
     }
 
-    /** Records an episode's position and mirrors it onto the series row. */
+    /**
+     * Records an episode's position. The row mirrors it only while that
+     * episode is still the selected one: switching episodes unmounts the old
+     * player, whose last progress save must never point the row back at the
+     * episode the viewer just left. A save for an episode that has since been
+     * removed from the rail is ignored.
+     */
     public Either<FetchError, Series> saveEpisodeProgress(String key, String rawPath,
                                                           int position, int duration) {
         if (key == null || key.isBlank()) {
@@ -401,16 +452,71 @@ public final class LocalMovieService implements AutoCloseable {
         String path = absolute(rawPath);
         long now = Instant.now().getEpochSecond();
         return movies.find(userId, key).flatMap(found -> found
-                .map(row -> episodes.list(userId, key).flatMap(rows -> rows
-                        .find(episode -> episode.path().equals(path))
-                        .map(episode -> movies.setFile(userId, key, path)
-                                .flatMap(changed -> episodes.saveProgress(
-                                        userId, key, path, position, duration, now))
-                                .flatMap(changed -> movies.saveProgress(
-                                        userId, key, position, duration, now))
-                                .flatMap(changed -> series(key)))
-                        .getOrElse(Either.left(new FetchError.BadInput(
-                                "movie", "That episode is not in this series.")))))
+                .map(row -> episodes.list(userId, key)
+                        .flatMap(rows -> rows.find(episode -> episode.path().equals(path))
+                                .map(episode -> episodes.saveProgress(
+                                                userId, key, path, position, duration, now)
+                                        .flatMap(changed -> path.equals(row.file())
+                                                ? movies.saveProgress(
+                                                        userId, key, position, duration, now)
+                                                : Either.<FetchError, Integer>right(0))
+                                        .flatMap(changed -> series(key)))
+                                .getOrElse(() -> series(key))))
+                .getOrElse(Either.left(new FetchError.BadInput(
+                        "movie", "That movie is not in My Movies."))));
+    }
+
+    /**
+     * Drops one episode from a series' rail; the video on disk is untouched.
+     * The remaining episodes are renumbered, and when the removed video was
+     * the selected one the row moves to the episode that takes its place (the
+     * first one left, or no file at all when the rail is now empty).
+     */
+    public Either<FetchError, Series> removeEpisode(String key, String rawPath) {
+        if (key == null || key.isBlank()) {
+            return Either.left(new FetchError.BadInput("movie", "No episode to remove."));
+        }
+        String path = absolute(rawPath);
+        return movies.find(userId, key).flatMap(found -> found
+                .map(row -> episodes.list(userId, key).flatMap(rows -> {
+                    java.util.List<LocalMovieEpisode> remaining = new ArrayList<>();
+                    int removedIndex = -1;
+                    for (LocalMovieEpisode episode : rows) {
+                        if (episode.path().equals(path)) {
+                            removedIndex = remaining.size();
+                            continue;
+                        }
+                        remaining.add(episode);
+                    }
+                    if (removedIndex < 0) {
+                        return Either.<FetchError, LocalMovieService.Series>left(
+                                new FetchError.BadInput(
+                                        "movie", "That episode is not in this series."));
+                    }
+                    java.util.List<String> paths = remaining.stream()
+                            .map(LocalMovieEpisode::path)
+                            .toList();
+                    LocalMovieEpisode next = remaining.isEmpty()
+                            ? null
+                            : remaining.get(Math.min(removedIndex, remaining.size() - 1));
+                    boolean wasSelected = path.equals(row.file());
+                    return saveEpisodes(key, paths).flatMap(changed -> {
+                        if (!wasSelected) {
+                            return series(key);
+                        }
+                        if (next == null) {
+                            return movies.setFile(userId, key, null)
+                                    .flatMap(cleared -> movies.restoreProgress(
+                                            userId, key, 0, 0, 0))
+                                    .flatMap(cleared -> series(key));
+                        }
+                        return movies.setFile(userId, key, next.path())
+                                .flatMap(moved -> movies.restoreProgress(userId, key,
+                                        next.positionSeconds(), next.durationSeconds(),
+                                        next.lastWatchedAt()))
+                                .flatMap(moved -> series(key));
+                    });
+                }))
                 .getOrElse(Either.left(new FetchError.BadInput(
                         "movie", "That movie is not in My Movies."))));
     }
@@ -545,32 +651,43 @@ public final class LocalMovieService implements AutoCloseable {
     }
 
     /**
-     * The episode set a folder sync produces: every video the folder holds, the
-     * recorded file, and every episode already stored (so videos dropped from
-     * outside the folder survive a re-link), in natural order.
+     * The episode set a folder sync produces: every episode already stored in
+     * its current order (so a custom arranged order survives a re-link), then
+     * every new video the folder holds and the recorded file in natural order,
+     * and every stored episode (so videos dropped from outside the folder
+     * survive too).
      */
     private java.util.List<String> episodePaths(String key, Path folder, String selected) {
         java.util.ArrayList<String> paths = new java.util.ArrayList<>();
+        episodes.list(userId, key).getOrElse(List.empty())
+                .forEach(episode -> addUnique(paths, episode.path()));
+        java.util.ArrayList<String> fresh = new java.util.ArrayList<>();
         if (folder != null) {
-            paths.addAll(LocalMovieFiles.candidates(folder));
+            fresh.addAll(LocalMovieFiles.candidates(folder));
         }
         if (selected != null && !selected.isBlank()) {
-            paths.add(selected);
+            fresh.add(selected);
         }
-        episodes.list(userId, key).getOrElse(List.empty())
-                .forEach(episode -> paths.add(episode.path()));
-        return LocalMovieFiles.naturalOrder(paths);
+        LocalMovieFiles.naturalOrder(fresh).forEach(path -> addUnique(paths, path));
+        return paths;
     }
 
     private java.util.List<String> episodePaths(LocalMovie row, java.util.List<String> added) {
         java.util.ArrayList<String> paths = new java.util.ArrayList<>();
         if (row.file() != null && !row.file().isBlank()) {
-            paths.add(row.file());
+            addUnique(paths, row.file());
         }
-        paths.addAll(added);
         episodes.list(userId, row.key()).getOrElse(List.empty())
-                .forEach(episode -> paths.add(episode.path()));
-        return LocalMovieFiles.naturalOrder(paths);
+                .forEach(episode -> addUnique(paths, episode.path()));
+        LocalMovieFiles.naturalOrder(added).forEach(path -> addUnique(paths, path));
+        return paths;
+    }
+
+    private static void addUnique(java.util.List<String> paths, String raw) {
+        String path = absolute(raw);
+        if (!path.isEmpty() && !paths.contains(path)) {
+            paths.add(path);
+        }
     }
 
     /**

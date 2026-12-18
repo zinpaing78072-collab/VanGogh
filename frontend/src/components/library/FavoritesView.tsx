@@ -109,7 +109,7 @@ function Lane({
             {title}
             <span className="fav-n">{items.length}</span>
           </div>
-          <p className="fav-lane-desc">{blurb}</p>
+          {blurb ? <p className="fav-lane-desc">{blurb}</p> : null}
         </div>
         <button
           type="button"
@@ -128,9 +128,7 @@ function Lane({
           </div>
         ))}
         {items.length === 0 ? (
-          <div className="fav-lane-empty">
-            Nothing filed yet — open it to add saved items.
-          </div>
+          <div className="fav-lane-empty">Nothing filed yet.</div>
         ) : null}
       </div>
     </section>
@@ -183,7 +181,6 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
       {library.status !== "error" && !hasShelves ? (
         <div className="lib-empty" id="favoritesEmpty">
           <strong>No collections yet</strong>
-          Create a collection to file your saved items.
           <div className="fav-empty-actions">
             <button
               type="button"

@@ -11,6 +11,8 @@ import {
   pollLocalMoviePosters,
   refreshLocalMoviePosters,
   removeLocalMovie,
+  removeLocalMovieEpisode,
+  reorderLocalMovieEpisodes,
   resolveLocalMovieDrop,
   saveLocalMovieEpisodeProgress,
   saveLocalMovieProgress,
@@ -349,6 +351,28 @@ export function selectMyMovieEpisode(
   return writeSeries(
     () => selectLocalMovieEpisode(key, path),
     "Could not open that episode."
+  );
+}
+
+/** Drops one episode from a series' rail; the file on disk is untouched. */
+export function removeMyMovieEpisode(
+  key: string,
+  path: string
+): Promise<LocalMovieEpisode[] | null> {
+  return writeSeries(
+    () => removeLocalMovieEpisode(key, path),
+    "Could not remove that episode."
+  );
+}
+
+/** Saves a dragged episode order; only the ordinals move, never a file. */
+export function reorderMyMovieEpisodes(
+  key: string,
+  paths: string[]
+): Promise<LocalMovieEpisode[] | null> {
+  return writeSeries(
+    () => reorderLocalMovieEpisodes(key, paths),
+    "Could not save the episode order."
   );
 }
 

@@ -157,7 +157,6 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
   useMyMoviePosters(hidden, rows.length);
 
   const sorted = sortMovies(rows);
-  const unlinked = rows.filter((row) => row.state !== "ready").length;
   const watching = rows.filter((row) => row.positionSeconds > 0 && row.progress < 1).length;
   const unwatched = rows.filter((row) => row.positionSeconds === 0).length;
   const visible = sorted.filter((row) =>
@@ -168,31 +167,14 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
         : true
   );
 
-  const summary = rows.length
-    ? lane === "watching"
-      ? `${watching} title${watching === 1 ? "" : "s"} in progress`
-      : lane === "unwatched"
-        ? `${unwatched} title${unwatched === 1 ? "" : "s"} waiting to be played`
-        : `${rows.length} title${rows.length === 1 ? "" : "s"}` +
-          (watching ? ` · ${watching} in progress` : "") +
-          (unlinked ? ` · ${unlinked} needing a video` : " · every title ready")
-    : "Videos on this machine, indexed in place.";
-
-  const emptyCopy =
+  const emptyTitle =
     lane === "watching"
-      ? {
-          title: "Nothing in progress",
-          text: "Play a movie and the player records the second it stops on.",
-        }
+      ? "Nothing in progress"
       : lane === "unwatched"
-        ? {
-            title: "Every movie is started",
-            text: "Play a movie to begin; its position is remembered from then on.",
-          }
-        : {
-            title: error ? "The index is unavailable" : "No movies yet",
-            text: "Add a video or a folder of videos with +.",
-          };
+        ? "Every movie is started"
+        : error
+          ? "The index is unavailable"
+          : "No movies yet";
 
   // A lane is the shelf's filter, so picking one also leaves an open movie. The
   // detail would otherwise swallow the click, and the bar's Watching and
@@ -250,13 +232,11 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
         onHome={backToShelf}
         add={{
           label: "Add movies",
-          eyebrow: "ADD TO MY MOVIES",
           heading: "Add a video or a folder",
           actions: [
             {
               id: "addMovieFile",
               label: adding === "file" ? "Adding…" : "Add a video",
-              hint: "One file, referenced where it lives",
               disabled: adding !== null,
               primary: true,
               onClick: () => void addFile(),
@@ -264,14 +244,10 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
             {
               id: "addMovieFolder",
               label: adding === "folder" ? "Adding…" : "Add a folder",
-              hint: "A film folder or a whole TV series",
               disabled: adding !== null,
               onClick: () => setFolderAsk(true),
             },
           ],
-          note: adding
-            ? "Waiting for the picker…"
-            : "Folders are scanned recursively; nothing is copied into the app.",
         }}
         onProfile={openProfile}
         onSettings={openSettings}
@@ -299,11 +275,7 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
         ) : (
           <section className="mm-library" aria-labelledby="mmLibraryHeading">
             <header className="mm-shelf-head">
-              <p className="mm-kicker">Library</p>
               <h1 className="mm-title">My Movies</h1>
-              <p className="mm-sub" id="mmShelfSummary">
-                {summary}
-              </p>
             </header>
 
             <h2 className="mm-library-heading" id="mmLibraryHeading">
@@ -327,8 +299,7 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
 
             {status !== "loading" && visible.length === 0 ? (
               <div className="mm-empty" id="myMoviesEmpty">
-                <strong>{emptyCopy.title}</strong>
-                <p>{emptyCopy.text}</p>
+                <strong>{emptyTitle}</strong>
               </div>
             ) : null}
 
@@ -353,7 +324,6 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
         open={folderAsk}
         idPrefix="mmAddFolder"
         title="Is this folder a movie or a TV series?"
-        note="A movie folder keeps one video and a dropdown; a series folder becomes a watch page with episodes."
         onClose={() => setFolderAsk(false)}
         onPick={(kind) => void addFolder(kind)}
       />
