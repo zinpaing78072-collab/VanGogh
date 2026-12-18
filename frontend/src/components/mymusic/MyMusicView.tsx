@@ -329,7 +329,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   };
 
   const clearLibrary = async () => {
-    if (!window.confirm("Remove every track from the local index? Files on disk are untouched.")) {
+    if (!window.confirm("Remove every track from the local index?")) {
       return;
     }
     await clearLocalFiles();
@@ -433,7 +433,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                 >
                   <header className="popover-head">
                     <div>
-                      <div className="eyebrow">ADD MUSIC</div>
                       <h2>Open a folder or add files</h2>
                     </div>
                     <button
@@ -462,8 +461,8 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       ? local.error
                       : local.progress ||
                         (local.tracks.length > 0
-                          ? `Indexed ${plural(local.tracks.length, "track")} in local_song.`
-                          : "No files indexed yet. Demo rows stand in until you add music.")}
+                          ? `Indexed ${plural(local.tracks.length, "track")}.`
+                          : "No files indexed yet.")}
                   </p>
                 </div>
               )}
@@ -494,7 +493,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                 >
                   <header className="popover-head">
                     <div>
-                      <div className="eyebrow">ACTIVITY</div>
                       <h2>Notifications</h2>
                     </div>
                     <button
@@ -516,17 +514,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                         <span>{libraryStats}</span>
                       </div>
                       <span className="noti-time">now</span>
-                    </div>
-                    <div className="noti-item">
-                      <span className="noti-dot" aria-hidden="true" />
-                      <div className="noti-main">
-                        <strong>Add music with +</strong>
-                        <span>
-                          Folders are scanned recursively; files are linked where they live and
-                          saved to local_song.
-                        </span>
-                      </div>
-                      <span className="noti-time">tip</span>
                     </div>
                   </div>
                 </div>
@@ -566,7 +553,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <section className="view view-home" id="view-home">
               <header className="dash-head">
                 <div>
-                  <div className="eyebrow">YOUR LIBRARY</div>
                   <h1 className="dash-greeting" id="dash-greeting">
                     {greeting()}
                   </h1>
@@ -586,7 +572,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
               <div className="section-line dash-section-head">
                 <h2>Top collections</h2>
-                <span>Albums and folders with the most tracks</span>
               </div>
               <div className="dash-collections" id="dash-collections">
                 {topCollections.map((group) => (
@@ -599,9 +584,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     >
                       <img className="collection-cover" src={artOf(group.tracks[0])} alt="" />
                       <span className="collection-meta">
-                        <span className="collection-kicker">
-                          ALBUM · {plural(group.tracks.length, "track").toUpperCase()}
-                        </span>
                         <span className="collection-name">{group.key}</span>
                         <span className="collection-sub">{group.tracks[0]?.artist ?? "Unknown artist"}</span>
                       </span>
@@ -632,7 +614,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                 <section className="panel dash-panel">
                   <header className="panel-head">
                     <div>
-                      <div className="eyebrow">RECENT</div>
                       <h2>Recently added</h2>
                     </div>
                     <button type="button" className="text-btn" onClick={() => showTracks(null)}>
@@ -673,7 +654,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                 <section className="panel dash-now">
                   <header className="panel-head">
                     <div>
-                      <div className="eyebrow">NOW PLAYING</div>
                       <h2>On the deck</h2>
                     </div>
                     <button type="button" className="text-btn" onClick={() => go("now")}>
@@ -705,7 +685,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
               </div>
 
               <div className="browse-row" id="browse-row">
-                <span className="browse-label">BROWSE</span>
                 <button type="button" className="browse-chip" onClick={() => showTracks(null)}>
                   <span aria-hidden="true">☰</span> All tracks
                 </button>
@@ -732,7 +711,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <section className="view view-tracks" id="view-tracks">
               <header className="view-head">
                 <div>
-                  <div className="eyebrow">LIBRARY</div>
                   <h1>All tracks</h1>
                   <p id="track-count-label">
                     {sorted.length === tracks.length
@@ -854,7 +832,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <section className="view view-collection" id="view-folders">
               <header className="view-head">
                 <div>
-                  <div className="eyebrow">COLLECTION</div>
                   <h1>Folders</h1>
                   <p id="folders-count">
                     {plural(groups.folder.length, "folder")} · {plural(tracks.length, "track")}
@@ -896,7 +873,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <section className="view view-queue" id="view-queue">
               <header className="view-head">
                 <div>
-                  <div className="eyebrow">UP NEXT</div>
                   <h1>Queue</h1>
                   <p id="queue-count">
                     {queue.length > 0
@@ -1003,9 +979,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             <section className="view view-now" id="view-now">
               <header className="view-head">
                 <div>
-                  <div className="eyebrow">PLAYER</div>
                   <h1>Now playing</h1>
-                  <p>Artwork, tags and the local transport.</p>
                 </div>
               </header>
               <div className="now-grid">
@@ -1015,9 +989,11 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     <span className="cover-corner" aria-hidden="true" />
                   </div>
                   <div className="now-meta">
-                    <div className="eyebrow" id="now-source">
-                      {current ? (current.demo ? "DEMO SIGNAL" : "LOCAL FILE") : "NO TRACK"}
-                    </div>
+                    {current ? (
+                      <div className="eyebrow" id="now-source">
+                        {current.demo ? "DEMO" : "LOCAL FILE"}
+                      </div>
+                    ) : null}
                     <h2 id="now-title">{current ? current.title : "Nothing loaded"}</h2>
                     <div className="now-artist" id="now-artist">
                       {current ? `${current.artist} · ${current.album}` : "Choose a track from the library"}
@@ -1063,7 +1039,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
       >
         <header className="drawer-head">
           <div>
-            <div className="eyebrow">PLAYER SETTINGS</div>
             <h2>Player controls</h2>
           </div>
           <button
@@ -1121,21 +1096,10 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
               </label>
             ))}
           </div>
-          <p className="drawer-note">
-            Streaming formats (FLAC, WMA) play outside the Web Audio graph, so band changes may not
-            be audible there.
-          </p>
         </section>
 
         <section className="drawer-section">
           <h3>Library</h3>
-          <p className="drawer-note">
-            {local.tracks.length > 0
-              ? `${plural(local.tracks.length, "track")} indexed in local_song.`
-              : "No files indexed yet: the bundled demo rows stand in."}{" "}
-            Scanned folders are indexed once; picked files stay where they are, so the app never
-            keeps a second copy. Clearing the library removes index rows, not files on disk.
-          </p>
           <div className="shortcuts">
             <button type="button" className="btn" onClick={() => void openFolder()}>
               Import folder…
@@ -1155,21 +1119,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
         </section>
 
         <section className="drawer-section">
-          <h3>Transport</h3>
-          <div className="shortcuts">
-            <span>Play / pause: dock button</span>
-            <span>Previous / next: dock buttons</span>
-            <span>Shuffle and repeat: dock buttons</span>
-            <span>Seek: the scrubber in the dock</span>
-          </div>
-        </section>
-
-        <section className="drawer-section">
           <h3>Floating player</h3>
-          <p className="drawer-note">
-            Leaving My Music keeps a small player on screen. Drag its grip to move it, press the
-            square to return to My Music, or close it with the ×.
-          </p>
           <div className="drawer-toggles">
             <label className="switch">
               <input
@@ -1286,7 +1236,6 @@ function CollectionView({
     <section className="view view-collection" id={id}>
       <header className="view-head">
         <div>
-          <div className="eyebrow">COLLECTION</div>
           <h1>{title}</h1>
           <p>
             {plural(groups.length, noun)} ·{" "}

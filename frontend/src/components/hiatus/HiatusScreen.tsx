@@ -84,7 +84,7 @@ export function HiatusScreen() {
           <h1 className="hiatus-title" id="hiatusTitle">
             Van Gogh is resting
           </h1>
-          <p className="hiatus-meta">No game is running. The app is parked until you start it again.</p>
+          <p className="hiatus-meta">No game is running.</p>
 
           <div className="hiatus-actions">
             <button
@@ -97,9 +97,6 @@ export function HiatusScreen() {
             </button>
           </div>
 
-          <p className="hiatus-note">
-            Nothing was closed: your page, sessions and scroll are waiting behind this panel.
-          </p>
         </div>
       </section>
     );
@@ -181,10 +178,6 @@ export function HiatusScreen() {
           </p>
         ) : null}
 
-        <p className="hiatus-note">
-          Van Gogh is resting so the game has the machine. It comes back when this session
-          ends.
-        </p>
       </div>
     </section>
   );

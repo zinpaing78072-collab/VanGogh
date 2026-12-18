@@ -31,14 +31,12 @@ export function FolderKindDialog({
   open,
   idPrefix,
   title,
-  note,
   onClose,
   onPick,
 }: {
   open: boolean;
   idPrefix: string;
   title: string;
-  note: string;
   onClose: () => void;
   onPick: (kind: LocalMovieKind) => void;
 }) {
@@ -54,9 +52,7 @@ export function FolderKindDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="mm-dialog-head">
-          <p className="mm-kicker">Add a folder</p>
           <h2 id={`${idPrefix}Title`}>{title}</h2>
-          <p className="mm-dialog-note">{note}</p>
         </header>
 
         <div className="mm-dialog-options">
@@ -68,7 +64,6 @@ export function FolderKindDialog({
             onClick={() => onPick("movie")}
           >
             <strong>Movie</strong>
-            <span>One video plays. Any other videos stay in the dropdown.</span>
           </button>
           <button
             type="button"
@@ -78,7 +73,6 @@ export function FolderKindDialog({
             onClick={() => onPick("series")}
           >
             <strong>TV series</strong>
-            <span>Every video becomes an episode on the watch rail.</span>
           </button>
         </div>
 
@@ -92,13 +86,11 @@ export function FolderKindDialog({
 
 export function KeepEpisodeDialog({
   open,
-  title,
   episodes,
   onClose,
   onConfirm,
 }: {
   open: boolean;
-  title: string;
   episodes: LocalMovieEpisode[];
   onClose: () => void;
   onConfirm: (path: string) => void;
@@ -124,12 +116,7 @@ export function KeepEpisodeDialog({
         onClick={(event) => event.stopPropagation()}
       >
         <header className="mm-dialog-head">
-          <p className="mm-kicker">Switch to a movie</p>
           <h2 id="mmKeepEpisodeTitle">Which video stays as the movie?</h2>
-          <p className="mm-dialog-note">
-            {title} keeps its episodes and their progress, so switching back to a series loses
-            nothing.
-          </p>
         </header>
 
         {episodes.length === 0 ? (

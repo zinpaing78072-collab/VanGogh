@@ -172,7 +172,6 @@ function BackRow() {
       >
         <span aria-hidden="true">←</span> Back
       </button>
-      <span className="book-source-note">Data and artwork from Open Library</span>
     </div>
   );
 }
@@ -203,7 +202,6 @@ function LoadingMarkup({ book }: { book: Partial<Book> }) {
         </div>
         <div className="book-tile t-ident">
           <div className="book-kicker">
-            <span>Novel</span>
             {book.year ? <span className="chip">{String(book.year)}</span> : null}
           </div>
           <h1 className="book-title">{book.title || "Untitled"}</h1>
@@ -212,7 +210,6 @@ function LoadingMarkup({ book }: { book: Partial<Book> }) {
         <div className="book-tile t-facts">
           <div className="book-panel-head">
             <h2>Record</h2>
-            <span className="book-panel-sub">Open Library</span>
           </div>
           <div className="book-skeleton">
             <SkeletonLines count={6} step={8} start={78} />
@@ -221,7 +218,6 @@ function LoadingMarkup({ book }: { book: Partial<Book> }) {
         <section className="book-tile t-story">
           <div className="book-panel-head">
             <h2>The book</h2>
-            <span className="book-panel-sub">Open Library description</span>
           </div>
           <div className="book-skeleton">
             <SkeletonLines count={4} step={9} start={94} />
@@ -296,7 +292,6 @@ function Identity({
   return (
     <>
       <div className="book-kicker">
-        <span>Novel</span>
         {chips.map((value) => (
           <span key={value} className="chip">
             {value}
@@ -316,7 +311,7 @@ function Identity({
             <span className="max">/5</span>
           </span>
           {formatVotes(detail.ratingCount) ? (
-            <span className="book-votes">{formatVotes(detail.ratingCount)} ratings · Open Library</span>
+            <span className="book-votes">{formatVotes(detail.ratingCount)} ratings</span>
           ) : null}
         </div>
       ) : null}
@@ -396,7 +391,6 @@ function FactsTile({ detail }: { detail: BookDetail }) {
     <div className="book-tile t-facts">
       <div className="book-panel-head">
         <h2>Record</h2>
-        <span className="book-panel-sub">Open Library</span>
       </div>
       <dl className="book-facts">
         {facts.length ? (
@@ -409,7 +403,7 @@ function FactsTile({ detail }: { detail: BookDetail }) {
         ) : (
           <div className="span-all">
             <dt>Record</dt>
-            <dd className="muted">Open Library has no structured fields for this work.</dd>
+            <dd className="muted">No fields available.</dd>
           </div>
         )}
       </dl>
@@ -422,10 +416,9 @@ function StoryTile({ detail }: { detail: BookDetail }) {
     <section className="book-tile t-story" aria-labelledby="bookStoryHeading">
       <div className="book-panel-head">
         <h2 id="bookStoryHeading">The book</h2>
-        <span className="book-panel-sub">Open Library description</span>
       </div>
       <p className="book-lede">
-        {detail.description || "Open Library has no description for this work yet."}
+        {detail.description || "No description available."}
       </p>
       {(detail.subjects || []).length ? (
         <ul className="book-keywords" aria-label="Open Library subjects">
@@ -445,7 +438,6 @@ function SimilarTile({ detail, art }: { detail: BookDetail; art: Record<string, 
     <section className="book-tile t-sim" aria-labelledby="bookSimHeading">
       <div className="book-panel-head">
         <h2 id="bookSimHeading">More like this</h2>
-        <span className="book-panel-sub">{similar.length} works</span>
       </div>
       <div className="book-sim-row">
         {similar.map((book) => {
@@ -502,10 +494,6 @@ function EditionsTile({ detail, art }: { detail: BookDetail; art: Record<string,
     <section className="book-tile t-editions" aria-labelledby="bookEditionsHeading">
       <div className="book-panel-head">
         <h2 id="bookEditionsHeading">Other editions</h2>
-        <span className="book-panel-sub">
-          {editions.length}
-          {detail.editionCount > editions.length ? " of " + detail.editionCount : ""}
-        </span>
       </div>
       <div className="book-editions-row">
         {editions.map((edition, index) => (
@@ -550,7 +538,6 @@ function AuthorTile({ detail, art }: { detail: BookDetail; art: Record<string, s
     <section className="book-tile t-author" aria-labelledby="bookAuthorHeading">
       <div className="book-panel-head">
         <h2 id="bookAuthorHeading">The author</h2>
-        <span className="book-panel-sub">Open Library</span>
       </div>
       <div className="book-author-card">
         <div className="book-author-photo" data-slot="author">

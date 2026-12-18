@@ -10,7 +10,6 @@ import {
   cardKey,
   rerunQuery,
   savedLabel,
-  scopeLabel,
   shelfCards,
   shownForms,
 } from "../../lib/savedSearch";
@@ -171,9 +170,7 @@ function SavedRail({
 function MissingSet() {
   return (
     <div className="searches-empty" id="searchSetMissing">
-      <p className="searches-empty-kicker">Saved search</p>
       <h2>This set is no longer here</h2>
-      <p>It may have been replaced while another save was open.</p>
       <button type="button" className="search-btn-ghost" onClick={closeSavedSet}>
         Back to My Searches
       </button>
@@ -235,9 +232,6 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
       </button>
 
       <header className="searches-head">
-        <p className="searches-eyebrow">
-          Library // My Searches // {scopeLabel(entry.scope)}
-        </p>
         <div className="searches-set-head">
           <div>
             <h1 className="searches-title">{entry.name}</h1>
@@ -263,11 +257,7 @@ export function SavedSearchView({ hidden }: SavedSearchViewProps) {
       <div className="snapshot-banner" role="note">
         {FROZEN_ICON}
         <div>
-          <strong>Frozen snapshot — opens without network.</strong>
-          <span>
-            Cards and artwork were saved with the set. A card's detail page still
-            loads live when you open it.
-          </span>
+          <strong>Frozen snapshot</strong>
         </div>
       </div>
 
@@ -340,7 +330,6 @@ function UpdateDialog({
     >
       <div className="pm-head">
         <div>
-          <p className="pm-kicker">My Searches // Update</p>
           <h2 className="pm-title" id="updateSearchTitle">
             Run this query again?
           </h2>
@@ -363,10 +352,7 @@ function UpdateDialog({
         <p className="pm-lede">
           “{entry.name}” will run{" "}
           <strong>“{rerunQuery(entry) || "trending"}”</strong> again and replace its{" "}
-          {cardCount(entry.shelves)} saved cards and artwork.
-        </p>
-        <p className="pm-hint">
-          The saved shelves are replaced in place. This cannot be undone.
+          {cardCount(entry.shelves)} saved cards. This cannot be undone.
         </p>
       </div>
       <div className="pm-foot">

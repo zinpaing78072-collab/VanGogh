@@ -124,7 +124,6 @@ export function EditProfileModal({
     >
       <header className="pm-head">
         <div>
-          <p className="pm-kicker">Account</p>
           <h2 className="pm-title" id="editProfileTitle">
             Edit Profile
           </h2>
@@ -147,7 +146,6 @@ export function EditProfileModal({
               <h3 className="pm-section-title" id="personalTitle">
                 Personal information
               </h3>
-              <span className="pm-section-note">Shown on your profile</span>
             </div>
 
             <div className="pm-photo-row">
@@ -160,9 +158,6 @@ export function EditProfileModal({
               </div>
               <div className="pm-photo-copy">
                 <p className="pm-photo-title">Profile photo</p>
-                <p className="pm-photo-hint">
-                  JPG or PNG, up to 2 MB. Previewed in this session only.
-                </p>
                 <button
                   type="button"
                   className="pm-btn pm-btn-ghost pm-btn-sm"
@@ -249,13 +244,10 @@ export function EditProfileModal({
                   maxLength={120}
                   autoComplete="email"
                   defaultValue={profile.email}
-                  aria-describedby="editEmailHint editEmailError"
+                  aria-describedby="editEmailError"
                   aria-invalid={errors.email ? true : undefined}
                   onInput={() => clearError("email")}
                 />
-                <span className="pm-hint" id="editEmailHint">
-                  Used for sign-in and account recovery.
-                </span>
                 <span className="pm-error" id="editEmailError">
                   {errors.email ?? ""}
                 </span>
@@ -286,9 +278,6 @@ export function EditProfileModal({
                 Change password
               </button>
             </div>
-            <p className="pm-security-note" id="securityNote">
-              Passwords are never shown. Verification runs against the local mock.
-            </p>
           </section>
 
           <section className="pm-section" aria-labelledby="accountTitle">
@@ -328,7 +317,6 @@ export function EditProfileModal({
       </div>
 
       <footer className="pm-foot">
-        <p className="pm-footnote">Demo &middot; saved to this session only.</p>
         <div className="pm-actions">
           <button type="button" className="pm-btn pm-btn-ghost" data-close="edit" onClick={onCancel}>
             Cancel
