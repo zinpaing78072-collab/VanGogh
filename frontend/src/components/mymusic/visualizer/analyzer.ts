@@ -37,12 +37,18 @@ export class AudioAnalyzer {
   private lastBeatAt = -1e9;
 
   private ensure(): AnalyserNode | null {
-    if (this.analyser) return this.analyser;
+    // Ask for the shared analyser every frame: a replaced AudioContext rebuilds
+    // it, and a cached reference would keep reading a closed node.
     const next = ensureAnalyser();
-    if (!next) return null;
-    this.analyser = next;
-    this.freq = new Uint8Array(next.frequencyBinCount);
-    this.wave = new Uint8Array(next.fftSize);
+    if (!next) {
+      this.analyser = null;
+      return null;
+    }
+    if (this.analyser !== next) {
+      this.analyser = next;
+      this.freq = new Uint8Array(next.frequencyBinCount);
+      this.wave = new Uint8Array(next.fftSize);
+    }
     return next;
   }
 

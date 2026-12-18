@@ -96,9 +96,6 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
           <button type="button" className="cg-btn primary" onClick={beginNewCreateProject}>
             <CreateIcon name="plus" /> New project
           </button>
-          <span className="cg-hint">
-            Names a project; the first creation makes the folder.
-          </span>
         </div>
       ) : null}
 

@@ -25,6 +25,8 @@ import {
   loadMovieEpisodes,
   loadMovieFiles,
   removeMyMovie,
+  removeMyMovieEpisode,
+  reorderMyMovieEpisodes,
   resolveDroppedMovie,
   saveMovieProgress,
   saveMyMovieEpisodeProgress,
@@ -47,7 +49,6 @@ import {
   progressLabel,
   resumeSeconds,
   videoUrl,
-  watchedLabel,
 } from "../../lib/myMovies";
 import { FolderKindDialog, KeepEpisodeDialog } from "./MovieDialogs";
 import { PlayerControls } from "./PlayerControls";
@@ -99,12 +100,30 @@ const TRASH = (
   </svg>
 );
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+const REMOVE = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
+const GRIP = (
+  <svg viewBox="0 0 10 16" fill="currentColor" aria-hidden="true">
+    <circle cx="2.5" cy="3" r="1.4" />
+    <circle cx="7.5" cy="3" r="1.4" />
+    <circle cx="2.5" cy="8" r="1.4" />
+    <circle cx="7.5" cy="8" r="1.4" />
+    <circle cx="2.5" cy="13" r="1.4" />
+    <circle cx="7.5" cy="13" r="1.4" />
+  </svg>
+);
+
+const EPISODE_DRAG_TYPE = "application/x-vangogh-episode";
+
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="mm-stat">
       <span className="mm-stat-label">{label}</span>
       <strong className="mm-stat-value">{value}</strong>
-      <span className="mm-stat-sub">{sub}</span>
     </div>
   );
 }
@@ -324,7 +343,6 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
         </button>
         <div className="mm-detail-controls">
           <KindSwitch kind={movie.kind} busy={busy !== null} onChange={(kind) => void switchKind(kind)} />
-          <span className="mm-detail-source">Local video · nothing is copied</span>
         </div>
       </div>
 
@@ -368,7 +386,6 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
             <HeroCover movie={movie} />
 
             <div className="mm-hero-copy">
-              <p className="mm-kicker">In My Movies</p>
               <h1 className="mm-detail-title" id="mmDetailTitle">
                 {movie.title}
               </h1>
@@ -449,48 +466,29 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
                   The local player server is unavailable, so this video cannot open right now.
                 </p>
               ) : null}
-              {!ready ? <p className="mm-watch-hint">{STATE_HINTS[movie.state]}</p> : null}
             </div>
           </div>
 
           <section className="mm-tile mm-tile-facts" aria-label="Watch progress">
             <header className="mm-panel-head">
               <h2>Watching</h2>
-              <span>At a glance</span>
             </header>
             <div className="mm-stats">
-              <Stat
-                label="Progress"
-                value={progressLabel(movie)}
-                sub={
-                  movie.positionSeconds > 0
-                    ? `${percentLabel(movie.progress)} of this video watched`
-                    : movie.durationSeconds > 0
-                      ? "Open the player to begin"
-                      : "Play the video to measure it"
-                }
-              />
+              <Stat label="Progress" value={progressLabel(movie)} />
               <Stat
                 label="Last watched"
                 value={movie.lastWatchedAt ? dateLabel(movie.lastWatchedAt) : "Never"}
-                sub={watchedLabel(movie.lastWatchedAt)}
               />
-              <Stat
-                label="Added to My Movies"
-                value={dateLabel(movie.addedAt)}
-                sub="Referenced in place"
-              />
+              <Stat label="Added to My Movies" value={dateLabel(movie.addedAt)} />
             </div>
           </section>
 
           <section className="mm-tile mm-tile-file" aria-labelledby="mmFileHeading">
             <header className="mm-panel-head">
               <h2 id="mmFileHeading">Video</h2>
-              <span>On this machine</span>
             </header>
             <p className={cn("mm-detail-state", `state-${movie.state}`)}>
               {STATE_LABELS[movie.state]}
-              <span>{STATE_HINTS[movie.state]}</span>
             </p>
             <dl className="mm-paths">
               <div>
@@ -533,20 +531,12 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
                   ))}
                 </select>
               </div>
-              <p className="mm-file-hint">
-                {movie.folder
-                  ? `${pickerFiles.length} video${pickerFiles.length === 1 ? "" : "s"} found. Watch opens the selected one.`
-                  : movie.file
-                    ? "This row plays one video. Link a folder to offer a picker."
-                    : "Link a video or a folder of videos to start watching."}
-              </p>
             </div>
           </section>
 
           <section className="mm-tile mm-tile-progress" aria-labelledby="mmProgressHeading">
             <header className="mm-panel-head">
               <h2 id="mmProgressHeading">This video</h2>
-              <span>Player state</span>
             </header>
             <dl className="mm-paths">
               <div>
@@ -571,16 +561,10 @@ function MovieDetail({ movie }: { movie: LocalMovie }) {
         </div>
       </div>
 
-      <p className="mm-note">
-        My Movies references each video where it lives. Removing a row never deletes or moves the
-        file, and watch progress stays with the row.
-      </p>
-
       <FolderKindDialog
         open={folderAsk}
         idPrefix="mmLinkFolder"
         title={`Add a folder to ${movie.title}`}
-        note="A movie folder keeps one player and a dropdown; a series folder becomes episodes."
         onClose={() => setFolderAsk(false)}
         onPick={(kind) => void linkFolder(kind)}
       />
@@ -671,13 +655,20 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
   const baseUrl = useStore((state) => state.myMovies.baseUrl);
   const [episodes, setEpisodes] = useState<LocalMovieEpisode[]>([]);
   const [episodesLoading, setEpisodesLoading] = useState(true);
-  const [busy, setBusy] = useState<"episode" | "add" | "drop" | "folder" | "kind" | null>(null);
+  const [busy, setBusy] = useState<
+    "episode" | "add" | "drop" | "folder" | "kind" | "remove" | "reorder" | null
+  >(null);
   const [dropHover, setDropHover] = useState(false);
+  const [draggingPath, setDraggingPath] = useState<string | null>(null);
+  const draggingRef = useRef<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<
+    { path: string; position: "before" | "after" } | null
+  >(null);
   const [keepAsk, setKeepAsk] = useState(false);
   const [prefs, changePrefs] = usePlayerPrefs();
-  const playerWrapRef = useRef<HTMLDivElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<VideoPlayerHandle | null>(null);
-  const [playerHeight, setPlayerHeight] = useState(0);
+  const [railHeight, setRailHeight] = useState(0);
   // The episode a roll asked to play; a manual pick clears it so only the
   // viewer's own click ever starts an episode without pressing play.
   const [autoPlayPath, setAutoPlayPath] = useState<string | null>(null);
@@ -719,15 +710,15 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
       ? episodes[currentIndex + 1] ?? null
       : null;
 
-  // The rail is exactly as tall as the video, so its header stays put and a
-  // long episode list scrolls inside that frame; the title box extends below
-  // the video without stretching the rail.
+  // The rail fills the whole watch column (player, controls and the title
+  // box) so nothing is left empty under it; a long episode list scrolls inside
+  // that frame instead of stretching the page past the film.
   useEffect(() => {
-    const node = playerWrapRef.current;
+    const node = mainRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      setPlayerHeight(Math.round(node.getBoundingClientRect().height));
-    });
+    const measure = () => setRailHeight(Math.round(node.getBoundingClientRect().height));
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
@@ -755,6 +746,109 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
   const finishEpisode = () => {
     if (!prefs.autoNext || !nextEpisode || busy !== null) return;
     void openEpisode(nextEpisode.path, true);
+  };
+
+  const removeEpisode = async (path: string) => {
+    if (!path || busy !== null) return;
+    setBusy("remove");
+    try {
+      remember(await removeMyMovieEpisode(movie.key, path));
+    } catch (error) {
+      noticeMyMovies(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** True while one rail row is being dragged over the others. */
+  const isEpisodeDrag = (event: DragEvent<HTMLElement>) =>
+    draggingRef.current !== null
+    || Array.from(event.dataTransfer?.types ?? []).includes(EPISODE_DRAG_TYPE);
+
+  const clearEpisodeDrag = () => {
+    draggingRef.current = null;
+    setDraggingPath(null);
+    setDropTarget(null);
+    setDropHover(false);
+  };
+
+  const startEpisodeDrag = (event: DragEvent<HTMLLIElement>, path: string) => {
+    if (busy !== null) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData(EPISODE_DRAG_TYPE, path);
+      event.dataTransfer.setData("text/plain", path);
+    }
+    draggingRef.current = path;
+    setDraggingPath(path);
+    setDropTarget(null);
+    setDropHover(false);
+  };
+
+  const dragOverEpisode = (event: DragEvent<HTMLLIElement>, path: string) => {
+    if (draggingRef.current === null || busy !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+    if (path === draggingRef.current) {
+      setDropTarget(null);
+      return;
+    }
+    const box = event.currentTarget.getBoundingClientRect();
+    const position: "before" | "after" =
+      event.clientY < box.top + box.height / 2 ? "before" : "after";
+    setDropTarget((previous) =>
+      previous?.path === path && previous.position === position
+        ? previous
+        : { path, position });
+  };
+
+  const reorderFromDrop = async (paths: string[]) => {
+    if (busy !== null) return;
+    const previous = episodes;
+    // Paint the new order at once; the reply confirms the persisted ordinals.
+    setEpisodes(
+      paths.map((path, index) => {
+        const found = previous.find((episode) => episode.path === path);
+        return found ? { ...found, ordinal: index + 1 } : null;
+      }).filter((episode): episode is LocalMovieEpisode => episode !== null)
+    );
+    setBusy("reorder");
+    try {
+      const next = await reorderMyMovieEpisodes(movie.key, paths);
+      setEpisodes(next ?? previous);
+    } catch (error) {
+      setEpisodes(previous);
+      noticeMyMovies(messageOf(error));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const dropOnEpisode = (event: DragEvent<HTMLLIElement>, path: string) => {
+    const source = draggingRef.current
+      || event.dataTransfer?.getData(EPISODE_DRAG_TYPE)
+      || "";
+    if (!source || busy !== null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const box = event.currentTarget.getBoundingClientRect();
+    const position: "before" | "after" =
+      dropTarget?.path === path
+        ? dropTarget.position
+        : event.clientY < box.top + box.height / 2 ? "before" : "after";
+    clearEpisodeDrag();
+    if (path === source) return;
+    const without = episodes.filter((episode) => episode.path !== source);
+    const targetIndex = without.findIndex((episode) => episode.path === path);
+    if (targetIndex < 0) return;
+    const ordered = without.map((episode) => episode.path);
+    ordered.splice(position === "after" ? targetIndex + 1 : targetIndex, 0, source);
+    void reorderFromDrop(ordered);
   };
 
   const addEpisodes = async () => {
@@ -862,16 +956,15 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
         </button>
         <div className="mm-detail-controls">
           <KindSwitch kind={movie.kind} busy={busy !== null} onChange={(kind) => void switchKind(kind)} />
-          <span className="mm-detail-source">Local episodes · nothing is copied</span>
         </div>
       </div>
 
       <div className="mm-series-stage" data-player="open">
-        <div className="mm-series-main">
+        <div className="mm-series-main" ref={mainRef}>
           {/* A series player is part of the page, not a pane that opens and
               closes, so it does not claim the Escape key the way the film
               player does: Escape leaves the detail in one press. */}
-          <div className="mm-player-wrap" ref={playerWrapRef}>
+          <div className="mm-player-wrap">
             {watchUrl && railReady ? (
               <SeriesPlayer
                 key={playerFile}
@@ -894,7 +987,7 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
                 </span>
                 <p>
                   {!ready
-                    ? STATE_HINTS[movie.state]
+                    ? STATE_LABELS[movie.state]
                     : !railReady
                       ? "Reading the episodes…"
                       : "The local player server is unavailable, so episodes cannot open right now."}
@@ -924,7 +1017,6 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
             <HeroCover movie={movie} />
 
             <div className="mm-hero-copy">
-              <p className="mm-kicker">TV series · In My Movies</p>
               <h1 className="mm-detail-title" id="mmDetailTitle">
                 {movie.title}
               </h1>
@@ -976,8 +1068,6 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
                   {TRASH}
                 </button>
               </div>
-
-              {!ready ? <p className="mm-watch-hint">{STATE_HINTS[movie.state]}</p> : null}
             </div>
           </div>
         </div>
@@ -991,16 +1081,26 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
           aria-label={`Episodes of ${movie.title}`}
           data-drop-hover={dropHover ? "true" : "false"}
           style={
-            playerHeight > 0
-              ? ({ "--mm-rail-height": `${playerHeight}px` } as CSSProperties)
+            railHeight > 0
+              ? ({ "--mm-rail-height": `${railHeight}px` } as CSSProperties)
               : undefined
           }
           onDragOver={(event) => {
+            if (isEpisodeDrag(event)) return;
             event.preventDefault();
             if (busy === null) setDropHover(true);
           }}
-          onDragLeave={() => setDropHover(false)}
-          onDrop={(event) => void dropEpisodes(event)}
+          onDragLeave={(event) => {
+            if (isEpisodeDrag(event)) return;
+            setDropHover(false);
+          }}
+          onDrop={(event) => {
+            if (isEpisodeDrag(event)) {
+              clearEpisodeDrag();
+              return;
+            }
+            void dropEpisodes(event);
+          }}
         >
           <header className="mm-episode-head">
             <h2>
@@ -1017,24 +1117,30 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
             </button>
           </header>
 
-          <p className="mm-episode-hint">
-            {busy === "drop"
-              ? "Adding the dropped videos…"
-              : dropHover
-                ? "Drop to add these videos as episodes."
-                : "Drop videos here to add episodes, or use Add."}
-          </p>
-
           {episodes.length === 0 ? (
             <p className="mm-episode-empty">
-              {episodesLoading
-                ? "Reading the folder…"
-                : "No episodes yet. Add videos or drop them here."}
+              {episodesLoading ? "Reading the folder…" : "No episodes yet"}
             </p>
           ) : (
             <ol className="mm-episode-list" id="mmEpisodeList">
               {episodes.map((episode) => (
-                <li key={episode.path}>
+                <li
+                  key={episode.path}
+                  className={cn(
+                    "mm-episode-row",
+                    draggingPath === episode.path && "is-dragging",
+                    dropTarget?.path === episode.path && `drop-${dropTarget.position}`
+                  )}
+                  data-episode={episode.path}
+                  draggable={busy === null}
+                  onDragStart={(event) => startEpisodeDrag(event, episode.path)}
+                  onDragOver={(event) => dragOverEpisode(event, episode.path)}
+                  onDrop={(event) => dropOnEpisode(event, episode.path)}
+                  onDragEnd={clearEpisodeDrag}
+                >
+                  <span className="mm-episode-grip" aria-hidden="true">
+                    {GRIP}
+                  </span>
                   <button
                     type="button"
                     className={cn(
@@ -1063,6 +1169,18 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
                       </span>
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    className="mm-episode-remove"
+                    data-action="remove-episode"
+                    data-episode={episode.path}
+                    title={`Remove ${episode.title} from this series (the video stays on disk)`}
+                    aria-label={`Remove ${episode.title} from ${movie.title}`}
+                    disabled={busy !== null}
+                    onClick={() => void removeEpisode(episode.path)}
+                  >
+                    {REMOVE}
+                  </button>
                 </li>
               ))}
             </ol>
@@ -1074,7 +1192,6 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
         <section className="mm-tile" aria-label="Watch progress">
           <header className="mm-panel-head">
             <h2>Watching</h2>
-            <span>At a glance</span>
           </header>
           <div className="mm-stats">
             <Stat
@@ -1088,25 +1205,18 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
                     : "Not started"
                   : "No episode"
               }
-              sub={current ? episodeMeta(current) : "Add a video to start the rail"}
             />
             <Stat
               label="Last watched"
               value={movie.lastWatchedAt ? dateLabel(movie.lastWatchedAt) : "Never"}
-              sub={watchedLabel(movie.lastWatchedAt)}
             />
-            <Stat
-              label="Added to My Movies"
-              value={dateLabel(movie.addedAt)}
-              sub="Referenced in place"
-            />
+            <Stat label="Added to My Movies" value={dateLabel(movie.addedAt)} />
           </div>
         </section>
 
         <section className="mm-tile" aria-labelledby="mmSeriesEpisodesHeading">
           <header className="mm-panel-head">
             <h2 id="mmSeriesEpisodesHeading">Episodes</h2>
-            <span>{episodes.length} indexed</span>
           </header>
           <dl className="mm-paths">
             <div>
@@ -1136,11 +1246,9 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
         <section className="mm-tile" aria-labelledby="mmSeriesFileHeading">
           <header className="mm-panel-head">
             <h2 id="mmSeriesFileHeading">On this machine</h2>
-            <span>Referenced in place</span>
           </header>
           <p className={cn("mm-detail-state", `state-${movie.state}`)}>
             {STATE_LABELS[movie.state]}
-            <span>{STATE_HINTS[movie.state]}</span>
           </p>
           <dl className="mm-paths">
             <div>
@@ -1159,14 +1267,8 @@ function SeriesDetail({ movie }: { movie: LocalMovie }) {
         </section>
       </div>
 
-      <p className="mm-note">
-        A series indexes the videos in its folder as episodes. Dropping more videos on the rail
-        re-sorts and renumbers it; each episode keeps its own resume point.
-      </p>
-
       <KeepEpisodeDialog
         open={keepAsk}
-        title={movie.title}
         episodes={episodes}
         onClose={() => setKeepAsk(false)}
         onConfirm={(path) => void becomeMovie(path)}

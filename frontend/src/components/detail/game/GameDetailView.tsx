@@ -94,10 +94,10 @@ function paragraphsOf(text: string | null | undefined): string[] {
 /** "M - Mature 17+" → { big: "M", small: "Mature 17+" }. */
 function ratingParts(rating: string | null | undefined): { big: string; small: string } {
   const value = String(rating || "").trim();
-  if (!value) return { big: "–", small: "not on the record" };
+  if (!value) return { big: "–", small: "" };
   const match = /^([A-Z0-9+]{1,3})\s*-\s*(.+)$/.exec(value);
   if (match) return { big: match[1] ?? "", small: match[2] ?? "" };
-  return { big: value, small: "as listed" };
+  return { big: value, small: "" };
 }
 
 function playersText(players: number): string {
@@ -172,7 +172,6 @@ function BackRow() {
       >
         <span aria-hidden="true">←</span> Back
       </button>
-      <span className="game-source-note">Data and artwork from IGDB</span>
     </div>
   );
 }
@@ -228,7 +227,6 @@ function Hero({
       <div className="game-hero-copy">
         <div className="game-hero-title">
           <p className="game-kicker">
-            <span>Game</span>
             {release.year ? <Chip value={release.year} /> : null}
           </p>
           {studio ? <p className="game-eyebrow">{studio}</p> : null}
@@ -237,7 +235,7 @@ function Hero({
           </h1>
         </div>
         <p className="game-lede">
-          {firstSentence(detail.overview) || "The record carries no overview for this game."}
+          {firstSentence(detail.overview) || "No overview available."}
         </p>
         {meta.length ? (
           <div className="game-meta-row">
@@ -329,7 +327,7 @@ function HeroFanart({ uri }: { uri: string }) {
   );
 }
 
-function Stat({ label, big, small }: { label: string; big: string; small: string }) {
+function Stat({ label, big, small }: { label: string; big: string; small?: string }) {
   return (
     <div className="game-stat">
       <dt>{label}</dt>
@@ -348,26 +346,14 @@ function StatBand({ detail }: { detail: GameDetail }) {
   const platforms = (detail.platforms || []).join(", ");
   return (
     <dl className="game-stat-band" aria-label="Key facts">
-      <Stat
-        label="Released"
-        big={release.year || "–"}
-        small={release.day || "not on the record"}
-      />
+      <Stat label="Released" big={release.year || "–"} small={release.day || undefined} />
       {score && rating.big === "–" ? (
-        <Stat label="Score" big={score} small="IGDB total rating" />
+        <Stat label="Score" big={score} />
       ) : (
-        <Stat label="Age rating" big={rating.big} small={rating.small} />
+        <Stat label="Age rating" big={rating.big} small={rating.small || undefined} />
       )}
-      <Stat
-        label="Players"
-        big={detail.players > 0 ? String(detail.players) : "–"}
-        small={detail.players > 0 ? "from the record" : "not on the record"}
-      />
-      <Stat
-        label="Platform"
-        big={platforms || "–"}
-        small={platforms ? "as listed on the record" : "not on the record"}
-      />
+      <Stat label="Players" big={detail.players > 0 ? String(detail.players) : "–"} />
+      <Stat label="Platform" big={platforms || "–"} />
     </dl>
   );
 }
@@ -388,7 +374,6 @@ function Rail({
       <div className="game-panel">
         <div className="game-panel-head">
           <h2>The record</h2>
-          <span className="game-panel-sub">IGDB</span>
         </div>
         <dl className="game-facts">
           {facts.length ? (
@@ -401,7 +386,7 @@ function Rail({
           ) : (
             <div>
               <dt>Record</dt>
-              <dd className="muted">IGDB has no structured fields for this game.</dd>
+              <dd className="muted">No fields available.</dd>
             </div>
           )}
         </dl>
@@ -431,10 +416,6 @@ function Rail({
           </a>
         ) : null}
       </div>
-      <p className="game-rail-note">
-        Every field above is the IGDB record. The page adds no price, playtime or store link;
-        the score is IGDB&apos;s weighted total rating.
-      </p>
     </aside>
   );
 }
@@ -451,22 +432,16 @@ function Overview({ detail }: { detail: GameDetail }) {
       ) : null}
       <header className="game-section-head">
         <div>
-          <p className="game-kicker">The overview</p>
           <h2 className="game-section-title" id="gameOverviewHeading">
-            From the record
+            Overview
           </h2>
         </div>
-        <span className="game-count">
-          {paragraphs.length
-            ? paragraphs.length + (paragraphs.length === 1 ? " paragraph" : " paragraphs")
-            : "no overview"}
-        </span>
       </header>
       <div className="game-prose">
         {paragraphs.length ? (
           paragraphs.map((part, index) => <p key={index}>{part}</p>)
         ) : (
-          <p className="muted">This record has no overview text yet.</p>
+          <p className="muted">No overview available.</p>
         )}
       </div>
     </section>
@@ -488,12 +463,10 @@ function Stills({
     <section className="game-section" id="gameStills" aria-labelledby="gameStillsHeading">
       <header className="game-section-head">
         <div>
-          <p className="game-kicker">Field footage</p>
           <h2 className="game-section-title" id="gameStillsHeading">
             Screenshots
           </h2>
         </div>
-        <span className="game-count">{stills.length} on the record</span>
       </header>
       <div className={cn("game-stills", stills.length === 1 && "single")}>
         {stills.map((_url, index) => (
@@ -515,7 +488,7 @@ function Stills({
                 placeholderTag="span"
               />
             </button>
-            <figcaption>Screenshot {index + 1} · IGDB</figcaption>
+            <figcaption>Screenshot {index + 1}</figcaption>
           </figure>
         ))}
       </div>
@@ -537,9 +510,8 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
     <section className="game-section" aria-labelledby="gamePlayHeading">
       <header className="game-section-head">
         <div>
-          <p className="game-kicker">Platforms &amp; play</p>
           <h2 className="game-section-title" id="gamePlayHeading">
-            Where the record says it runs
+            Platforms
           </h2>
         </div>
       </header>
@@ -552,7 +524,6 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
               </span>
               <span>
                 <b>{name}</b>
-                <span>listed on the record</span>
               </span>
             </div>
           ))}
@@ -569,21 +540,6 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
         </dl>
       ) : null}
     </section>
-  );
-}
-
-function SourceNote({ detail }: { detail: GameDetail }) {
-  return (
-    <div className="game-source-card">
-      <span className="game-source-mark" aria-hidden="true">
-        i
-      </span>
-      <span>
-        <b>Record data.</b> The copy above is IGDB&apos;s overview for game {String(detail.id)},
-        shown unedited apart from paragraph breaks. Artwork comes from the same API through the
-        image proxy, so a missing image leaves its placeholder instead of a broken icon.
-      </span>
-    </div>
   );
 }
 
@@ -606,7 +562,6 @@ function Related({ detail, art }: { detail: GameDetail; art: Record<string, stri
             More games
           </h2>
         </div>
-        <span className="game-count">{related.length}</span>
       </header>
       <div className="game-related-row">
         {related.map((game: RelatedGame) => {
@@ -730,7 +685,6 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
           <Overview detail={detail} />
           <Stills detail={detail} art={art} onOpen={openStill} />
           <PlatformsAndPlay detail={detail} />
-          <SourceNote detail={detail} />
         </article>
       </div>
       <Related detail={detail} art={art} />
@@ -771,7 +725,6 @@ function LoadingMarkup({ game }: { game: GameLike }) {
         <div className="game-hero-copy">
           <div className="game-hero-title">
             <p className="game-kicker">
-              <span>Game</span>
               {year ? <Chip value={year} /> : null}
             </p>
             <h1 className="game-title">{game.game_title || game.title || "Loading"}</h1>
@@ -788,7 +741,6 @@ function LoadingMarkup({ game }: { game: GameLike }) {
           <div className="game-panel">
             <div className="game-panel-head">
               <h2>The record</h2>
-              <span className="game-panel-sub">IGDB</span>
             </div>
             <div className="game-skeleton">
               <SkeletonLines count={6} step={7} start={76} />

@@ -18,6 +18,8 @@ import { Howler } from "howler";
 const EQ_FREQUENCIES = [60, 240, 1000, 4000, 12000] as const;
 
 let analyser: AnalyserNode | null = null;
+/** The context `analyser` and `filters` were built on; Howler can replace it. */
+let analyserContext: AudioContext | null = null;
 let filters: BiquadFilterNode[] = [];
 let eqEnabled = false;
 let eqGains: readonly number[] = EQ_FREQUENCIES.map(() => 0);
@@ -59,9 +61,10 @@ function buildFilters(ctx: AudioContext): BiquadFilterNode[] {
  * analyser's outgoing edges: a Butterchurn tap on the analyser must survive an
  * EQ toggle. */
 function wire(): void {
-  const ctx = context();
+  const ctx = analyserContext;
   const master = masterGain();
-  if (!ctx || !master || !analyser) return;
+  if (!ctx || !analyser || !master) return;
+  if (analyser.context !== ctx || master.context !== ctx) return;
 
   try {
     master.disconnect();
@@ -76,32 +79,43 @@ function wire(): void {
     }
   });
 
-  let node: AudioNode = master;
-  if (eqEnabled) {
-    for (const filter of filters) {
-      node.connect(filter);
-      node = filter;
+  try {
+    let node: AudioNode = master;
+    if (eqEnabled) {
+      for (const filter of filters) {
+        node.connect(filter);
+        node = filter;
+      }
     }
-  }
-  node.connect(analyser);
+    node.connect(analyser);
 
-  if (!wiredToDestination) {
-    analyser.connect(ctx.destination);
-    wiredToDestination = true;
+    if (!wiredToDestination) {
+      analyser.connect(ctx.destination);
+      wiredToDestination = true;
+    }
+  } catch {
+    // A closed or swapped context must never take playback down with it.
   }
 }
 
-/** The shared analyser, created and wired on first use. */
+/** The shared analyser, created and wired on first use. Howler can replace its
+ * AudioContext (its mobile unlock calls `Howler.unload()`), so rebuild the
+ * chain whenever the context changes instead of keeping stale nodes. */
 export function ensureAnalyser(): AnalyserNode | null {
   const ctx = context();
   if (!ctx) return null;
-  if (!analyser) {
+  if (!analyser || analyserContext !== ctx || analyser.context !== ctx) {
     analyser = ctx.createAnalyser();
     analyser.fftSize = 2048;
     analyser.smoothingTimeConstant = 0.8;
     analyser.minDecibels = -92;
     analyser.maxDecibels = -12;
     filters = buildFilters(ctx);
+    filters.forEach((filter, index) => {
+      filter.gain.value = Number(eqGains[index]) || 0;
+    });
+    analyserContext = ctx;
+    wiredToDestination = false;
     wire();
   }
   return analyser;
@@ -141,9 +155,16 @@ export function tapMediaElement(
 
   const existing = mediaSources.get(node);
   if (existing) {
-    // Already bound (Howler may reuse a pooled element); reconnect is a no-op.
-    existing.connect(target);
-    return existing;
+    try {
+      if (existing.context === ctx) {
+        // Already bound (Howler may reuse a pooled element); reconnect is a no-op.
+        existing.connect(target);
+        return existing;
+      }
+    } catch {
+      // The cached source belongs to a replaced context.
+    }
+    mediaSources.delete(node);
   }
 
   try {

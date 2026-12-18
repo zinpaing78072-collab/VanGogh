@@ -109,9 +109,6 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
               <h2 className="profile-section-title" id="universeTitle">
                 My Entertainment Universe
               </h2>
-              <p className="profile-section-sub">
-                The stories, songs and worlds you keep close.
-              </p>
             </header>
 
             <ul className="profile-stats">

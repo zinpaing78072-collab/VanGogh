@@ -159,11 +159,9 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
               className={cn("mode-tab", mode === item.id && "is-active")}
               data-mode={item.id}
               aria-pressed={mode === item.id}
-              title={item.hint}
               onClick={() => setVisualizerMode(item.id)}
             >
               <strong>{item.label}</strong>
-              <small>{item.hint}</small>
             </button>
           ))}
         </div>
@@ -195,7 +193,6 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
         <div className="wavesurfer-host" id="wavesurfer-host" ref={waveHostRef} />
         <div className="three-host" id="three-host" ref={threeHostRef} />
         <div className={cn("viz-hud", !hud && "is-hidden")} id="viz-hud">
-          <span className="hud-label">VISUALIZER</span>
           <span className="hud-value" id="hud-mode" ref={hudValueRef}>
             SPECTRUM
           </span>
@@ -219,7 +216,6 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
 
       <div className="viz-foot">
         <span id="viz-status" ref={statusRef}>{status}</span>
-        <span className="kbd-hint">F fullscreen · V cycle visualizer · Space play/pause</span>
       </div>
     </section>
   );

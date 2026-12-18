@@ -245,6 +245,23 @@ public class LocalMovieController {
                 series -> episodesOk(key, series));
     }
 
+    /** Drops one episode from a series' rail; the file on disk stays. */
+    @KremaCommand
+    public LocalMovieEpisodesReply removeLocalMovieEpisode(String key, String path) {
+        return local.removeEpisode(key, path).fold(
+                error -> episodesError(key, error),
+                series -> episodesOk(key, series));
+    }
+
+    /** Saves a dragged episode order; only the ordinals move, never a file. */
+    @KremaCommand
+    public LocalMovieEpisodesReply reorderLocalMovieEpisodes(
+            String key, java.util.List<String> paths) {
+        return local.reorderEpisodes(key, paths).fold(
+                error -> episodesError(key, error),
+                series -> episodesOk(key, series));
+    }
+
     /** Records an episode's position; the row and the rail both update. */
     @KremaCommand
     public LocalMovieEpisodesReply saveLocalMovieEpisodeProgress(

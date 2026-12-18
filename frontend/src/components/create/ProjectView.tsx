@@ -39,11 +39,6 @@ export function ProjectView({ hidden }: { hidden: boolean }) {
             <CreateIcon name="folder" />
           </span>
           <h1>{name ? "This project has no concepts." : "No project is open."}</h1>
-          <p>
-            {name
-              ? "Its last concept was deleted or moved, so the folder is no longer listed."
-              : "Pick a project from the list."}
-          </p>
           <div className="cg-vanished-actions">
             <button type="button" className="cg-btn" onClick={openProjects}>
               <CreateIcon name="arrowLeft" /> Back to Projects

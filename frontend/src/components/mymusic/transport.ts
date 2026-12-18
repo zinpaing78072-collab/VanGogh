@@ -55,6 +55,17 @@ export interface Transport {
 const TICK_MS = 250;
 
 /**
+ * Howler's mobile unlock runs `Howler.unload()` when the WebView's output is
+ * not 44.1 kHz, closing the AudioContext and building a new one. The shared
+ * analyser/EQ chain and every media-element tap in `audioGraph.ts` belong to
+ * the old context, so the next track load failed while connecting nodes across
+ * two contexts and playback stopped. The desktop app starts playback from a
+ * real click and resumes the context itself (see `play` and `onload` below),
+ * so turn the unlock dance off before the first sound is created.
+ */
+Howler.autoUnlock = false;
+
+/**
  * Howler creates its streaming `<audio>` elements from a pool. A media element
  * must carry `crossOrigin` before its `src` is assigned, or the Web Audio tap
  * that feeds the visualizer sees silence. Patch the one factory method rather

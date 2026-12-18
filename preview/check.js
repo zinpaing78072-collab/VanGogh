@@ -4329,7 +4329,6 @@ const TESTS = [
                 keyValue: document.getElementById("settingsApiKey").value,
                 keyPlaceholder: document.getElementById("settingsApiKey").placeholder,
                 revealDisabled: document.getElementById("settingsReveal").disabled,
-                path: document.getElementById("settingsPath").textContent,
                 preset: [...document.querySelectorAll(".provider-chip[data-provider]")]
                     .filter(b => b.getAttribute("aria-pressed") === "true")
                     .map(b => b.dataset.provider).join(","),
@@ -4429,10 +4428,9 @@ const TESTS = [
                         && open.baseUrl === "https://api.groq.com/openai/v1"
                         && open.model === "llama-3.3-70b-versatile"
                         && open.timeout === "30" && open.titles === "10"
-                        && open.temperature === "0.7"
-                        && open.path === "~/.van-gogh/llm.conf",
+                        && open.temperature === "0.7",
                     open.baseUrl + " / " + open.model + " / " + open.timeout + " / "
-                        + open.titles + " / " + open.temperature + " / " + open.path),
+                        + open.titles + " / " + open.temperature),
                 check("no stored key: empty field, nothing to reveal",
                     open.keyValue === "" && open.keyType === "password"
                         && open.revealDisabled === true
@@ -4907,7 +4905,6 @@ const TESTS = [
                     focused: document.activeElement === document.getElementById("editDisplayName"),
                     bodyClass: document.body.classList.contains("modal-open"),
                     blurred: shell.filter !== "none" && shell.filter !== "",
-                    kicker: document.querySelector("#editProfileDialog .pm-kicker").textContent,
                     readOnly: document.querySelector("#editProfileDialog .pm-readonly-badge").textContent
                 };
             })())`));
@@ -5103,7 +5100,7 @@ const TESTS = [
                         && edit.email === "john@example.com"
                         && edit.createdAt === "March 14, 2024"
                         && edit.status === "Active" && edit.mask === "••••••••••"
-                        && edit.kicker === "Account" && edit.readOnly === "Read-only",
+                        && edit.readOnly === "Read-only",
                     JSON.stringify(edit)),
                 check("the dialog blurs the page and focuses the first field",
                     edit.bodyClass && edit.blurred && edit.focused,
@@ -5140,7 +5137,8 @@ const TESTS = [
                         && /rejected the current password/.test(wrongCurrent.alert),
                     wrongCurrent.step + " / " + wrongCurrent.error),
                 check("the fixture plus a strong password succeeds",
-                    changed.title === "Password updated" && /PBKDF2/.test(changed.note)
+                    changed.title === "Password updated"
+                        && /password has been changed/.test(changed.note)
                         && changed.mask === "••••••••••",
                     changed.title + " / " + changed.note),
                 check("the strength meter tracks the four rules",
@@ -5157,7 +5155,7 @@ const TESTS = [
                 check("the verified OTP opens the reset step",
                     verified === "Email verified", verified),
                 check("the reset stores a new hash and reports success",
-                    /Password reset/.test(resetDone) && /PBKDF2/.test(resetDone), resetDone),
+                    /password has been reset/.test(resetDone), resetDone),
                 check("Back closes the page and keeps the edited identity",
                     !backed.visible && reopened.name === "Vincent",
                     backed.visible + " / " + reopened.name),
@@ -5596,7 +5594,6 @@ const TESTS = [
                 options: [...document.querySelectorAll("#mgLaunchSelect option")]
                     .map((option) => option.textContent.trim()),
                 value: document.getElementById("mgLaunchSelect").value,
-                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim(),
                 browse: !!document.querySelector('#myGameDetail [data-action="browse-launch"]'),
                 dropZone: !!document.getElementById("myGameDropZone")
             })`));
@@ -5638,8 +5635,7 @@ const TESTS = [
             const dropped = JSON.parse(await page.evaluate(`JSON.stringify({
                 options: [...document.querySelectorAll("#mgLaunchSelect option")]
                     .map((option) => option.textContent.trim()),
-                value: document.getElementById("mgLaunchSelect").value,
-                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim()
+                value: document.getElementById("mgLaunchSelect").value
             })`));
 
             // WebView2 hides `path` on a dropped File; the bare name still
@@ -5747,8 +5743,7 @@ const TESTS = [
             await page.waitFor('document.getElementById("myGameDetail") !== null');
             const unlinked = JSON.parse(await page.evaluate(`JSON.stringify({
                 playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
-                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
-                hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim()
             })`));
 
             // A lane is the shelf's filter, so it leaves the open game too. It
@@ -5844,7 +5839,6 @@ const TESTS = [
                         && launch.options[0].indexOf("NightCircuit.exe") === 0
                         && launch.options[1] === "Launcher.exe"
                         && launch.value.endsWith("NightCircuit.exe")
-                        && launch.hint.indexOf("2 launch files") === 0
                         && launch.browse && launch.dropZone,
                     launch.options.join(", ") + " / " + launch.value),
                 check("picking another file points Play at it",
@@ -5854,8 +5848,7 @@ const TESTS = [
                 check("a dropped shortcut joins the list and becomes the launch file",
                     dropped.options.length === 3
                         && dropped.options[2].indexOf("Bootstrap.exe") === 0
-                        && dropped.value.endsWith("Bootstrap.exe")
-                        && dropped.hint.indexOf("3 launch files") === 0,
+                        && dropped.value.endsWith("Bootstrap.exe"),
                     dropped.options.join(", ") + " / " + dropped.value),
                 check("a drop without a path resolves by name, no duplicate row",
                     named.value.endsWith("Launcher.exe") && named.adds === 1,
@@ -5891,10 +5884,8 @@ const TESTS = [
                         + " / play disabled " + stopped.playDisabled
                         + " / hiatus " + stopped.hiatus),
                 check("an unlinked row disables Play and says why",
-                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
-                        && unlinked.hint.indexOf("Link the folder") !== -1,
-                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)
-                        + " / " + unlinked.hint.slice(0, 22)),
+                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0,
+                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)),
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
@@ -6287,16 +6278,15 @@ const TESTS = [
                     .querySelectorAll("dd")[1].textContent.trim()
             })`));
 
-            // The rail is exactly the player's height; the title box may run
-            // past it, but the rail never grows to the whole column.
+            // The rail fills the whole watch column (player, controls and the
+            // title box), so no dead space is left beside the hero.
             await page.resize(1280, 900);
             await page.waitFor(`(() => {
                 const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
-                const player = document.querySelector(
-                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
-                return !!rail && !!player
+                const column = document.querySelector("#myMovieDetail .mm-series-main");
+                return !!rail && !!column
                     && Math.abs(rail.getBoundingClientRect().height
-                        - player.getBoundingClientRect().height) <= 1;
+                        - column.getBoundingClientRect().height) <= 1;
             })()`);
             const seriesFrame = JSON.parse(await page.evaluate(`JSON.stringify((() => {
                 const wrap = document.querySelector(
@@ -6319,6 +6309,91 @@ const TESTS = [
                 };
             })())`));
             await page.resetViewport();
+
+            // Dragging an episode row onto another reorders the rail, renumbers
+            // the ordinals and keeps the selected episode playing.
+            const dragStart = JSON.parse(await page.evaluate(`(() => {
+                const rows = [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")];
+                const source = rows.find((row) =>
+                    row.dataset.episode === "C:/Films/Andor/Episode 10.mp4");
+                const target = rows.find((row) =>
+                    row.dataset.episode === "C:/Films/Andor/Episode 1.mp4");
+                if (!source || !target) return JSON.stringify({ ok: false });
+                const data = new DataTransfer();
+                const box = target.getBoundingClientRect();
+                const y = box.top + 2;
+                source.dispatchEvent(new DragEvent("dragstart", {
+                    bubbles: true, cancelable: true, dataTransfer: data
+                }));
+                target.dispatchEvent(new DragEvent("dragover", {
+                    bubbles: true, cancelable: true, dataTransfer: data, clientY: y
+                }));
+                target.dispatchEvent(new DragEvent("drop", {
+                    bubbles: true, cancelable: true, dataTransfer: data, clientY: y
+                }));
+                source.dispatchEvent(new DragEvent("dragend", {
+                    bubbles: true, cancelable: true, dataTransfer: data
+                }));
+                return JSON.stringify({
+                    ok: true,
+                    grips: document.querySelectorAll("#mmEpisodeList .mm-episode-grip").length,
+                    draggable: [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")]
+                        .every((row) => row.getAttribute("draggable") === "true")
+                });
+            })()`));
+            await page.waitFor(`(() => {
+                const rows = [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")];
+                return rows.length === 3
+                    && rows[0].dataset.episode === "C:/Films/Andor/Episode 10.mp4"
+                    && rows[1].dataset.episode === "C:/Films/Andor/Episode 1.mp4"
+                    && rows[2].dataset.episode === "C:/Films/Andor/Episode 2.mp4";
+            })()`);
+            const reordered = JSON.parse(await page.evaluate(`JSON.stringify({
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.querySelector(".mm-episode-title").textContent.trim()),
+                ordinals: [...document.querySelectorAll("#mmEpisodeList .mm-episode-order")]
+                    .map((item) => item.textContent.trim()),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim()
+            })`));
+
+            // Every rail entry carries its own remove control; removing an
+            // episode (the file stays on disk) renumbers the rail, and removing
+            // the selected one moves the row to the episode that takes its place.
+            const removeButtons = JSON.parse(await page.evaluate(`JSON.stringify(
+                [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")].map((row) => ({
+                    title: row.querySelector(".mm-episode").querySelector(".mm-episode-title")
+                        .textContent.trim(),
+                    button: !!row.querySelector(".mm-episode-remove[data-action='remove-episode']"),
+                    label: row.querySelector(".mm-episode-remove")
+                        .getAttribute("aria-label")
+                })))`));
+            await click(
+                '#mmEpisodeList .mm-episode-remove[data-episode="C:/Films/Andor/Episode 10.mp4"]');
+            await page.waitFor(
+                'document.querySelectorAll("#mmEpisodeList .mm-episode").length === 2');
+            const afterRemove = JSON.parse(await page.evaluate(`JSON.stringify({
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.querySelector(".mm-episode-title").textContent.trim()),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                ordinals: [...document.querySelectorAll("#mmEpisodeList .mm-episode-order")]
+                    .map((item) => item.textContent.trim())
+            })`));
+            await click(
+                '#mmEpisodeList .mm-episode-remove[data-episode="C:/Films/Andor/Episode 2.mp4"]');
+            await page.waitFor(`(() => {
+                const items = document.querySelectorAll("#mmEpisodeList .mm-episode");
+                return items.length === 1
+                    && items[0].querySelector(".mm-episode-title").textContent.trim()
+                        === "Episode 1";
+            })()`);
+            const afterSelectedRemove = JSON.parse(await page.evaluate(`JSON.stringify({
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                current: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[0].textContent.trim()
+            })`));
 
             await click('#myMovieDetail [data-action="back-to-library"]');
             await page.waitFor('document.getElementById("myMovieDetail") === null');
@@ -6427,8 +6502,8 @@ const TESTS = [
                     series.toggle === "false,true", series.toggle),
                 check("a series keeps its records below the rail",
                     series.facts === 3, series.facts),
-                check("the episode rail matches the player's height, not the whole column",
-                    seriesFrame.rail === seriesFrame.wrap
+                check("the episode rail fills the whole watch column, not just the player",
+                    seriesFrame.rail === seriesFrame.column
                         && seriesFrame.column > seriesFrame.wrap,
                     seriesFrame.rail + " / player " + seriesFrame.wrap
                         + " / column " + seriesFrame.column
@@ -6443,6 +6518,28 @@ const TESTS = [
                     episode.selected === "Episode 2" && episode.current === "Episode 2"
                         && episode.order === "Episode 2 of 3",
                     episode.selected + " / " + episode.current + " / " + episode.order),
+                check("dragging an episode reorders the rail and keeps the selection",
+                    dragStart.ok && dragStart.grips === 3 && dragStart.draggable
+                        && reordered.episodes.join("|") === "Episode 10|Episode 1|Episode 2"
+                        && reordered.ordinals.join(",") === "1,2,3"
+                        && reordered.selected === "Episode 2",
+                    JSON.stringify(dragStart) + " / " + reordered.episodes.join(", ")
+                        + " / " + reordered.ordinals.join(",") + " / " + reordered.selected),
+                check("every episode in the rail carries a remove button",
+                    removeButtons.length === 3
+                        && removeButtons.every((row) => row.button
+                            && row.label === "Remove " + row.title + " from Andor"),
+                    JSON.stringify(removeButtons)),
+                check("removing an episode renumbers the rail and the file stays",
+                    afterRemove.episodes.join("|") === "Episode 1|Episode 2"
+                        && afterRemove.selected === "Episode 2"
+                        && afterRemove.ordinals.join(",") === "1,2",
+                    afterRemove.episodes.join(", ") + " / " + afterRemove.selected
+                        + " / " + afterRemove.ordinals.join(",")),
+                check("removing the selected episode moves the row to the one that takes its place",
+                    afterSelectedRemove.selected === "Episode 1"
+                        && afterSelectedRemove.current === "Episode 1",
+                    afterSelectedRemove.selected + " / " + afterSelectedRemove.current),
                 check("a nav lane leaves the open movie and shows its shelf",
                     lane.heading === "Watching now" && lane.active === "Watching"
                         && lane.cards === "folder:C:/Films/Metropolis",

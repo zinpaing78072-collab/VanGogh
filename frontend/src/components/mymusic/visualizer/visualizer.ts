@@ -86,6 +86,22 @@ interface WaveSurferFactory {
 
 type ThreeModule = typeof import("three");
 
+/** Butterchurn and its preset pack are webpack UMD bundles whose entry exports
+ * `{ default: Class }`; the bundler's CJS interop can wrap that again. Unwrap
+ * default layers until the class itself lands. */
+function unwrapDefault<T>(module: unknown): T | null {
+  let current = module;
+  for (let depth = 0; depth < 3; depth += 1) {
+    if (!current || typeof current !== "object") return (current as T) ?? null;
+    const record = current as { default?: unknown };
+    if (!("default" in record) || record.default === undefined || record.default === current) {
+      return record as T;
+    }
+    current = record.default;
+  }
+  return (current as T) ?? null;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -240,22 +256,14 @@ export class Visualizer {
       this.butterPromise = (async () => {
         try {
           const imported = await import("butterchurn");
-          const candidate = imported as unknown as {
-            default?: {
-              createVisualizer?: (
-                context: AudioContext,
-                canvas: HTMLCanvasElement,
-                options: { width: number; height: number }
-              ) => ButterchurnVisualizer;
-            };
+          const factory = unwrapDefault<{
             createVisualizer?: (
               context: AudioContext,
               canvas: HTMLCanvasElement,
               options: { width: number; height: number }
             ) => ButterchurnVisualizer;
-          };
-          const factory = candidate.default ?? candidate;
-          if (typeof factory.createVisualizer !== "function") {
+          }>(imported);
+          if (!factory || typeof factory.createVisualizer !== "function") {
             throw new Error("Butterchurn did not expose createVisualizer.");
           }
           const analyser = ensureAnalyser();
@@ -295,15 +303,10 @@ export class Visualizer {
           const presetsModule = await import(
             "butterchurn-presets/lib/butterchurnPresetsMinimal.min.js"
           );
-          const presetsCandidate = presetsModule as unknown as {
-            default?: { getPresets?: () => Record<string, object> };
+          const presetsFactory = unwrapDefault<{
             getPresets?: () => Record<string, object>;
-          };
-          const getPresets =
-            presetsCandidate.default?.getPresets ?? presetsCandidate.getPresets;
-          const presets = getPresets
-            ? getPresets.call(presetsCandidate.default ?? presetsCandidate)
-            : {};
+          }>(presetsModule);
+          const presets = presetsFactory?.getPresets ? presetsFactory.getPresets() : {};
           this.presetMap = presets && typeof presets === "object" ? presets : {};
           this.presetNames = Object.keys(this.presetMap).sort();
           this.butter = visualizer;

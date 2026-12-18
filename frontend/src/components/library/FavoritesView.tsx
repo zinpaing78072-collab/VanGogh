@@ -108,7 +108,7 @@ function Lane({
             {title}
             <span className="fav-n">{items.length}</span>
           </div>
-          <p className="fav-lane-desc">{blurb}</p>
+          {blurb ? <p className="fav-lane-desc">{blurb}</p> : null}
         </div>
         {id !== null ? (
           <button
@@ -131,8 +131,8 @@ function Lane({
         {items.length === 0 ? (
           <div className="fav-lane-empty">
             {id === null
-              ? "No starred rows are waiting to be filed."
-              : "Nothing filed yet — open it to add saved items."}
+              ? "No starred rows."
+              : "Nothing filed yet."}
           </div>
         ) : null}
       </div>
@@ -140,7 +140,7 @@ function Lane({
   );
 }
 
-const UNFILED_BLURB = "Starred, not filed yet. Open a collection to add saved items.";
+const UNFILED_BLURB = "";
 
 interface FavoritesViewProps {
   hidden: boolean;
@@ -192,7 +192,6 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
       {library.status !== "error" && !hasShelves && shown.length === 0 ? (
         <div className="lib-empty" id="favoritesEmpty">
           <strong>Nothing filed yet</strong>
-          Star something in My Saved, or open a collection and tick saved items.
           <button type="button" className="fav-new" id="favoritesToLists" onClick={() => openLibrary(false)}>
             Go to My Saved
           </button>
