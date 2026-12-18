@@ -89,7 +89,7 @@ song detail's "Find in local and play" action.
 
 | Layer | File | Job |
 |---|---|---|
-| Index | `src/main/java/vangogh/storage/LocalSongRepository` | `local_song` rows: list, idempotent `addAll`, batched `saveTags`, remove, clear |
+| Index | `src/main/java/vangogh/storage/LocalSongRepository` | `local_song` rows joined to the per-user lookup tables: list, idempotent `addAll`, batched `saveTags` reusing artist/album/genre/folder rows, remove, clear |
 | Server | `src/main/java/vangogh/localmusic/LocalMediaServer` | random-port `127.0.0.1` HTTP server; per-launch token, path allowlist, Range/206 |
 | Service | `src/main/java/vangogh/localmusic/LocalMusicService` | recursive scan, picker add, remove/clear, allowlist, stream prefix |
 | Controller | `src/main/java/vangogh/controller/LocalMusicController` | `@KremaCommand` surface; async folder scan only |
@@ -121,8 +121,9 @@ without duplicates and another user can index the same file.
 
 ### Flow: launch hydrate and the tag cache
 
-`loadLocalMusic` returns every row plus `baseUrl`. `hydrate()` builds each
-row either straight from its columns or by reading the file:
+`loadLocalMusic` returns every row (joined from `local_song` and its lookup
+tables) plus `baseUrl`. `hydrate()` builds each row either straight from its
+row or by reading the file:
 
 - `tagsReadAt > 0`: the row is complete. `trackOf()` makes a `Track` with no
   file access. A tag edited in another app therefore shows up only after that
@@ -196,9 +197,11 @@ clock tick re-renders the dock, not fifty rows.
   thread. Only the folder walk is asynchronous, because the Krema rule
   (`engine.eval` is dropped off the UI thread) forbids the reverse.
 - `local_song` schema changes go through a new migration; V1 creates the
-  table and V3 adds the tag columns. `tags_read_at` is the cache marker — 0
-  means the page must read the file, and a null tag column means the file has
-  no such tag.
+  table, V3 adds the tag columns, and V13 normalizes repeated tag text into
+  per-user `local_artist`, `local_album`, `local_genre` and `local_folder`
+  lookup rows referenced by foreign keys. `tags_read_at` is the cache marker
+  — 0 means the page must read the file, and a null lookup column means the
+  file has no such tag.
 - The demo library is a fallback, never a second library: it appears only
   when the index is empty.
 
@@ -293,7 +296,7 @@ PDF.
 
 | Layer | File | Job |
 |---|---|---|
-| Index | `src/main/java/vangogh/storage/LocalBookRepository` | `local_book` rows: list, find, byFile, idempotent add, link, setFile, saveProgress, remove, clear |
+| Index | `src/main/java/vangogh/storage/LocalBookRepository` | `local_book` rows joined to per-user author/folder lookups: list, find, byFile, idempotent add, link, setFile, saveProgress, remove, clear |
 | Files | `src/main/java/vangogh/localbooks/LocalBookFiles` | bounded PDF walk, state calculation, path validation, title/relative labels |
 | Server | `src/main/java/vangogh/localbooks/LocalBookServer` | loopback `/book` route with a per-launch token, allowlist, CORS and byte ranges |
 | Service | `src/main/java/vangogh/localbooks/LocalBookService` | catalogue add, file/folder import, link/re-link, picker, selected PDF, progress |
@@ -356,7 +359,9 @@ PDF.
   reloaded library, so there is no generation or drain. A failed link or read
   keeps the rows and reports one line.
 - `local_book` schema changes go through a new migration; V8 creates the table
-  with the reading-progress columns. (V7 is Create's `create_root`, so the
+  with the reading-progress columns, and V14 normalizes repeated authors and
+  folders into per-user `local_author` and shared `local_folder` lookup rows
+  referenced by foreign keys. (V7 is Create's `create_root`, so the
   My Books table lands beside it rather than sharing the number.)
 - My Books and My Saved are separate memberships: the pill adds only to My
   Books, and neither library mirrors the other.
@@ -387,7 +392,7 @@ time, and a folder import first asks whether the folder is a film or a series.
 |---|---|---|
 | Index | `src/main/java/vangogh/storage/LocalMovieRepository` | `local_movie` rows: list, find, byFile, idempotent add, link, setFile, setKind, saveProgress, restoreProgress, remove, clear |
 | Episodes | `src/main/java/vangogh/storage/LocalMovieEpisodeRepository` | `local_movie_episode` rows: list in ordinal order, one-set saveAll with progress kept, episode progress, removeAll |
-| Posters | `src/main/java/vangogh/storage/LocalMoviePosterRepository`, `localmovies/LocalMoviePosters` | `local_movie_poster` bytes cache: TMDB `/search/multi` title match, first film-or-show result with a poster, session negative cache for unmatched titles |
+| Posters | `src/main/java/vangogh/storage/LocalMoviePosterRepository`, `localmovies/LocalMoviePosters` | `local_movie_poster` URL/MIME cache plus image files under `~/.van-gogh/my-movie-posters`: TMDB `/search/multi` title match, first film-or-show result with a poster, session negative cache for unmatched titles |
 | Files | `src/main/java/vangogh/localmovies/LocalMovieFiles` | bounded video walk, state calculation, path validation, title/relative labels, natural episode order |
 | Server | `src/main/java/vangogh/localmovies/LocalVideoServer` | loopback `/video` route with a per-launch token, allowlist, CORS and byte ranges |
 | Service | `src/main/java/vangogh/localmovies/LocalMovieService` | catalogue add, file/folder import, link/re-link, picker, selected video, progress, episode index, kind switch, dropped-name resolution |
@@ -455,7 +460,7 @@ time, and a folder import first asks whether the folder is a film or a series.
 - The shelf grid packs cards from 176px (140px below 720px). Each card is the
   movie catalogue's tall poster card (`movie-card` + `card-poster` + `card-info`)
   with the state pill and progress bar added, so My Movies reads like the movie
-  grid. The cover comes from a TMDB title match cached in `local_movie_poster`;
+  grid. The cover comes from a TMDB title match cached as a URL in `local_movie_poster` with the image saved under `~/.van-gogh/my-movie-posters`;
   an unmatched row keeps the monogram placeholder.
 
 ### Rules
@@ -499,10 +504,12 @@ time, and a folder import first asks whether the folder is a film or a series.
   reloaded library, so there is no generation or drain. A failed link or write
   keeps the rows and reports one line. Episode commands answer with the library
   and the rail in one reply.
-- `local_movie` schema changes go through a new migration; V8 creates the table
-  with the watch-progress columns, V9 adds `kind` plus `local_movie_episode`,
-  and V10 adds `local_movie_poster` keyed by `(user_id, movie_key)` with a
-  cascade foreign key so dropping a row drops its cached poster.
+- `local_movie` schema changes go through a new migration; V9 creates the table
+  with the watch-progress columns, V10 adds `kind` plus `local_movie_episode`,
+  V11 adds `local_movie_poster`, and V12 replaces its poster bytes with
+  `poster_url`/`poster_mime` while the image file lives under
+  `~/.van-gogh/my-movie-posters`. The composite foreign key cascades so
+  dropping a row drops its cached URL row.
 - Shelf posters stream asynchronously like every other artwork surface: the page
   arms `refreshLocalMoviePosters` only while My Movies is visible, polls
   `pollLocalMoviePosters` (emits `localMoviePoster` `{id: rowKey, dataUri}`),
@@ -544,4 +551,7 @@ detail and then the grid.
 - `src/main/resources/db/migration/V9__local_movie.sql` — local video rows and watch progress
 - `src/main/resources/db/migration/V10__local_movie_series.sql` — film/series kind and the episode table
 - `src/main/resources/db/migration/V11__local_movie_poster.sql` — cached TMDB shelf posters for local movie rows
+- `src/main/resources/db/migration/V12__local_movie_poster_url.sql` — stores poster URL/MIME instead of image bytes
+- `src/main/resources/db/migration/V13__local_song_normalize.sql` — per-user artist/album/genre/folder lookup tables for local songs
+- `src/main/resources/db/migration/V14__local_book_normalize.sql` — per-user author lookup and shared folder reference for local books
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`

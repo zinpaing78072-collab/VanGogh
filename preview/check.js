@@ -4522,6 +4522,308 @@ const TESTS = [
         }
     },
     {
+        name: "settings: General, Movie, Song, Book and Game tabs keep their groups apart",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor(
+                '!document.getElementById("settingsView").classList.contains("hidden")');
+
+            const tabs = () => page.evaluate(`JSON.stringify({
+                labels: [...document.querySelectorAll("#settingsView .settings-tab")]
+                    .map(b => b.textContent.trim()),
+                selected: [...document.querySelectorAll("#settingsView .settings-tab")]
+                    .filter(b => b.getAttribute("aria-selected") === "true")
+                    .map(b => b.dataset.settingsTab).join(","),
+                general: !document.getElementById("settingsPanel-general").hidden,
+                movie: !document.getElementById("settingsPanel-movie").hidden,
+                song: !document.getElementById("settingsPanel-song").hidden,
+                book: !document.getElementById("settingsPanel-book").hidden,
+                game: !document.getElementById("settingsPanel-game").hidden
+            })`);
+
+            const initial = JSON.parse(await tabs());
+            await page.evaluate(`document.getElementById("settingsTab-movie").click(); true`);
+            const movieOpen = JSON.parse(await tabs());
+
+            const movie = () => page.evaluate(`JSON.stringify({
+                seek: (document.querySelector('#movieSeekStepChips [aria-pressed="true"]') || {})
+                    .dataset?.seekStep || "",
+                autoNext: document.getElementById("movieAutoNext").checked,
+                volume: document.getElementById("movieDefaultVolume").value,
+                label: document.getElementById("movieDefaultVolumeValue").textContent.trim()
+            })`);
+            const movieDefaults = JSON.parse(await movie());
+            await page.evaluate(`
+                document.querySelector('#movieSeekStepChips [data-seek-step="30"]').click();
+                document.getElementById("movieAutoNext").click();
+                (() => {
+                    const el = document.getElementById("movieDefaultVolume");
+                    const setter = Object.getOwnPropertyDescriptor(
+                        window.HTMLInputElement.prototype, "value").set;
+                    setter.call(el, "50");
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                })();
+                true`);
+            const movieChanged = JSON.parse(await movie());
+            const savedMovie = JSON.parse(await page.evaluate(
+                `JSON.stringify(JSON.parse(localStorage.getItem("vangogh.video-player") || "{}"))`));
+
+            await page.evaluate(`document.getElementById("settingsTab-song").click(); true`);
+            const songOpen = JSON.parse(await tabs());
+            const song = () => page.evaluate(`JSON.stringify({
+                cards: ["musicPlaybackCard", "playbackCard", "equalizerCard",
+                        "visualizerCard", "musicLibraryCard"]
+                    .filter(id => !!document.getElementById(id)),
+                eqPreset: (document.querySelector('#eqPresetChips [aria-pressed="true"]') || {})
+                    .dataset?.eqPreset || "",
+                vizMode: (document.querySelector('#visualizerModeChips [aria-pressed="true"]') || {})
+                    .dataset?.vizMode || "",
+                hud: document.getElementById("visualizerHud").checked,
+                importButton: !!document.getElementById("settingsMusicImportFolder"),
+                addButton: !!document.getElementById("settingsMusicAddFiles"),
+                clearButton: !!document.getElementById("settingsMusicClear")
+            })`);
+            const songBefore = JSON.parse(await song());
+            await page.evaluate(`
+                document.querySelector('#eqPresetChips [data-eq-preset="Bass"]').click();
+                document.querySelector('#visualizerModeChips [data-viz-mode="waveform"]').click();
+                document.getElementById("visualizerHud").click();
+                true`);
+            const songAfter = JSON.parse(await song());
+            const storedSong = JSON.parse(await page.evaluate(`JSON.stringify({
+                eq: JSON.parse(localStorage.getItem("vangogh.equalizer") || "{}"),
+                viz: JSON.parse(localStorage.getItem("vangogh.visualizer") || "{}")
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsTab-book").click(); true`);
+            const bookOpen = JSON.parse(await tabs());
+            const bookBefore = JSON.parse(await page.evaluate(`JSON.stringify({
+                cards: ["readingCard"].filter(id => !!document.getElementById(id))
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsTab-game").click(); true`);
+            const gameOpen = JSON.parse(await tabs());
+            const game = () => page.evaluate(`JSON.stringify({
+                cards: ["hiatusCard"].filter(id => !!document.getElementById(id)),
+                enabled: document.getElementById("hiatusEnabled").checked,
+                keepMusic: document.getElementById("hiatusKeepMusic").checked
+            })`);
+            const gameBefore = JSON.parse(await game());
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+            const gameAfter = JSON.parse(await game());
+            const storedGame = JSON.parse(await page.evaluate(
+                `JSON.stringify(JSON.parse(localStorage.getItem("vangogh.hiatus") || "{}"))`));
+            // Restore the default so a later test does not inherit the toggle.
+            await page.evaluate(`document.getElementById("hiatusKeepMusic").click(); true`);
+
+            await page.evaluate(`document.getElementById("settingsTab-game").dispatchEvent(
+                new KeyboardEvent("keydown", { key: "Home", bubbles: true })); true`);
+            const keyboard = JSON.parse(await tabs());
+
+            return [
+                check("Settings has General, Movie, Song, Book and Game tabs with General open first",
+                    initial.labels.join(",") === "General,Movie,Song,Book,Game"
+                        && initial.selected === "general"
+                        && initial.general && !initial.movie && !initial.song
+                        && !initial.book && !initial.game,
+                    initial.labels.join(",") + " / " + initial.selected
+                        + " / panels " + [initial.general, initial.movie, initial.song,
+                            initial.book, initial.game].join(",")),
+                check("Movie shows only the movie playback card",
+                    movieOpen.selected === "movie"
+                        && !movieOpen.general && movieOpen.movie && !movieOpen.song
+                        && !movieOpen.book && !movieOpen.game,
+                    movieOpen.selected + " / panels "
+                        + [movieOpen.general, movieOpen.movie, movieOpen.song,
+                            movieOpen.book, movieOpen.game].join(",")),
+                check("Movie player defaults start at 10s, auto-next and 80%",
+                    movieDefaults.seek === "10" && movieDefaults.autoNext === true
+                        && movieDefaults.volume === "80" && movieDefaults.label === "80%",
+                    movieDefaults.seek + "s / next " + movieDefaults.autoNext
+                        + " / " + movieDefaults.label),
+                check("Movie tab controls persist to the shared player preferences",
+                    movieChanged.seek === "30" && movieChanged.autoNext === false
+                        && movieChanged.volume === "50" && movieChanged.label === "50%"
+                        && savedMovie.seekStep === 30 && savedMovie.autoNext === false
+                        && savedMovie.volume === 0.5,
+                    JSON.stringify(movieChanged) + " / " + JSON.stringify(savedMovie)),
+                check("Song shows the player, equalizer, visualizer and library cards",
+                    songOpen.selected === "song"
+                        && !songOpen.general && !songOpen.movie && songOpen.song
+                        && !songOpen.book && !songOpen.game
+                        && songBefore.cards.join(",")
+                            === "musicPlaybackCard,playbackCard,equalizerCard,visualizerCard,musicLibraryCard"
+                        && songBefore.importButton && songBefore.addButton && songBefore.clearButton,
+                    songOpen.selected + " / " + songBefore.cards.join(",")),
+                check("Song controls start from flat, spectrum and HUD on",
+                    songBefore.eqPreset === "Flat" && songBefore.vizMode === "spectrum"
+                        && songBefore.hud === true,
+                    songBefore.eqPreset + " / " + songBefore.vizMode + " / " + songBefore.hud),
+                check("Song choices apply and persist for a relaunch",
+                    songAfter.eqPreset === "Bass" && songAfter.vizMode === "waveform"
+                        && songAfter.hud === false
+                        && storedSong.eq.preset === "Bass" && storedSong.viz.mode === "waveform"
+                        && storedSong.viz.hud === false,
+                    JSON.stringify(songAfter) + " / " + JSON.stringify(storedSong)),
+                check("Book shows only the PDF reading card",
+                    bookOpen.selected === "book" && bookOpen.book
+                        && !bookOpen.general && !bookOpen.movie && !bookOpen.song && !bookOpen.game
+                        && bookBefore.cards.join(",") === "readingCard",
+                    bookOpen.selected + " / " + bookBefore.cards.join(",")),
+                check("Game shows only the hiatus card and persists its switches",
+                    gameOpen.selected === "game" && gameOpen.game
+                        && !gameOpen.general && !gameOpen.movie && !gameOpen.song && !gameOpen.book
+                        && gameBefore.cards.join(",") === "hiatusCard"
+                        && gameBefore.enabled === true && gameBefore.keepMusic === false
+                        && gameAfter.enabled === true && gameAfter.keepMusic === true
+                        && storedGame.enabled === true && storedGame.keepMusic === true,
+                    gameOpen.selected + " / " + JSON.stringify(gameAfter) + " / "
+                        + JSON.stringify(storedGame)),
+                check("the tablist switches back to General from the keyboard",
+                    keyboard.selected === "general" && keyboard.general
+                        && !keyboard.movie && !keyboard.song && !keyboard.book && !keyboard.game,
+                    keyboard.selected)
+            ];
+        }
+    },
+    {
+        name: "settings: backdrop, reading and music defaults stay in sync",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("settingsNav").click(); true`);
+            await page.waitFor(
+                '!document.getElementById("settingsView").classList.contains("hidden")');
+            await page.waitFor("window.__preview.stats().themeLoads > 0");
+
+            const general = () => page.evaluate(`JSON.stringify({
+                cards: ["backgroundCard", "readingCard"].filter(id => {
+                    const el = document.getElementById(id);
+                    return !!el && !el.closest(".settings-panel[hidden]");
+                }),
+                brightness: document.getElementById("settingsBackdropBrightness").value,
+                brightnessLabel: document.getElementById("settingsBackdropBrightnessValue")
+                    .textContent.trim(),
+                blur: document.getElementById("settingsBackdropBlur").value,
+                blurLabel: document.getElementById("settingsBackdropBlurValue").textContent.trim()
+            })`);
+            const generalBefore = JSON.parse(await general());
+
+            await page.evaluate(`
+                (() => {
+                    const set = (id, value) => {
+                        const el = document.getElementById(id);
+                        const setter = Object.getOwnPropertyDescriptor(
+                            window.HTMLInputElement.prototype, "value").set;
+                        setter.call(el, value);
+                        el.dispatchEvent(new Event("input", { bubbles: true }));
+                    };
+                    set("settingsBackdropBrightness", "120");
+                    set("settingsBackdropBlur", "4");
+                })();
+                true`);
+            await page.waitFor("window.__preview.stats().backdropSaves === 1");
+            const generalAfter = JSON.parse(await general());
+            const savedGeneral = JSON.parse(await page.evaluate(`JSON.stringify({
+                brightness: document.documentElement.style.getPropertyValue("--backdrop-brightness"),
+                blur: document.documentElement.style.getPropertyValue("--backdrop-blur"),
+                headerBrightness: document.getElementById("backdropBrightness").value,
+                backdrop: window.__preview.stats().backdrops.starry
+            })`));
+
+            await page.evaluate(`document.getElementById("settingsTab-book").click(); true`);
+            const book = () => page.evaluate(`JSON.stringify({
+                cards: ["readingCard"].filter(id => !!document.getElementById(id)),
+                layout: (document.querySelector('#readerLayoutChips [aria-pressed="true"]') || {})
+                    .dataset?.readerLayout || "",
+                paper: (document.querySelector('#readerPaperChips [aria-pressed="true"]') || {})
+                    .dataset?.readerPaper || "",
+                fullWidth: document.getElementById("readerFullWidth").checked
+            })`);
+            const bookBefore = JSON.parse(await book());
+            await page.evaluate(`
+                document.querySelector('#readerLayoutChips [data-reader-layout="page"]').click();
+                document.querySelector('#readerPaperChips [data-reader-paper="dark"]').click();
+                document.getElementById("readerFullWidth").click();
+                true`);
+            const bookAfter = JSON.parse(await book());
+            const savedBook = JSON.parse(await page.evaluate(
+                `JSON.stringify(JSON.parse(localStorage.getItem("vangogh.pdf-reader") || "{}"))`));
+
+            await page.evaluate(`document.getElementById("settingsTab-song").click(); true`);
+            const song = () => page.evaluate(`JSON.stringify({
+                card: !!document.getElementById("musicPlaybackCard"),
+                volume: document.getElementById("musicDefaultVolume").value,
+                volumeLabel: document.getElementById("musicDefaultVolumeValue").textContent.trim(),
+                rate: (document.querySelector('#musicRateChips [aria-pressed="true"]') || {})
+                    .dataset?.musicRate || ""
+            })`);
+            const songBefore = JSON.parse(await song());
+            await page.evaluate(`
+                (() => {
+                    const el = document.getElementById("musicDefaultVolume");
+                    const setter = Object.getOwnPropertyDescriptor(
+                        window.HTMLInputElement.prototype, "value").set;
+                    setter.call(el, "45");
+                    el.dispatchEvent(new Event("input", { bubbles: true }));
+                    document.querySelector('#musicRateChips [data-music-rate="1.5"]').click();
+                })();
+                true`);
+            const songAfter = JSON.parse(await song());
+            const savedSong = JSON.parse(await page.evaluate(`JSON.stringify({
+                stored: JSON.parse(localStorage.getItem("vangogh.music-player") || "{}"),
+                dockVolume: document.getElementById("volume")
+                    ? document.getElementById("volume").value : null,
+                dockRate: document.getElementById("rate")
+                    ? document.getElementById("rate").value : null
+            })`));
+
+            return [
+                check("General carries the Background card but not Reading",
+                    generalBefore.cards.join(",") === "backgroundCard"
+                        && generalBefore.brightness === "100"
+                        && generalBefore.brightnessLabel === "100%"
+                        && generalBefore.blur === "0" && generalBefore.blurLabel === "0px",
+                    JSON.stringify(generalBefore)),
+                check("Settings sliders tune the live backdrop and save its pair",
+                    generalAfter.brightness === "120"
+                        && generalAfter.brightnessLabel === "120%"
+                        && generalAfter.blur === "4" && generalAfter.blurLabel === "4px"
+                        && savedGeneral.brightness === "1.2"
+                        && savedGeneral.blur === "4px"
+                        && savedGeneral.headerBrightness === "120"
+                        && savedGeneral.backdrop && savedGeneral.backdrop.brightness === 1.2
+                        && savedGeneral.backdrop.blur === 4,
+                    JSON.stringify(generalAfter) + " / " + JSON.stringify(savedGeneral)),
+                check("Book carries Reading and its choices persist for the next book",
+                    bookBefore.cards.join(",") === "readingCard"
+                        && bookBefore.layout === "strip" && bookBefore.paper === "theme"
+                        && bookBefore.fullWidth === false
+                        && bookAfter.layout === "page" && bookAfter.paper === "dark"
+                        && bookAfter.fullWidth === true
+                        && savedBook.fullWidth === true
+                        && savedBook.paper === "dark"
+                        && savedBook.layout === "page",
+                    JSON.stringify(bookBefore) + " / " + JSON.stringify(bookAfter)
+                        + " / " + JSON.stringify(savedBook)),
+                check("Song shows music defaults starting at 80% and 1x",
+                    songBefore.card && songBefore.volume === "80"
+                        && songBefore.volumeLabel === "80%" && songBefore.rate === "1",
+                    JSON.stringify(songBefore)),
+                check("Music volume and speed apply and persist",
+                    songAfter.volume === "45" && songAfter.volumeLabel === "45%"
+                        && songAfter.rate === "1.5"
+                        && savedSong.stored.volume === 0.45
+                        && savedSong.stored.rate === 1.5
+                        && (savedSong.dockVolume === null || savedSong.dockVolume === "45")
+                        && (savedSong.dockRate === null || savedSong.dockRate === "1.5"),
+                    JSON.stringify(songAfter) + " / " + JSON.stringify(savedSong))
+            ];
+        }
+    },
+    {
         name: "profile: identity, dialogs, password flows, collections",
         path: "/movie-page/index.html",
         run: async (page) => {

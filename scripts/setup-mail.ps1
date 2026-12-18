@@ -46,6 +46,11 @@ if (-not $User -or -not $Password) {
     exit 1
 }
 
+if ($User -notmatch '@') {
+    Write-Error "That does not look like an email address: $User"
+    exit 1
+}
+
 $dir = Join-Path $env:USERPROFILE ".van-gogh"
 $file = Join-Path $dir "mail.conf"
 New-Item -ItemType Directory -Force $dir | Out-Null

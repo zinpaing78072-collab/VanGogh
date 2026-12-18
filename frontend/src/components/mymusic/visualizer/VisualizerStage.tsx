@@ -4,7 +4,13 @@ import type { Track } from "../../../lib/music";
 import { useTheme } from "../../../theme/theme";
 import { FullscreenIcon } from "../playerIcons";
 import { myMusicPlayer } from "../transport";
-import { VIZ_MODES, Visualizer, readPalette, type VizMode } from "./visualizer";
+import { VIZ_MODES, Visualizer, readPalette } from "./visualizer";
+import {
+  cycleVisualizerMode,
+  setVisualizerHud,
+  setVisualizerMode,
+  useVisualizerPrefs,
+} from "../visualizerPrefs";
 
 /**
  * The Now playing stage.
@@ -25,9 +31,8 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
   const statusRef = useRef<HTMLSpanElement>(null);
   const vizRef = useRef<Visualizer | null>(null);
 
-  const [mode, setMode] = useState<VizMode>("spectrum");
+  const { mode, hud } = useVisualizerPrefs();
   const [status, setStatus] = useState("Web Audio ready");
-  const [hud, setHud] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
@@ -133,10 +138,7 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
         void toggleFullscreen();
       } else if (key === "v") {
         event.preventDefault();
-        setMode((current) => {
-          const index = VIZ_MODES.findIndex((item) => item.id === current);
-          return VIZ_MODES[(index + 1) % VIZ_MODES.length]?.id ?? "spectrum";
-        });
+        cycleVisualizerMode();
       } else if (event.key === " ") {
         event.preventDefault();
         myMusicPlayer.toggle();
@@ -158,7 +160,7 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
               data-mode={item.id}
               aria-pressed={mode === item.id}
               title={item.hint}
-              onClick={() => setMode(item.id)}
+              onClick={() => setVisualizerMode(item.id)}
             >
               <strong>{item.label}</strong>
               <small>{item.hint}</small>
@@ -171,7 +173,7 @@ export function VisualizerStage({ track, active }: { track: Track | null; active
               type="checkbox"
               id="hud-toggle"
               checked={hud}
-              onChange={(event) => setHud(event.target.checked)}
+              onChange={(event) => setVisualizerHud(event.target.checked)}
             />{" "}
             HUD
           </label>

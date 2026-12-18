@@ -3,6 +3,7 @@ import {
   READER_DEFAULTS,
   readReaderPrefs,
   resetReaderPrefsForTest,
+  subscribeReaderPrefs,
   writeReaderPrefs,
 } from "./readerPrefs";
 
@@ -67,5 +68,14 @@ describe("reader preferences", () => {
       paper: "original",
       layout: "page",
     });
+  });
+
+  it("notifies subscribers with the written prefs", () => {
+    const heard: unknown[] = [];
+    const unsubscribe = subscribeReaderPrefs((prefs) => heard.push(prefs));
+    writeReaderPrefs({ fullWidth: true, paper: "dark", layout: "page" });
+    unsubscribe();
+    writeReaderPrefs({ fullWidth: false, paper: "theme", layout: "strip" });
+    expect(heard).toEqual([{ fullWidth: true, paper: "dark", layout: "page" }]);
   });
 });

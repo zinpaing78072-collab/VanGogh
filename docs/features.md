@@ -64,7 +64,8 @@ contract.
 - **My Music** — a local library indexed in `local_song`. Import a folder
   (recursively, junctions followed) or add files through the native picker;
   every path is referenced where it lives, never copied into the app.
-  Tags are read with music-metadata once, saved back into the row, and covers
+  Tags are read with music-metadata once and saved back into per-user
+  artist/album/genre/folder lookup rows referenced by the song, and covers
   are read from the file. Each row is streamed back through a
   token-gated loopback Range server (never `file://`). Search, album/artist/
   genre/folder views, a play queue with drag-to-reorder and per-row remove
@@ -112,7 +113,8 @@ contract.
 - **My Books** — the local PDF library, separate from My Saved and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
   press "Add to My Books" on a book detail to keep the catalogue title until a
-  file is linked. Paths are referenced in place and never copied; a folder row
+  file is linked. Paths are referenced in place and never copied, and repeated
+  authors and folders are shared per-user lookup rows; a folder row
   lists every PDF inside it and a dropdown chooses the one the reader opens,
   while a single-file row keeps just that file. Every row reports whether it is
   ready, has no file, lost its folder or has no PDF. Read opens the stage: the
@@ -168,7 +170,8 @@ contract.
   same step, up and down nudge the volume, and F toggles full screen. The shelf
   uses the movie catalogue's tall 2:3 poster card: each row's title is matched
   on TMDB once and the first film-or-show result with a poster is fetched and
-  cached as bytes in `local_movie_poster`, so a re-open costs no network; an
+  cached as a URL in `local_movie_poster` with the image saved under
+  `~/.van-gogh/my-movie-posters`, so a re-open costs no network; an
   unmatched title keeps the monogram placeholder. Cards pack
   from 176px (140px below 720px), so more film frames fit across a wide shelf.
   Escape
@@ -197,17 +200,27 @@ contract.
   history, delete confirmation and a vanished-file state. Projects lists only
   folders that hold a concept; My Collections can start a run from up to five of a
   collection's works. See `docs/create.md`.
-- **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
-  vector alt of each, swapped live from Settings. The header's sun control tunes
-  the backdrop's brightness and blur per skin. See `docs/themes.md`.
+- **Six skins** - Starry Night (default), Liquid Neon, Dark Platinum and a
+  vector alt of each, swapped live from Settings. The header's sun control and
+  Settings' Background card tune the backdrop's brightness and blur per skin.
+  See `docs/themes.md`.
 - **Accounts, first-run signup.** One profile per machine: name, email and
   password, confirmed by a six-digit code mailed over SMTP. A code lasts
   ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
   five per hour. A relaunch resumes the stored session; Settings → Account signs
   out, and the gate then asks for the email and password. See `docs/account.md`.
-- **Settings** writes `~/.van-gogh/llm.conf`, `theme.conf` and `backdrop.conf`.
-  The Game hiatus card turns hiatus mode off, or lets music keep playing while
-  it is on. **Profile** shows the signed-up name and member date from the
+- **Settings** is split into five tabs: **General** (Appearance - `theme.conf`,
+  Background brightness and blur per skin (the same pair as the header's sun
+  control), AI recommendations - `~/.van-gogh/llm.conf`, Account), **Movie**
+  (seek step, auto-play next episode, default volume), **Song** (music volume
+  and playback speed, floating player switches and position, equalizer preset
+  and bands, visualizer default mode and HUD, local music library import and
+  clear), **Book** (PDF page fit, paper grade and full-width pane) and **Game**
+  (the hiatus switch and keeping music playing during hiatus). Player
+  preferences and music controls persist locally. The Game hiatus card turns
+  hiatus mode off, or lets music keep playing while it is on. **Profile** shows
+  the signed-up name
+  and member date from the
   session store and ships the hand-drawn page with Edit Profile and Change
   Password dialogs; password verification and OTP delivery are a clearly
   labelled local mock until slice 3. `Menu` and `Library` are shell chrome.
