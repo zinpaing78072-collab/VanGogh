@@ -1999,6 +1999,17 @@ export function toggleCreateSeed(seed: CreateSeedRef): void {
   );
 }
 
+/** Deselects every picked seed at once. */
+export function clearCreateSeeds(): void {
+  setState((state) =>
+    patchCreate(state, (create) =>
+      create.seeds.length === 0 && !create.notice && !create.noticeKind && !create.failure
+        ? create
+        : { ...create, seeds: [], notice: "", noticeKind: "", failure: null }
+    )
+  );
+}
+
 export function removeCreateSeed(id: string): void {
   setState((state) =>
     patchCreate(state, (create) => ({

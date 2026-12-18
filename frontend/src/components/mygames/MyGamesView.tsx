@@ -295,20 +295,6 @@ export function MyGamesView({ hidden, collapsed }: { hidden: boolean; collapsed:
             ? "Waiting for the picker…"
             : "Launch files are detected inside the folder; nothing is copied into the app.",
         }}
-        notes={[
-          {
-            title: rows.length ? "Install index ready" : "No games indexed yet",
-            text: rows.length
-              ? `${rows.length} game${rows.length === 1 ? "" : "s"} · ${anyRunning ? "one running" : "none running"}`
-              : "Add an install folder with +. Each row references the folder in place.",
-            time: "now",
-          },
-          {
-            title: "One game at a time",
-            text: "A ready row starts its recorded launch file; Stop ends it and folds the time into the total.",
-            time: "tip",
-          },
-        ]}
         onProfile={openProfile}
         onSettings={openSettings}
       />

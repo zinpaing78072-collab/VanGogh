@@ -47,7 +47,10 @@ import {
   startHomeSearch,
   startProfileEdit,
   toggleAi,
+  toggleCreateSeed,
+  clearCreateSeeds,
 } from "./actions";
+import type { CreateSeedRef } from "./types";
 import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
@@ -576,6 +579,51 @@ describe("small transitions", () => {
   it("exposes the active session", () => {
     activateDomain("music");
     expect(activeSession()).toBe(getState().sessions.music);
+  });
+});
+
+describe("the create seed picker", () => {
+  function seed(id: string): CreateSeedRef {
+    return {
+      id,
+      title: `Seed ${id}`,
+      form: "movie",
+      year: 2020,
+      meta: "movie",
+      overview: "",
+      fields: [],
+    };
+  }
+
+  it("deselects a picked seed when its chip is clicked again", () => {
+    toggleCreateSeed(seed("movie:1"));
+    expect(getState().create.seeds.map((picked) => picked.id)).toEqual(["movie:1"]);
+
+    toggleCreateSeed(seed("movie:1"));
+    expect(getState().create.seeds).toEqual([]);
+  });
+
+  it("holds five seeds and frees a slot when one is deselected", () => {
+    for (let index = 0; index < 5; index += 1) toggleCreateSeed(seed(`movie:${index}`));
+    toggleCreateSeed(seed("movie:5"));
+    expect(getState().create.seeds).toHaveLength(5);
+    expect(getState().create.notice).toBe("Five seeds maximum.");
+
+    toggleCreateSeed(seed("movie:2"));
+    toggleCreateSeed(seed("movie:5"));
+    expect(getState().create.seeds).toHaveLength(5);
+    expect(getState().create.notice).toBe("");
+  });
+
+  it("clears every picked seed at once and forgets the limit notice", () => {
+    for (let index = 0; index < 5; index += 1) toggleCreateSeed(seed(`movie:${index}`));
+    toggleCreateSeed(seed("movie:5"));
+
+    clearCreateSeeds();
+    const create = getState().create;
+    expect(create.seeds).toEqual([]);
+    expect(create.notice).toBe("");
+    expect(create.noticeKind).toBe("");
   });
 });
 

@@ -3694,8 +3694,12 @@ const TESTS = [
                 names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
                     .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
                 lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
-                unfiled: (document.querySelector('[data-lane="unfiled"] .fav-lane-empty') || {})
-                    .textContent || "",
+                unfiledLane: !!document.querySelector('[data-lane="unfiled"]'),
+                unfiledChip: !!document.querySelector('#favoritesIndex [data-jump="unfiled"]'),
+                allCount: (() => {
+                    const count = document.querySelector('#favoritesIndex [data-jump="all"] .fav-n');
+                    return count ? Number(count.textContent) : -1;
+                })(),
                 cards: [...document.querySelectorAll("#favoritesLanes .fav-card")].map(card => ({
                     id: card.dataset.id,
                     ratio: (() => {
@@ -3745,11 +3749,14 @@ const TESTS = [
                 heading: (document.getElementById("collectionTitle") || {}).textContent || "",
                 checked: [...document.querySelectorAll("#collectionMembers input:checked")]
                     .map(input => input.dataset.member),
+                rows: [...document.querySelectorAll("#collectionMembers input")]
+                    .map(input => input.dataset.member),
                 disabled: [...document.querySelectorAll("#collectionMembers input")]
                     .every(input => input.disabled),
                 hint: !!document.getElementById("collectionHint"),
                 error: (document.getElementById("collectionError") || {}).textContent || "",
                 confirm: !!document.getElementById("collectionConfirm"),
+                confirmText: (document.getElementById("collectionConfirm") || {}).textContent || "",
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
                     .classList.contains("active"),
                 search: !!document.getElementById("searchInput"),
@@ -3784,12 +3791,21 @@ const TESTS = [
                 'document.getElementById("collectionTitle").textContent === "Chrome Rain"');
             const renamed = await collection();
 
-            // Unfiling is immediate, one local write, no Save button.
+            // Unfiling is immediate, one local write, no Save button. The
+            // starred row stays in My Saved but leaves the lanes entirely.
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
             await page.waitFor(
                 '!document.querySelector(\'#collectionMembers input[data-member="movie:27205"]\').checked');
             const unfiled = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const afterUnfile = await lanes();
+            await click('[data-collection-edit="1"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
 
@@ -3880,20 +3896,20 @@ const TESTS = [
                 check("My Collections keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
-                check("every collection renders in creation order, Unfiled last",
-                    open.lanes === 5
+                check("every collection renders in creation order, with no Unfiled lane",
+                    open.lanes === 4
                         && open.names[0].indexOf("Neon Noir") === 0
                         && open.names[1].indexOf("Late-Night Reads") === 0
                         && open.names[2].indexOf("Focus Loop") === 0
                         && open.names[3].indexOf("Long Haul") === 0
-                        && open.names[4].indexOf("Unfiled") === 0,
+                        && !open.unfiledLane
+                        && open.names.every(name => name.indexOf("Unfiled") < 0),
                     open.names.join(" | ")),
-                check("every starred row is filed, so Unfiled is empty",
-                    open.unfiled.indexOf("No starred rows") !== -1, open.unfiled),
-                check("the index lists All, four collections and Unfiled",
-                    open.index.length === 6 && open.index[0] === "all"
-                        && open.index[5] === "unfiled",
-                    open.index.join(",")),
+                check("the index lists All and four collections, with no Unfiled chip",
+                    open.index.length === 5 && open.index[0] === "all"
+                        && open.index.join(",") === "all,1,2,3,4"
+                        && !open.unfiledChip && open.allCount === 5,
+                    open.index.join(",") + " / all " + open.allCount),
                 check("the lanes screen opens on the index, with no page header",
                     !open.header && open.index.length > 0, open.header),
                 check("New collection lives in the index",
@@ -3924,8 +3940,17 @@ const TESTS = [
                     renamed.heading === "Chrome Rain"
                         && renamed.blurb === "Neon and wet asphalt.",
                     renamed.heading + " / " + renamed.blurb),
-                check("unfiling a favorite writes immediately",
-                    unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("unfiling a favorite writes immediately and keeps the saved row",
+                    unfiled.checked.indexOf("movie:27205") < 0
+                        && unfiled.rows.indexOf("movie:27205") >= 0,
+                    unfiled.checked.join(",") + " / rows " + unfiled.rows.join(",")),
+                check("a starred row with no shelf disappears from the lanes",
+                    afterUnfile.open && afterUnfile.lanes === 4
+                        && !afterUnfile.unfiledLane && !afterUnfile.unfiledChip
+                        && afterUnfile.allCount === 4
+                        && !afterUnfile.cards.some(card => card.id === "movie:27205"),
+                    "lanes " + afterUnfile.lanes + " / all " + afterUnfile.allCount
+                        + " / cards " + afterUnfile.cards.map(card => card.id).join(",")),
                 check("a saved row joins a collection without being starred",
                     unstarredFiled.checked.indexOf("music:5049949") >= 0
                         && unstarredInLane,
@@ -3950,9 +3975,12 @@ const TESTS = [
                         && !created.disabled && !created.hint,
                     created.heading + " / " + created.disabled + " / " + created.hint),
                 check("delete asks inline before removing the shelf",
-                    confirming.confirm === true, confirming.confirm),
+                    confirming.confirm === true
+                        && confirming.confirmText.indexOf("stay saved in My Saved") !== -1
+                        && confirming.confirmText.indexOf("Unfiled") < 0,
+                    confirming.confirm + " / " + confirming.confirmText.trim()),
                 check("delete returns to the lanes without the shelf",
-                    afterDelete.open && afterDelete.lanes === 5
+                    afterDelete.open && afterDelete.lanes === 4
                         && afterDelete.names.every(name => name.indexOf("Test Shelf") < 0),
                     afterDelete.names.join(" | ")),
                 check("a lane card opens its detail",

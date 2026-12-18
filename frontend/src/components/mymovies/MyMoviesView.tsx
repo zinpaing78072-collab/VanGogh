@@ -273,20 +273,6 @@ export function MyMoviesView({ hidden, collapsed }: { hidden: boolean; collapsed
             ? "Waiting for the picker…"
             : "Folders are scanned recursively; nothing is copied into the app.",
         }}
-        notes={[
-          {
-            title: rows.length ? "Local library indexed" : "No videos indexed yet",
-            text: rows.length
-              ? `${rows.length} movie${rows.length === 1 ? "" : "s"} · ${watching} in progress`
-              : "Add a video with +. Every row references the file where it lives.",
-            time: "now",
-          },
-          {
-            title: "Add movies with +",
-            text: "A video or a folder of videos is linked in place; watch progress stays with the row.",
-            time: "tip",
-          },
-        ]}
         onProfile={openProfile}
         onSettings={openSettings}
       />

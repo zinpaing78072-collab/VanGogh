@@ -227,20 +227,6 @@ export function MyBooksView({ hidden, collapsed }: { hidden: boolean; collapsed:
             ? "Waiting for the picker…"
             : "Folders are scanned recursively; nothing is copied into the app.",
         }}
-        notes={[
-          {
-            title: rows.length ? "Local library indexed" : "No PDFs indexed yet",
-            text: rows.length
-              ? `${rows.length} book${rows.length === 1 ? "" : "s"} · ${reading} in progress`
-              : "Add a PDF with +. Every row references the file where it lives.",
-            time: "now",
-          },
-          {
-            title: "Add books with +",
-            text: "A PDF or a folder of PDFs is linked in place; reading progress stays with the row.",
-            time: "tip",
-          },
-        ]}
         onProfile={openProfile}
         onSettings={openSettings}
       />

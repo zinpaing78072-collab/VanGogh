@@ -347,8 +347,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ) : (
                 <div className="coll-confirm" id="collectionConfirm">
                   <p>
-                    Delete <strong>{stored.name}</strong>? Your saved items stay saved and
-                    go back to Unfiled.
+                    Delete <strong>{stored.name}</strong>? Your saved items stay saved in My
+                    Saved.
                   </p>
                   <div className="coll-confirm-actions">
                     <button type="button" className="coll-delete" onClick={() => void remove()}>

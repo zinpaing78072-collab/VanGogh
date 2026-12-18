@@ -398,6 +398,13 @@
     font-size: 14px;
 }
 
+.fav-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
 /* ------------------------------------------------------------------ reflow */
 
 @media (max-width: 1180px) {

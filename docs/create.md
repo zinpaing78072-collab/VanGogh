@@ -154,18 +154,38 @@ drain.
 - Up to five seeds: saved works from My Saved, typed seeds, or finished
   concepts. A concept seed preselects its project; it donates its title and
   fields. Saved works donate title, year, metadata and overview where present.
+- A seed chip is a toggle: clicking a picked seed deselects it. The square
+  checkbox on the card shows the pick; the run-sheet rail and typed chips carry
+  their own `×`. **Deselect all** at the run sheet's top-right clears every
+  seed at once and shows only while at least one is picked.
+- The run sheet and the Projects button beneath it share one sticky right
+  column, so both stay on screen while the left stack scrolls; below 1040px
+  the column returns to normal flow.
+- The saved-works picker runs three columns at desktop width (four once the
+  sidebar collapses) and shows six 60px rows (~400px) before it scrolls in
+  place. Fewer items leave the panel at its natural height; the concept-seed
+  list above never scrolls.
 - Five fixed templates. One optional angle. One language (English or Burmese
   prose). One destination: an existing project or a new name that becomes a
-  folder with the first concept.
+  folder with the first concept. The template grid is one column until its
+  panel is at least 600px wide (container query), then three columns, so
+  Storyline and Conflict share a row; Conflict never spans the full row.
 - Generate is enabled with at least one seed and a template. One model request
   returns one concept of 250–350 words; the screen paints an artifact skeleton
-  while it runs. A failure stays inline with the inputs intact and a Retry.
+  that fills the left workspace column at the final document's width and
+  padding. A failure stays inline with the inputs intact and a Retry.
 - The prompt carries the originality rules: no seed proper nouns, settings or
   plot; seeds donate tone, mechanisms and tensions. The angle overrides tone or
   point of view but never the template's shape.
 
 ## The artifact
 
+- The document fills the Create page content width with the page's side padding
+  as its margin; the Back/breadcrumb row lines up with its edges. Every
+  ArtifactView uses this width.
+- The field grid is three columns when the document's content box is at least
+  900px (container query), two columns on medium widths and one below 768px.
+  Prose is capped at 72ch and left-aligned with the document padding.
 - Fields and prose edit in place; the title is fixed. One Save button or `⌘S`
   writes the whole file.
 - A dirty artifact asks before it is left; the one prompt covers the sidebar,
@@ -213,8 +233,11 @@ stays open for swaps and nothing is dropped silently.
   `done`, failures keep inputs, adjust keeps provenance.
 - `frontend/src/lib/create.test.ts` — template order, seed meta, dates, the raw
   fallback and the save unit's empty-field filtering.
-- `frontend/src/app/actions.test.ts` — the unsaved-changes guard: a clean
+- `frontend/src/app/actions.test.ts` — the unsaved-changes guard (a clean
   artifact leaves, a dirty one asks, cancel keeps the edits, confirm runs the
-  held navigation once.
+  held navigation once) and the seed picker toggle/limit.
+- `frontend/src/components/create/CreateView.test.tsx` — chip select/deselect,
+  Deselect all, the scrollable saved grid vs the plain concept grid, the
+  Projects button under the run sheet, and template order.
 - `ControllerDrainContractTest` — the controller uses `LatestResult`, not its own
   `AtomicReference` slot.

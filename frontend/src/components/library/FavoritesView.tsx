@@ -17,11 +17,12 @@ import { libraryCard } from "../../lib/libraryCard";
  * Favorites — the shelves screen.
  *
  * Saved rows are filed into named collections; an item can hang in several
- * shelves, and the star is an independent flag. A lane shows every filed member
- * (starred or not), while "Unfiled" stays the starred rows that belong to no
- * shelf — a plain save lives in My Lists, not here. All filing happens on a
- * collection's page (the lanes carry no card controls), so a lane is: a header
- * with the Edit button, and the cards. The index jumps between lanes.
+ * shelves, and the star is an independent flag. Only filed rows appear here:
+ * a lane shows every member of its collection (starred or not), while a
+ * starred row with no shelf stays in My Saved and is not shown on this screen.
+ * All filing happens on a collection's page (the lanes carry no card controls),
+ * so a lane is: a header with the Edit button, and the cards. The index jumps
+ * between lanes.
  */
 
 const NEW_ICON = (
@@ -88,21 +89,21 @@ function Lane({
   items,
   art,
 }: {
-  id: number | null;
+  id: number;
   title: string;
   blurb: string;
-  accent: Collection["accent"] | null;
+  accent: Collection["accent"];
   items: LibraryItem[];
   art: Record<string, string>;
 }) {
   return (
-    <section className="fav-lane" id={`lane-${id ?? "unfiled"}`} data-lane={id ?? "unfiled"}>
+    <section className="fav-lane" id={`lane-${id}`} data-lane={id}>
       <div className="fav-lane-head">
         <div>
           <div className="fav-lane-title">
             <span
               className="fav-swatch"
-              style={{ "--c": accent ? `var(--collection-${accent})` : "var(--text-muted)" } as CSSProperties}
+              style={{ "--c": `var(--collection-${accent})` } as CSSProperties}
               aria-hidden="true"
             />
             {title}
@@ -110,17 +111,15 @@ function Lane({
           </div>
           <p className="fav-lane-desc">{blurb}</p>
         </div>
-        {id !== null ? (
-          <button
-            type="button"
-            className="fav-edit"
-            data-collection-edit={id}
-            onClick={() => openCollection(id)}
-            aria-label={`Edit ${title}`}
-          >
-            Edit
-          </button>
-        ) : null}
+        <button
+          type="button"
+          className="fav-edit"
+          data-collection-edit={id}
+          onClick={() => openCollection(id)}
+          aria-label={`Edit ${title}`}
+        >
+          Edit
+        </button>
       </div>
       <div className="fav-rail" role="list" aria-label={`${title} saved items`}>
         {items.map((item, index) => (
@@ -130,17 +129,13 @@ function Lane({
         ))}
         {items.length === 0 ? (
           <div className="fav-lane-empty">
-            {id === null
-              ? "No starred rows are waiting to be filed."
-              : "Nothing filed yet — open it to add saved items."}
+            Nothing filed yet — open it to add saved items.
           </div>
         ) : null}
       </div>
     </section>
   );
 }
-
-const UNFILED_BLURB = "Starred, not filed yet. Open a collection to add saved items.";
 
 interface FavoritesViewProps {
   hidden: boolean;
@@ -155,15 +150,11 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
   const shelvesOf = (item: LibraryItem) =>
     item.collectionIds.filter((id) => known.has(id));
   const filed = saved.filter((item) => shelvesOf(item).length > 0);
-  const unfiled = saved.filter(
-    (item) => item.favorite && shelvesOf(item).length === 0
-  );
-  const shown = saved.filter((item) => item.favorite || shelvesOf(item).length > 0);
   const hasShelves = library.collections.length > 0;
 
   const [activeJump, setActiveJump] = useState<string>("all");
   const jumpId =
-    activeJump !== "all" && activeJump !== "unfiled" && !known.has(Number(activeJump))
+    activeJump !== "all" && !known.has(Number(activeJump))
       ? "all"
       : activeJump;
 
@@ -189,17 +180,33 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
         </div>
       ) : null}
 
-      {library.status !== "error" && !hasShelves && shown.length === 0 ? (
+      {library.status !== "error" && !hasShelves ? (
         <div className="lib-empty" id="favoritesEmpty">
-          <strong>Nothing filed yet</strong>
-          Star something in My Saved, or open a collection and tick saved items.
-          <button type="button" className="fav-new" id="favoritesToLists" onClick={() => openLibrary(false)}>
-            Go to My Saved
-          </button>
+          <strong>No collections yet</strong>
+          Create a collection to file your saved items.
+          <div className="fav-empty-actions">
+            <button
+              type="button"
+              className="fav-new"
+              id="favoritesNew"
+              onClick={() => openCollection(null)}
+            >
+              {NEW_ICON}
+              New collection
+            </button>
+            <button
+              type="button"
+              className="fav-new"
+              id="favoritesToLists"
+              onClick={() => openLibrary(false)}
+            >
+              Go to My Saved
+            </button>
+          </div>
         </div>
       ) : null}
 
-      {library.status !== "error" && (hasShelves || shown.length > 0) ? (
+      {library.status !== "error" && hasShelves ? (
         <div className="fav-layout">
           <aside className="fav-index" id="favoritesIndex" aria-label="Collections">
             <p className="fav-index-label">Index</p>
@@ -209,7 +216,7 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
               className={cn(jumpId === "all" && "active")}
               onClick={() => jump("all")}
             >
-              All collections <span className="fav-n">{shown.length}</span>
+              All collections <span className="fav-n">{filed.length}</span>
             </button>
             {library.collections.map((collection) => {
               const count = filed.filter((item) =>
@@ -234,15 +241,6 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
             })}
             <button
               type="button"
-              data-jump="unfiled"
-              className={cn(jumpId === "unfiled" && "active")}
-              onClick={() => jump("unfiled")}
-            >
-              <span className="fav-swatch" style={{ "--c": "var(--text-muted)" } as CSSProperties} aria-hidden="true" />
-              Unfiled <span className="fav-n">{unfiled.length}</span>
-            </button>
-            <button
-              type="button"
               className="fav-index-new"
               id="newCollection"
               onClick={() => openCollection(null)}
@@ -264,7 +262,6 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
                 art={library.art}
               />
             ))}
-            <Lane id={null} title="Unfiled" blurb={UNFILED_BLURB} accent={null} items={unfiled} art={library.art} />
           </div>
         </div>
       ) : null}

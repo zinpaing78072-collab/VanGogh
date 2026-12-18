@@ -2,6 +2,7 @@ import { useState } from "react";
 import {
   addTypedCreateSeed,
   clearCreateNewProject,
+  clearCreateSeeds,
   dismissCreateNotice,
   failCreateGeneration,
   openProjects,
@@ -247,7 +248,7 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                     <div className="cg-seedgrid">{conceptSeeds.map(seedChip)}</div>
                   </div>
                 ) : null}
-                <div className="cg-seedgrid">
+                <div className="cg-seedgrid is-scroll">
                   {visibleSaved.map(seedChip)}
                   {visibleSaved.length === 0 ? (
                     <p className="cg-hint">
@@ -298,7 +299,7 @@ export function CreateView({ hidden }: { hidden: boolean }) {
                 {picked >= 5 ? <p className="cg-hint">Five seeds maximum.</p> : null}
               </section>
 
-              <section className="cg-panel">
+              <section className="cg-panel cg-template-panel">
                 <header className="cg-panel-head">
                   <div className="cg-panel-title">
                     <span className="cg-step">02</span>
@@ -493,121 +494,132 @@ export function CreateView({ hidden }: { hidden: boolean }) {
           )}
         </div>
 
-        <aside className="cg-rail" aria-label="Run summary">
-          <div className="cg-rail-head">
-            <span className="cg-step">04</span>
-            <h2>Run sheet</h2>
-          </div>
-          <ol className="cg-rail-seeds">
-            {[0, 1, 2, 3, 4].map((index) => {
-              const seed = create.seeds[index];
-              return seed ? (
-                <li className="cg-rail-seed" key={seed.id}>
-                  <span className="cg-rail-num">{String(index + 1).padStart(2, "0")}</span>
-                  <span className="cg-rail-seed-title">{seed.title}</span>
-                  <button
-                    type="button"
-                    className="cg-rail-x"
-                    aria-label={`Remove ${seed.title}`}
-                    onClick={() => removeCreateSeed(seed.id)}
-                  >
-                    <CreateIcon name="x" />
-                  </button>
-                </li>
-              ) : (
-                <li className="cg-rail-slot" key={`slot-${index}`}>
-                  <span className="cg-rail-num">{String(index + 1).padStart(2, "0")}</span>
-                  <span>Pick a seed</span>
-                </li>
-              );
-            })}
-          </ol>
-          <dl className="cg-rail-meta">
-            <div>
-              <dt>Template</dt>
-              <dd>
-                {template ? (
-                  <span className="cg-rail-value">
-                    <CreateIcon name={template.icon} />
-                    {template.label}
-                  </span>
+        <div className="cg-rail-col">
+          <aside className="cg-rail" aria-label="Run summary">
+            <div className="cg-rail-head">
+              <span className="cg-step">04</span>
+              <h2>Run sheet</h2>
+              {picked > 0 ? (
+                <button
+                  type="button"
+                  className="cg-link cg-rail-clear"
+                  onClick={clearCreateSeeds}
+                >
+                  Deselect all
+                </button>
+              ) : null}
+            </div>
+            <ol className="cg-rail-seeds">
+              {[0, 1, 2, 3, 4].map((index) => {
+                const seed = create.seeds[index];
+                return seed ? (
+                  <li className="cg-rail-seed" key={seed.id}>
+                    <span className="cg-rail-num">{String(index + 1).padStart(2, "0")}</span>
+                    <span className="cg-rail-seed-title">{seed.title}</span>
+                    <button
+                      type="button"
+                      className="cg-rail-x"
+                      aria-label={`Remove ${seed.title}`}
+                      onClick={() => removeCreateSeed(seed.id)}
+                    >
+                      <CreateIcon name="x" />
+                    </button>
+                  </li>
                 ) : (
-                  <span className="cg-rail-empty">Not chosen</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Angle</dt>
-              <dd>
-                {create.angle.trim() ? (
-                  <>“{create.angle.trim()}”</>
-                ) : (
-                  <span className="cg-rail-empty">None</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>Language</dt>
-              <dd>{languageLabel(create.language)}</dd>
-            </div>
-            <div>
-              <dt>Destination</dt>
-              <dd>
-                <span className="cg-rail-value">
-                  <CreateIcon name="folder" />
-                  {destinationLabel}
-                </span>
-              </dd>
-            </div>
-          </dl>
-          {create.failure ? (
-            <div className="cg-failure" role="alert">
-              <CreateIcon name="alert" />
+                  <li className="cg-rail-slot" key={`slot-${index}`}>
+                    <span className="cg-rail-num">{String(index + 1).padStart(2, "0")}</span>
+                    <span>Pick a seed</span>
+                  </li>
+                );
+              })}
+            </ol>
+            <dl className="cg-rail-meta">
               <div>
-                <strong>Generation failed.</strong>
-                <span>{create.failure}</span>
+                <dt>Template</dt>
+                <dd>
+                  {template ? (
+                    <span className="cg-rail-value">
+                      <CreateIcon name={template.icon} />
+                      {template.label}
+                    </span>
+                  ) : (
+                    <span className="cg-rail-empty">Not chosen</span>
+                  )}
+                </dd>
               </div>
-              <button
-                type="button"
-                className="cg-link"
-                onClick={() => {
-                  startCreateGeneration();
-                  void generate();
-                }}
-              >
-                Retry
-              </button>
-            </div>
-          ) : null}
-          <button
-            type="button"
-            className="cg-btn primary cg-generate"
-            disabled={!canGenerate}
-            onClick={() => void generate()}
-          >
+              <div>
+                <dt>Angle</dt>
+                <dd>
+                  {create.angle.trim() ? (
+                    <>“{create.angle.trim()}”</>
+                  ) : (
+                    <span className="cg-rail-empty">None</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Language</dt>
+                <dd>{languageLabel(create.language)}</dd>
+              </div>
+              <div>
+                <dt>Destination</dt>
+                <dd>
+                  <span className="cg-rail-value">
+                    <CreateIcon name="folder" />
+                    {destinationLabel}
+                  </span>
+                </dd>
+              </div>
+            </dl>
+            {create.failure ? (
+              <div className="cg-failure" role="alert">
+                <CreateIcon name="alert" />
+                <div>
+                  <strong>Generation failed.</strong>
+                  <span>{create.failure}</span>
+                </div>
+                <button
+                  type="button"
+                  className="cg-link"
+                  onClick={() => {
+                    startCreateGeneration();
+                    void generate();
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+            <button
+              type="button"
+              className="cg-btn primary cg-generate"
+              disabled={!canGenerate}
+              onClick={() => void generate()}
+            >
+              {create.generating ? (
+                <>
+                  <span className="cg-spinner" aria-hidden="true" /> Making a concept…
+                </>
+              ) : (
+                <>
+                  <CreateIcon name="spark" /> Generate concept
+                </>
+              )}
+            </button>
+            <p className={cn("cg-run-reason", canGenerate && "is-ready")}>{runReason}</p>
             {create.generating ? (
-              <>
-                <span className="cg-spinner" aria-hidden="true" /> Making a concept…
-              </>
-            ) : (
-              <>
-                <CreateIcon name="spark" /> Generate concept
-              </>
-            )}
-          </button>
-          <p className={cn("cg-run-reason", canGenerate && "is-ready")}>{runReason}</p>
-          {create.generating ? (
-            <div className="cg-run-progress" role="status">
-              <span />
-            </div>
-          ) : null}
-        </aside>
-      </div>
+              <div className="cg-run-progress" role="status">
+                <span />
+              </div>
+            ) : null}
+          </aside>
 
-      <div className="cg-page-tools" style={{ marginTop: 18 }}>
-        <button type="button" className="cg-btn" onClick={openProjects}>
-          <CreateIcon name="folder" /> Projects
-        </button>
+          <div className="cg-page-tools">
+            <button type="button" className="cg-btn" onClick={openProjects}>
+              <CreateIcon name="folder" /> Projects
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -7,9 +7,9 @@ import { cn } from "../../lib/cn";
  *
  * The My Music prototype's top bar, shared by the two local libraries: the
  * wordmark appears only once the sidebar has collapsed to icons, the nav items
- * switch the shelf's lane, and the right corner holds the + import popover, the
- * activity popover and the account menu. The bar owns its popovers; Escape
- * closes one before the page's own handler can leave the view.
+ * switch the shelf's lane, and the right corner holds the + import popover and
+ * the account menu. The bar owns its popovers; Escape closes one before the
+ * page's own handler can leave the view.
  */
 
 export interface LibraryNavItem {
@@ -27,12 +27,6 @@ export interface LibraryNavAction {
   /** The first action is the primary one. */
   primary?: boolean;
   onClick: () => void;
-}
-
-export interface LibraryNavNote {
-  title: string;
-  text: string;
-  time?: string;
 }
 
 interface LibraryNavBarProps {
@@ -53,12 +47,11 @@ interface LibraryNavBarProps {
     actions: readonly LibraryNavAction[];
     note?: string;
   };
-  notes: readonly LibraryNavNote[];
   onProfile: () => void;
   onSettings: () => void;
 }
 
-type Popover = "add" | "notes" | "user" | null;
+type Popover = "add" | "user" | null;
 
 /** The avatar fallback, the same initials My Music paints. */
 function initialsOf(name: string): string {
@@ -75,7 +68,6 @@ export function LibraryNavBar({
   onSelect,
   onHome,
   add,
-  notes,
   onProfile,
   onSettings,
 }: LibraryNavBarProps) {
@@ -207,57 +199,6 @@ export function LibraryNavBar({
                   {add.note}
                 </p>
               ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        <div className="library-bar-anchor">
-          <button
-            type="button"
-            className="icon-btn library-bar-bell"
-            aria-label="Notifications"
-            aria-haspopup="dialog"
-            aria-expanded={open === "notes"}
-            title="Notifications"
-            onClick={() => toggle("notes")}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M6.5 9a5.5 5.5 0 0 1 11 0v3.2l1.6 2.6a.8.8 0 0 1-.7 1.2H5.6a.8.8 0 0 1-.7-1.2L6.5 12.2V9Z" />
-              <path d="M10 19a2.2 2.2 0 0 0 4 0" />
-            </svg>
-          </button>
-          {open === "notes" ? (
-            <div className="library-bar-popover" role="dialog" aria-label="Notifications">
-              <header className="library-bar-popover-head">
-                <div>
-                  <div className="library-bar-eyebrow">ACTIVITY</div>
-                  <h2>Notifications</h2>
-                </div>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="Close notifications"
-                  onClick={() => setOpen(null)}
-                >
-                  ×
-                </button>
-              </header>
-              <div className="library-bar-notes">
-                {notes.length === 0 ? (
-                  <p className="library-bar-note">Nothing to report yet.</p>
-                ) : (
-                  notes.map((note) => (
-                    <div className="library-bar-note-row" key={note.title + note.text}>
-                      <span className="library-bar-dot" aria-hidden="true" />
-                      <div className="library-bar-note-main">
-                        <strong>{note.title}</strong>
-                        <span>{note.text}</span>
-                      </div>
-                      {note.time ? <span className="library-bar-note-time">{note.time}</span> : null}
-                    </div>
-                  ))
-                )}
-              </div>
             </div>
           ) : null}
         </div>
