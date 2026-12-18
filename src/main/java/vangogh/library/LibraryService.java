@@ -170,7 +170,7 @@ public final class LibraryService implements AutoCloseable {
                                 ? collections.addMember(collectionId, entry.savedId(), now)
                                 : collections.removeMember(collectionId, entry.savedId()))
                         .getOrElse(Either.left(new FetchError.BadInput("key",
-                                "That item is not in My Lists."))));
+                                "That item is not in My Saved."))));
     }
 
     /**
