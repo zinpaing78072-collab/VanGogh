@@ -363,6 +363,7 @@ describe("profile round-trip", () => {
       username: " vincent ",
       email: " vincent@example.com ",
       photo: "data:image/png;base64,AA",
+      banner: "data:image/png;base64,BB",
     });
 
     const profile = getState().profile;
@@ -370,6 +371,7 @@ describe("profile round-trip", () => {
     expect(profile.username).toBe("vincent");
     expect(profile.email).toBe("vincent@example.com");
     expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.banner).toBe("data:image/png;base64,BB");
     expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
@@ -386,7 +388,13 @@ describe("profile round-trip", () => {
     }));
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: " Vincent ", username: "", email: "", photo: null });
+    saveProfileEdit({
+      name: " Vincent ",
+      username: "",
+      email: "",
+      photo: null,
+      banner: null,
+    });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user?.name).toBe("Vincent");
@@ -433,7 +441,7 @@ describe("profile round-trip", () => {
   it("leaves the account alone when no user is signed in", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null });
+    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null, banner: null });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user).toBeNull();
@@ -450,6 +458,7 @@ describe("profile round-trip", () => {
       username: "john",
       email: "john@example.com",
       photo: null,
+      banner: null,
       createdAt: "2024-03-14T09:21:00Z",
       status: "Active",
       editing: false,

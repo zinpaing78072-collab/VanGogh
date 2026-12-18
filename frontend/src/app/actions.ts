@@ -1050,6 +1050,7 @@ export function saveProfileEdit(fields: ProfileFields): void {
         username: fields.username.trim() || state.profile.username,
         email: fields.email.trim() || state.profile.email,
         photo: fields.photo,
+        banner: fields.banner,
         editing: false,
       },
       // The signed-in identity is what the profile header paints, so a rename

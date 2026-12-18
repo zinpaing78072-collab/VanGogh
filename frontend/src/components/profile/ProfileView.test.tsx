@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openProfile } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
@@ -17,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 function openEditor() {
@@ -56,6 +57,125 @@ describe("ProfileView", () => {
     expect(screen.getByText("230")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
     expect(screen.getByText("1,034")).toBeTruthy();
+  });
+
+  it("paints the themed cover band until a banner is chosen", () => {
+    openProfile();
+    const { container } = render(<ProfileView hidden={false} />);
+
+    expect(container.querySelector(".profile-cover-band")).not.toBeNull();
+    expect(container.querySelector("#profileCoverImg")).toBeNull();
+  });
+
+  it("shows the chosen banner photo in place of the themed band", () => {
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:image/png;base64,AAAA" },
+    }));
+    const { container } = render(<ProfileView hidden={false} />);
+
+    const cover = container.querySelector<HTMLImageElement>("#profileCoverImg");
+    expect(cover?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
+    expect(container.querySelector(".profile-cover-band")).toBeNull();
+    expect(container.querySelector(".profile-cover-blur")).not.toBeNull();
+    expect(container.querySelector(".profile-hero.has-cover")).not.toBeNull();
+  });
+
+  it("paints the page ambient layer from a decoded banner tone", async () => {
+    const rgba = new Uint8ClampedArray(48 * 27 * 4);
+    for (let i = 0; i < rgba.length; i += 4) {
+      rgba[i] = 24;
+      rgba[i + 1] = 96;
+      rgba[i + 2] = 224;
+      rgba[i + 3] = 255;
+    }
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+      getImageData: () => ({ data: rgba }),
+    } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/jpeg;base64,WASH"
+    );
+    class FakeImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      decoding = "";
+      naturalWidth = 1600;
+      naturalHeight = 900;
+      set src(_value: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", FakeImage);
+
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:image/png;base64,AAAA" },
+    }));
+    const { container } = render(<ProfileView hidden={false} />);
+
+    await waitFor(() =>
+      expect(container.querySelector(".profile-ambient-layer")).not.toBeNull()
+    );
+    const layer = container.querySelector<HTMLElement>(".profile-ambient-layer");
+    expect(layer!.style.getPropertyValue("--profile-ambient-deep")).toMatch(/^#[0-9a-f]{6}$/);
+    expect(
+      container.querySelector<HTMLElement>(".profile-ambient-wash")?.style.backgroundImage
+    ).toContain("data:image/jpeg;base64,WASH");
+    const view = container.querySelector<HTMLElement>("#profileView");
+    expect(view!.style.getPropertyValue("--profile-ambient-border")).toContain("rgba(");
+  });
+
+  it("falls back to the theme backdrop when the banner cannot be sampled", () => {
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:image/png;base64,AAAA" },
+    }));
+    const { container } = render(<ProfileView hidden={false} />);
+
+    expect(container.querySelector(".profile-cover-blur")).not.toBeNull();
+    expect(container.querySelector(".profile-ambient")).toBeNull();
+  });
+
+  it("shows a chosen banner clip as a muted loop without controls", () => {
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:video/webm;base64,AAAA" },
+    }));
+    const { container } = render(<ProfileView hidden={false} />);
+
+    const cover = container.querySelector<HTMLVideoElement>("#profileCoverVideo");
+    expect(cover?.getAttribute("src")).toBe("data:video/webm;base64,AAAA");
+    expect(cover?.muted).toBe(true);
+    expect(cover?.loop).toBe(true);
+    expect(cover?.autoplay).toBe(true);
+    expect(cover?.controls).toBe(false);
+    expect(cover?.hasAttribute("playsinline")).toBe(true);
+    expect(container.querySelector("#profileCoverImg")).toBeNull();
+    expect(container.querySelector(".profile-cover-blur")).not.toBeNull();
+  });
+
+  it("holds the banner clip still under reduced motion", () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:video/webm;base64,AAAA" },
+    }));
+    const { container } = render(<ProfileView hidden={false} />);
+
+    const cover = container.querySelector<HTMLVideoElement>("#profileCoverVideo");
+    expect(cover?.autoplay).toBe(false);
+    expect(cover?.hasAttribute("autoplay")).toBe(false);
   });
 
   it("shows four collection tiles with disabled preview links", () => {
@@ -119,6 +239,40 @@ describe("ProfileView", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByText("Profile updated in this session.")).toBeTruthy();
     expect(document.body.classList.contains("modal-open")).toBe(false);
+  });
+
+  it("previews a chosen banner clip in the editor", () => {
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:video/webm;base64,AAAA" },
+    }));
+    renderProfile();
+    openEditor();
+
+    const input = document.getElementById("bannerInput") as HTMLInputElement;
+    expect(input.accept).toContain("video/*");
+    expect(document.getElementById("editBannerVideo")?.getAttribute("src")).toBe(
+      "data:video/webm;base64,AAAA"
+    );
+    expect(document.getElementById("editBannerImg")).toBeNull();
+  });
+
+  it("removes the banner from the editor and falls back to the band", () => {
+    openProfile();
+    setState((state) => ({
+      ...state,
+      profile: { ...state.profile, banner: "data:image/png;base64,AAAA" },
+    }));
+    renderProfile();
+    openEditor();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(getState().profile.banner).toBeNull();
+    expect(document.querySelector("#profileCoverImg")).toBeNull();
+    expect(document.querySelector(".profile-cover-band")).not.toBeNull();
   });
 
   it("reports field problems and keeps the stored identity", () => {

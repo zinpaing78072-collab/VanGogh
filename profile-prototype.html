@@ -1,0 +1,3390 @@
+<!doctype html>
+<html lang="en" data-theme="liquidneon">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Van Gogh — Profile prototype</title>
+  <script>
+    /* The modal is token-driven, so it follows the active skin. The existing
+       page stays Liquid Neon; append ?theme=starry to preview Starry Night. */
+    (function () {
+      var requested = new URLSearchParams(location.search).get("theme");
+      document.documentElement.dataset.theme = requested === "starry" ? "starry" : "liquidneon";
+    })();
+  </script>
+  <!--
+    Standalone prototype of the Van Gogh profile screen (Liquid Neon theme).
+
+    The shell lives outside the view container. On Profile the header switches
+    to profile mode: the search bar is hidden and Back / Edit Profile move into
+    the freed space, with the notification bell and avatar staying put on the
+    right. Switching back restores the search bar. No build step, no
+    dependencies: open this file in a browser.
+  -->
+  <style>
+    /* ---------------------------------------------------------------- tokens */
+    :root {
+      --neon-pink: #FF2E97;
+      --neon-pink-hot: #FF74C8;
+      --neon-cyan: #00F0FF;
+
+      --bg: #06030D;
+      --panel: rgba(9, 5, 18, 0.86);
+      --panel-hover: rgba(28, 15, 51, 0.92);
+      --panel-inset: rgba(4, 2, 9, 0.88);
+      --panel-deep: #040109;
+
+      --accent: var(--neon-pink);
+      --accent-hover: var(--neon-pink-hot);
+      --accent-ink: #12001A;
+
+      --text: #F3EDFF;
+      --text-muted: #9A8ABF;
+      --text-soft: #CDC4E4;
+      --label-soft: #CBBFE6;
+      --label: rgba(255, 46, 151, 0.68);
+
+      --border: rgba(0, 240, 255, 0.20);
+      --border-strong: rgba(0, 240, 255, 0.40);
+      --focus: var(--neon-cyan);
+      --placeholder: rgba(154, 138, 191, 0.85);
+
+      --panel-firm-a55: rgba(10, 5, 20, 0.55);
+      --panel-firm-a70: rgba(10, 5, 20, 0.70);
+      --panel-firm-a88: rgba(10, 5, 20, 0.88);
+
+      --accent-a12: rgba(255, 46, 151, 0.12);
+      --accent-a55: rgba(255, 46, 151, 0.55);
+      --accent-hover-a22: rgba(255, 116, 200, 0.22);
+      --accent-hover-a28: rgba(255, 116, 200, 0.28);
+      --muted-a12: rgba(0, 240, 255, 0.12);
+      --muted-a14: rgba(0, 240, 255, 0.14);
+
+      --blur-glass: blur(18px) saturate(1.5) brightness(0.82);
+      --radius: 4px;
+      --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+
+      /* Modal + state tokens */
+      --modal-surface: rgba(9, 5, 18, 0.86);
+      --modal-surface-strong: rgba(7, 4, 14, 0.95);
+      --scrim: rgba(3, 1, 8, 0.58);
+      --scrim-stacked: rgba(3, 1, 8, 0.66);
+      --danger: #FF7B9C;
+      --success: #3EE6B0;
+    }
+
+    /* Starry Night skin: same structure, different role tokens. Preview it with
+       ?theme=starry; the modal inherits every colour from these roles. */
+    html[data-theme="starry"] {
+      --neon-pink: #D8A931;
+      --neon-pink-hot: #F4D35E;
+      --neon-cyan: #7FA6C9;
+
+      --bg: #101B2D;
+      --panel: rgba(24, 40, 66, 0.54);
+      --panel-hover: rgba(24, 40, 66, 0.72);
+      --panel-inset: rgba(16, 27, 45, 0.55);
+      --panel-deep: #0C1524;
+
+      --accent: #D8A931;
+      --accent-hover: #F4D35E;
+      --accent-ink: #101B2D;
+
+      --text: #FFFFFF;
+      --text-muted: #7FA6C9;
+      --text-soft: #C6D8EA;
+      --label-soft: #BFD6EA;
+      --label: rgba(127, 166, 201, 0.78);
+
+      --border: rgba(127, 166, 201, 0.22);
+      --border-strong: rgba(127, 166, 201, 0.40);
+      --focus: #7FA6C9;
+      --placeholder: rgba(127, 166, 201, 0.85);
+
+      --panel-firm-a55: rgba(12, 21, 36, 0.55);
+      --panel-firm-a70: rgba(12, 21, 36, 0.70);
+      --panel-firm-a88: rgba(16, 27, 45, 0.88);
+
+      --accent-a12: rgba(216, 169, 49, 0.12);
+      --accent-a55: rgba(216, 169, 49, 0.55);
+      --accent-hover-a22: rgba(244, 211, 94, 0.22);
+      --accent-hover-a28: rgba(244, 211, 94, 0.28);
+      --accent-hover-a55: rgba(244, 211, 94, 0.55);
+      --muted-a12: rgba(127, 166, 201, 0.12);
+      --muted-a14: rgba(127, 166, 201, 0.14);
+
+      --modal-surface: rgba(16, 27, 45, 0.88);
+      --modal-surface-strong: rgba(12, 21, 36, 0.95);
+      --scrim: rgba(6, 11, 20, 0.55);
+      --scrim-stacked: rgba(6, 11, 20, 0.66);
+      --danger: #EF8F8F;
+      --success: #7FD6A4;
+    }
+
+    /* Starry Night replaces the few surface colours that are not role tokens. */
+    html[data-theme="starry"] body::before {
+      background-image: url("frontend/public/starry.png");
+    }
+
+    html[data-theme="starry"] body::after {
+      background-color: rgba(16, 27, 45, 0.38);
+      box-shadow: inset 0 0 130px 24px rgba(127, 166, 201, 0.18);
+    }
+
+    html[data-theme="starry"] .sidebar { background-color: rgba(12, 21, 36, 0.55); }
+    html[data-theme="starry"] .sidebar-head { border-bottom-color: rgba(216, 169, 49, 0.22); }
+    html[data-theme="starry"] .app-header { border-bottom-color: rgba(127, 166, 201, 0.18); }
+    html[data-theme="starry"] .icon-btn:hover { background-color: rgba(216, 169, 49, 0.14); }
+    html[data-theme="starry"] .nav-item.active {
+      background-color: rgba(216, 169, 49, 0.14);
+      border-color: rgba(216, 169, 49, 0.34);
+      border-left-color: var(--accent);
+    }
+    html[data-theme="starry"] .search-input:focus { background-color: rgba(12, 21, 36, 0.9); }
+    html[data-theme="starry"] .card { background-color: rgba(16, 27, 45, 0.5); }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html {
+      /* A stable gutter keeps the header icons from shifting one scrollbar
+         width sideways when a taller view (Profile) toggles the scrollbar. */
+      scrollbar-gutter: stable;
+    }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background: url("frontend/public/liquidneon.png") center / cover no-repeat var(--bg);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-color: rgba(6, 3, 13, 0.52);
+      -webkit-backdrop-filter: blur(10px) saturate(1.25) brightness(0.92);
+      backdrop-filter: blur(10px) saturate(1.25) brightness(0.92);
+      box-shadow: inset 0 0 130px 24px rgba(255, 46, 151, 0.16);
+    }
+
+    ::selection { background: var(--neon-pink); color: #fff; }
+
+    button, input { font-family: inherit; }
+
+    button { cursor: pointer; }
+
+    :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+    /* ------------------------------------------------------------ app shell */
+    .app-shell {
+      display: flex;
+      align-items: stretch;
+      min-height: 100vh;
+    }
+
+    .main-column {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* --------------------------------------------------------------- sidebar */
+    .sidebar {
+      flex: 0 0 auto;
+      width: 240px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 18px 14px 16px;
+      background-color: rgba(10, 5, 20, 0.45);
+      -webkit-backdrop-filter: blur(22px) saturate(1.4) brightness(0.74);
+      backdrop-filter: blur(22px) saturate(1.4) brightness(0.74);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+      transition: width 0.22s ease;
+      z-index: 110;
+    }
+
+    .sidebar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 4px 4px 18px;
+      border-bottom: 1px solid rgba(255, 46, 151, 0.18);
+      flex: 0 0 auto;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #fff;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      color: var(--neon-cyan);
+      margin-right: 0.45em;
+      animation: markPulse 3.4s ease-in-out infinite;
+    }
+
+    @keyframes markPulse {
+      0%, 88%, 100% { opacity: 1; }
+      90% { opacity: 0.35; }
+      92% { opacity: 1; }
+      94% { opacity: 0.6; }
+    }
+
+    /* -------------------------------------------------------------- buttons */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--neon-cyan);
+      transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .icon-btn svg { width: 18px; height: 18px; }
+
+    .icon-btn:hover {
+      border-color: var(--neon-pink);
+      color: var(--neon-pink);
+      background-color: #2C0E26;
+    }
+
+    .quick-actions .icon-btn.round {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background-color: var(--panel);
+      -webkit-backdrop-filter: var(--blur-glass);
+      backdrop-filter: var(--blur-glass);
+    }
+
+    .quick-actions .icon-btn.round svg { width: 19px; height: 19px; }
+
+    .quick-actions .icon-btn.round.avatar.active {
+      border-color: var(--neon-cyan);
+      color: var(--neon-cyan);
+      box-shadow: 0 0 20px rgba(0, 240, 255, 0.35);
+    }
+
+    /* ----------------------------------------------------------- sidebar nav */
+    .sidebar-nav {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 14px 0 6px;
+    }
+
+    .nav-label {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--label);
+      padding: 4px 12px 10px;
+    }
+
+    .nav-label-spaced { margin-top: 18px; }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 10px 12px;
+      background-color: transparent;
+      border: 1px solid transparent;
+      border-left: 2px solid transparent;
+      border-radius: var(--radius);
+      color: var(--text);
+      font-size: 14.5px;
+      font-weight: 500;
+      text-align: left;
+      white-space: nowrap;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+    }
+
+    .nav-item svg {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+      opacity: 0.78;
+      transition: opacity 0.16s ease, color 0.16s ease;
+    }
+
+    .nav-item:hover { background-color: var(--panel-hover); color: #fff; }
+    .nav-item:hover svg { opacity: 1; color: var(--neon-cyan); }
+
+    .nav-item.active {
+      background-color: #2C0E26;
+      border-color: #5A1C46;
+      border-left-color: var(--neon-pink);
+      color: #fff;
+    }
+
+    .nav-item.active svg { color: var(--neon-pink); opacity: 1; }
+
+    .sidebar-foot {
+      flex: 0 0 auto;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+    }
+
+    .sidebar.collapsed { width: 76px; }
+    .sidebar.collapsed .brand-text,
+    .sidebar.collapsed .nav-label,
+    .sidebar.collapsed .nav-text { display: none; }
+    .sidebar.collapsed .sidebar-head { justify-content: center; padding-bottom: 18px; }
+    .sidebar.collapsed .nav-item {
+      justify-content: center;
+      gap: 0;
+      padding: 11px 0;
+      border-left-width: 0;
+      border-bottom: 2px solid transparent;
+    }
+    .sidebar.collapsed .nav-item.active { border-bottom-color: var(--neon-pink); }
+
+    /* ---------------------------------------------------------------- header */
+    .app-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 16px;
+      padding: 16px 24px;
+      background-color: var(--panel);
+      -webkit-backdrop-filter: var(--blur-glass);
+      backdrop-filter: var(--blur-glass);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .search-bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 900px;
+      margin: 0;
+    }
+
+    .search-input {
+      flex: 1;
+      width: 100%;
+      min-width: 200px;
+      padding: 12px 150px 12px 18px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text);
+      caret-color: var(--neon-pink);
+      font-size: 15px;
+      transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .search-input::placeholder { color: var(--placeholder); }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--neon-cyan);
+      background-color: #050109;
+    }
+
+    .search-btn {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 9px 18px;
+      background-color: var(--accent);
+      border: none;
+      border-radius: 3px;
+      color: var(--accent-ink);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%);
+      transition: background-color 0.2s ease;
+    }
+
+    .search-btn:hover { background-color: var(--accent-hover); }
+
+    .ai-toggle {
+      position: absolute;
+      right: 102px;
+      top: 50%;
+      transform: translateY(-50%);
+      padding: 9px 11px;
+      background-color: transparent;
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      color: var(--neon-cyan);
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      transition: color 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .ai-toggle:hover { color: #fff; border-color: var(--neon-cyan); }
+
+    .ai-toggle[aria-pressed="true"] {
+      background-color: var(--accent);
+      border-color: transparent;
+      color: var(--accent-ink);
+    }
+
+    .quick-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+
+    /* -------------------------------------------------- profile-mode header */
+    /* Profile swaps the search bar for its own actions: Back on the left,
+       Edit Profile on the right of the freed space, icons untouched. */
+    .profile-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .app-header.profile-mode .search-bar { display: none; }
+    .app-header.profile-mode .profile-bar { display: flex; }
+
+    .profile-bar .profile-back,
+    .profile-bar .profile-edit { padding: 8px 15px; min-height: 46px; }
+
+    /* ------------------------------------------------------------ views/grid */
+    /* Author display rules beat the UA's [hidden] rule, so make it explicit. */
+    [hidden] { display: none !important; }
+
+    .view { width: 100%; }
+    .view.hidden { display: none; }
+
+    .browse-view {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    .browse-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .section-title {
+      position: relative;
+      padding-left: 16px;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #fff;
+    }
+
+    .section-title::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.28em;
+      bottom: 0.28em;
+      width: 3px;
+      background-color: var(--neon-pink);
+    }
+
+    .browse-count {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: rgba(18, 9, 36, 0.58);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      text-align: left;
+      color: inherit;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .card:hover { transform: translateY(-2px); border-color: var(--neon-pink); }
+
+    .card-poster {
+      position: relative;
+      aspect-ratio: 2 / 3;
+      display: grid;
+      place-items: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: rgba(154, 138, 191, 0.9);
+      border-bottom: 1px solid var(--muted-a14);
+    }
+
+    .card-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 12px;
+    }
+
+    .card-title { font-size: 14px; font-weight: 600; line-height: 1.3; }
+    .card:hover .card-title { color: var(--neon-cyan); }
+
+    .card-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .empty-state {
+      padding: 40px 0;
+      font-family: var(--mono);
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+    }
+
+    /* --------------------------------------------------------------- profile */
+    .profile-view {
+      width: 100%;
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    .profile-inner { max-width: 1240px; margin: 0 auto; }
+
+    .profile-back,
+    .profile-edit {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .profile-back {
+      background-color: var(--panel-firm-a70);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    .profile-back:hover { color: #fff; border-color: var(--neon-cyan); }
+
+    .profile-back svg { width: 16px; height: 16px; }
+
+    .profile-edit {
+      background-color: var(--accent);
+      border: 1px solid transparent;
+      color: var(--accent-ink);
+    }
+
+    .profile-edit:hover { background-color: var(--accent-hover); }
+    .profile-edit svg { width: 15px; height: 15px; }
+
+    .profile-edit[aria-expanded="true"] {
+      background-color: var(--panel-firm-a70);
+      border-color: var(--accent-hover-a28);
+      color: var(--accent-hover);
+    }
+
+    .profile-hero {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      padding: 26px 28px;
+      overflow: hidden;
+      background-color: var(--panel);
+      -webkit-backdrop-filter: var(--blur-glass);
+      backdrop-filter: var(--blur-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .profile-hero::after {
+      content: "✶";
+      position: absolute;
+      right: 30px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 104px;
+      line-height: 1;
+      color: var(--accent-hover);
+      opacity: 0.08;
+      pointer-events: none;
+    }
+
+    .profile-avatar {
+      flex: 0 0 92px;
+      width: 92px;
+      height: 92px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--accent-hover-a55);
+      color: var(--accent-hover);
+      box-shadow: 0 0 0 4px var(--accent-a12);
+    }
+
+    .profile-avatar svg { width: 42px; height: 42px; }
+    .profile-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+
+    /* The grid centres one child; with a photo the placeholder icon must go,
+       otherwise both children become rows and the avatar grows. */
+    .profile-avatar.has-photo svg,
+    .photo-preview.has-photo svg { display: none; }
+
+    .profile-identity { position: relative; z-index: 1; min-width: 0; }
+
+    .profile-name {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.6px;
+      line-height: 1.15;
+      color: var(--text);
+    }
+
+    .profile-member { margin-top: 4px; font-size: 14px; color: var(--label-soft); }
+
+    /* --------------------------------------------------------------- modals */
+    body.modal-open { overflow: hidden; }
+
+    /* The profile page blurs behind the dialog; the layers live outside
+       .app-shell, so they stay crisp. */
+    body.modal-open .app-shell {
+      filter: blur(7px) brightness(0.55);
+      pointer-events: none;
+      transition: filter 0.28s ease;
+    }
+
+    .modal-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 400;
+      display: grid;
+      place-items: center;
+      padding: 28px 18px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+
+    .modal-layer-stacked { z-index: 500; }
+
+    .modal-scrim {
+      position: fixed;
+      inset: 0;
+      background-color: var(--scrim);
+      -webkit-backdrop-filter: blur(2px);
+      backdrop-filter: blur(2px);
+      animation: scrimIn 0.22s ease both;
+    }
+
+    @keyframes scrimIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes modalIn {
+      from { opacity: 0; transform: translateY(14px) scale(0.985); }
+      to { opacity: 1; transform: none; }
+    }
+    @keyframes stepIn {
+      from { opacity: 0; transform: translateX(9px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .modal {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      width: min(680px, 100%);
+      max-height: calc(100vh - 56px);
+      overflow: hidden;
+      background-color: var(--modal-surface);
+      -webkit-backdrop-filter: blur(26px) saturate(1.45) brightness(0.92);
+      backdrop-filter: blur(26px) saturate(1.45) brightness(0.92);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.55),
+        0 0 0 1px rgba(255, 255, 255, 0.03),
+        0 0 60px var(--accent-a12);
+      animation: modalIn 0.24s cubic-bezier(0.2, 0.8, 0.25, 1) both;
+      transition: transform 0.24s ease, filter 0.24s ease;
+    }
+
+    .modal:focus { outline: none; }
+
+    .modal::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      z-index: 1;
+      background-color: var(--accent);
+      opacity: 0.75;
+    }
+
+    .modal.is-behind {
+      transform: scale(0.97) translateY(-4px);
+      filter: blur(3px) brightness(0.72);
+    }
+
+    /* The stacked layer blurs the dialog underneath so only one reads sharp. */
+    .modal-layer-stacked .modal-scrim {
+      background-color: var(--scrim-stacked);
+      -webkit-backdrop-filter: blur(5px);
+      backdrop-filter: blur(5px);
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 22px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-head-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 0 0 auto;
+    }
+
+    .modal-kicker {
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--label);
+    }
+
+    .modal-title {
+      margin-top: 4px;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.2px;
+      line-height: 1.2;
+      color: var(--text);
+    }
+
+    .modal-close {
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      background-color: transparent;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text-muted);
+      transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .modal-close:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background-color: var(--accent-a12);
+    }
+
+    .modal-close svg { width: 16px; height: 16px; }
+
+    .modal-scroll {
+      flex: 1 1 auto;
+      padding: 14px 22px 4px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 22px 18px;
+      border-top: 1px solid var(--border);
+      background-color: var(--panel-firm-a45);
+    }
+
+    .modal-footnote { font-size: 11.5px; color: var(--text-muted); }
+    .modal-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+
+    .modal-section + .modal-section {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .modal-section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .modal-section-title {
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: var(--text);
+    }
+
+    .modal-section-note { font-size: 11.5px; color: var(--text-muted); }
+
+    .readonly-badge {
+      padding: 2px 8px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--label-soft);
+      white-space: nowrap;
+    }
+
+    /* photo */
+    .photo-row {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .photo-preview {
+      flex: 0 0 64px;
+      width: 64px;
+      height: 64px;
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      border-radius: 50%;
+      background-color: var(--panel-deep);
+      border: 1px solid var(--accent-hover-a55);
+      color: var(--accent-hover);
+      box-shadow: 0 0 0 4px var(--accent-a12);
+    }
+
+    .photo-preview img { width: 100%; height: 100%; object-fit: cover; }
+    .photo-preview svg { width: 30px; height: 30px; }
+
+    .photo-copy { min-width: 0; }
+    .photo-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+    .photo-hint { margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
+    .photo-copy .btn { margin-top: 8px; }
+
+    /* fields */
+    .field-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+
+    .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+    .field-wide { grid-column: 1 / -1; }
+
+    .field-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-soft);
+    }
+
+    .field-input {
+      width: 100%;
+      padding: 10px 12px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      caret-color: var(--accent);
+      font-size: 14px;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .field-input::placeholder { color: var(--placeholder); }
+
+    .field-input:focus {
+      outline: none;
+      border-color: var(--focus);
+      box-shadow: 0 0 0 3px var(--accent-a12);
+    }
+
+    .field-input[aria-invalid="true"] {
+      border-color: var(--danger);
+      box-shadow: 0 0 0 3px rgba(255, 123, 156, 0.12);
+    }
+
+    .field-hint { font-size: 11.5px; line-height: 1.4; color: var(--text-muted); }
+    .field-error { font-size: 11.5px; line-height: 1.4; color: var(--danger); }
+    .field-error:empty { display: none; }
+
+    .input-wrap { position: relative; display: flex; align-items: center; }
+    .input-wrap .field-input { padding-right: 40px; }
+    .input-wrap.has-prefix .field-input { padding-left: 28px; }
+
+    .input-prefix {
+      position: absolute;
+      left: 12px;
+      font-size: 14px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .pw-eye {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      display: grid;
+      place-items: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      background-color: transparent;
+      border: 0;
+      border-radius: 4px;
+      color: var(--text-muted);
+      transition: color 0.16s ease, background-color 0.16s ease;
+    }
+
+    .pw-eye:hover { color: var(--accent-hover); background-color: var(--accent-a12); }
+    .pw-eye svg { width: 16px; height: 16px; }
+
+    /* strength meter */
+    .strength { display: flex; align-items: center; gap: 8px; margin-top: 3px; }
+    .strength-track { display: flex; gap: 4px; flex: 1 1 auto; }
+
+    .strength-seg {
+      height: 4px;
+      flex: 1 1 0;
+      border-radius: 999px;
+      background-color: var(--border);
+      transition: background-color 0.2s ease;
+    }
+
+    .strength-seg.is-weak { background-color: var(--danger); }
+    .strength-seg.is-fair { background-color: #E6B455; }
+    .strength-seg.is-good { background-color: var(--accent-hover); }
+    .strength-seg.is-strong { background-color: var(--success); }
+
+    .strength-label {
+      flex: 0 0 auto;
+      min-width: 74px;
+      text-align: right;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .pw-rules {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      margin-top: 3px;
+      list-style: none;
+    }
+
+    .pw-rules li {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .pw-rules li::before {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background-color: var(--border-strong);
+    }
+
+    .pw-rules li.met { color: var(--text-soft); }
+    .pw-rules li.met::before { background-color: var(--success); }
+
+    /* security + account */
+    .security-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 14px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .security-copy { min-width: 0; }
+
+    .security-mask {
+      margin-top: 3px;
+      font-family: var(--mono);
+      font-size: 15px;
+      letter-spacing: 0.18em;
+      color: var(--text-soft);
+    }
+
+    .security-note { margin-top: 8px; font-size: 11.5px; color: var(--text-muted); }
+
+    .account-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 14px;
+    }
+
+    .account-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .account-icon {
+      flex: 0 0 34px;
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background-color: var(--accent-a12);
+      border: 1px solid var(--accent-hover-a28);
+      color: var(--accent-hover);
+    }
+
+    .account-icon svg { width: 16px; height: 16px; }
+
+    .account-item dt {
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--label);
+    }
+
+    .account-item dd {
+      margin-top: 2px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin-right: 6px;
+      border-radius: 50%;
+      vertical-align: 1px;
+      background-color: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    /* buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 9px 15px;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, opacity 0.16s ease;
+    }
+
+    .btn svg { width: 15px; height: 15px; }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+
+    .btn-primary { background-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover { background-color: var(--accent-hover); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-ghost {
+      background-color: transparent;
+      border-color: var(--border);
+      color: var(--text-muted);
+    }
+
+    .btn-ghost:hover { color: var(--text); border-color: var(--accent); }
+
+    .btn-outline {
+      background-color: var(--accent-a12);
+      border-color: var(--accent-hover-a28);
+      color: var(--accent-hover);
+    }
+
+    .btn-outline:hover { background-color: var(--accent-hover-a22); color: var(--text); }
+
+    .btn:disabled { cursor: not-allowed; }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* password dialog */
+    .password-modal {
+      width: min(440px, 100%);
+      background-color: var(--modal-surface-strong);
+    }
+    .password-body { padding-bottom: 10px; }
+    .pw-step { animation: stepIn 0.22s ease both; }
+
+    .pw-lede { font-size: 13px; line-height: 1.55; color: var(--text-soft); }
+    .pw-fineprint { margin-top: 4px; font-size: 11.5px; line-height: 1.45; color: var(--text-muted); }
+    .pw-step .field { margin-top: 12px; }
+
+    .step-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 3px 9px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--label-soft);
+    }
+
+    .step-badge-ok { border-color: var(--success); color: var(--success); }
+    .pw-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .pw-forgot { margin-top: 12px; text-align: center; }
+
+    .link-btn {
+      padding: 0;
+      background: none;
+      border: 0;
+      color: var(--accent-hover);
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      text-decoration-thickness: 1px;
+    }
+
+    .link-btn:hover { color: var(--text); }
+    .link-btn:disabled { color: var(--text-muted); text-decoration: none; cursor: default; }
+
+    .form-alert {
+      margin-top: 12px;
+      padding: 9px 12px;
+      border-left: 2px solid var(--danger);
+      border-radius: 3px;
+      background-color: rgba(0, 0, 0, 0.24);
+      font-size: 12.5px;
+      line-height: 1.45;
+      color: var(--danger);
+    }
+
+    .form-alert.is-success { border-left-color: var(--success); color: var(--success); }
+
+    .otp-input {
+      width: 100%;
+      padding: 12px 14px;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--text);
+      caret-color: var(--accent);
+      font-family: var(--mono);
+      font-size: 22px;
+      letter-spacing: 0.5em;
+      text-align: center;
+    }
+
+    .otp-input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px var(--accent-a12); }
+    .otp-input[aria-invalid="true"] { border-color: var(--danger); }
+
+    .otp-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .otp-meta .link-btn { font-size: 11.5px; }
+
+    .mock-badge {
+      padding: 3px 7px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .mock-panel {
+      border-top: 1px solid var(--border);
+      padding: 8px 22px;
+      background-color: rgba(0, 0, 0, 0.18);
+    }
+
+    .mock-panel summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 9.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .mock-panel-body {
+      display: grid;
+      gap: 6px;
+      padding: 8px 0 6px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+
+    .mock-panel-body code {
+      font-family: var(--mono);
+      letter-spacing: 0.12em;
+      color: var(--accent-hover);
+    }
+
+    .mock-panel-body .btn { justify-self: start; }
+    .mock-warning { color: var(--text-muted); opacity: 0.85; }
+
+    .pw-success {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 0 20px;
+      text-align: center;
+    }
+
+    .success-mark {
+      display: grid;
+      place-items: center;
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 1px solid var(--success);
+      color: var(--success);
+      box-shadow: 0 0 22px var(--accent-a12);
+    }
+
+    .success-mark svg { width: 24px; height: 24px; }
+    .pw-success h3 { font-size: 17px; font-weight: 700; color: var(--text); }
+    .pw-success p { max-width: 30ch; font-size: 12.5px; line-height: 1.5; color: var(--text-muted); }
+
+    /* toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 26px;
+      z-index: 600;
+      padding: 10px 16px;
+      border: 1px solid var(--border-strong);
+      border-left: 2px solid var(--success);
+      border-radius: 4px;
+      background-color: var(--panel-firm-a88);
+      -webkit-backdrop-filter: var(--blur-glass);
+      backdrop-filter: var(--blur-glass);
+      color: var(--text-soft);
+      font-size: 13px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 12px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+    /* universe */
+    .profile-universe {
+      margin-top: 18px;
+      padding: 22px 24px 24px;
+      background-color: var(--panel);
+      -webkit-backdrop-filter: var(--blur-glass);
+      backdrop-filter: var(--blur-glass);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .profile-universe-head { margin-bottom: 16px; }
+
+    .profile-section-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      color: #fff;
+    }
+
+    .profile-section-sub { margin-top: 4px; font-size: 13px; color: var(--text-muted); }
+
+    .profile-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      list-style: none;
+    }
+
+    .profile-stat {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 16px;
+      overflow: hidden;
+      background-color: var(--panel-inset);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+    }
+
+    .profile-stat::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 14px;
+      bottom: 14px;
+      width: 2px;
+      background-color: var(--accent);
+      opacity: 0.7;
+    }
+
+    .profile-stat:nth-child(2)::after { background-color: var(--neon-cyan); }
+
+    .profile-stat-icon {
+      flex: 0 0 38px;
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background-color: var(--accent-a12);
+      border: 1px solid var(--accent-hover-a28);
+      color: var(--accent-hover);
+    }
+
+    .profile-stat:nth-child(2) .profile-stat-icon {
+      background-color: var(--muted-a12);
+      border-color: var(--border-strong);
+      color: var(--neon-cyan);
+    }
+
+    .profile-stat-icon svg { width: 19px; height: 19px; }
+
+    .profile-stat-copy { display: flex; flex-direction: column; min-width: 0; }
+
+    .profile-stat-value {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      line-height: 1.1;
+      color: var(--text);
+    }
+
+    .profile-stat-label { margin-top: 2px; font-size: 12px; color: var(--text-muted); }
+
+    /* collections */
+    .profile-collections-title {
+      margin: 22px 0 12px;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--label);
+    }
+
+    .profile-collection-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .profile-collection {
+      --profile-tile-accent: var(--neon-pink-hot);
+      --profile-tile-tint: var(--accent-a12);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background-color: var(--panel-firm-a55);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      transition: border-color 0.18s ease, transform 0.18s ease;
+    }
+
+    .profile-collection[data-collection="music"],
+    .profile-collection[data-collection="books"] {
+      --profile-tile-accent: var(--neon-cyan);
+      --profile-tile-tint: var(--muted-a12);
+    }
+
+    .profile-collection:hover {
+      border-color: var(--profile-tile-accent);
+      transform: translateY(-2px);
+    }
+
+    .profile-collection-art {
+      position: relative;
+      display: grid;
+      place-items: center;
+      aspect-ratio: 16 / 9;
+      overflow: hidden;
+      background-color: var(--profile-tile-tint);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .profile-collection-art::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 2px;
+      background-color: var(--profile-tile-accent);
+      opacity: 0.65;
+    }
+
+    .profile-collection-mark {
+      display: grid;
+      place-items: center;
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background-color: var(--panel-firm-a70);
+      border: 1px solid var(--profile-tile-accent);
+      color: var(--profile-tile-accent);
+    }
+
+    .profile-collection-mark svg { width: 24px; height: 24px; }
+
+    .profile-collection-ghost {
+      position: absolute;
+      right: 10px;
+      bottom: -10px;
+      font-size: 64px;
+      font-weight: 800;
+      line-height: 1;
+      letter-spacing: -2px;
+      color: var(--text);
+      opacity: 0.06;
+      pointer-events: none;
+    }
+
+    .profile-collection-body {
+      display: flex;
+      flex: 1 1 auto;
+      flex-direction: column;
+      gap: 3px;
+      padding: 14px 16px 15px;
+    }
+
+    .profile-collection-title { font-size: 15px; font-weight: 600; line-height: 1.3; color: var(--text); }
+    .profile-collection-count { font-size: 12.5px; color: var(--text-muted); }
+
+    .profile-collection-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      align-self: flex-start;
+      margin-top: auto;
+      padding: 10px 0 0;
+      background: none;
+      border: 0;
+      color: var(--text-soft);
+      font-size: 12.5px;
+      font-weight: 600;
+      opacity: 0.8;
+      cursor: default;
+    }
+
+    .profile-collection-link svg { width: 13px; height: 13px; color: var(--profile-tile-accent); }
+
+    /* ------------------------------------------------------------ responsive */
+    @media (max-width: 1180px) {
+      .profile-collection-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 900px) {
+      .profile-view, .browse-view { padding: 18px; }
+      .profile-hero { gap: 16px; padding: 20px; }
+      .profile-avatar { flex-basis: 72px; width: 72px; height: 72px; }
+      .profile-avatar svg { width: 32px; height: 32px; }
+      .profile-name { font-size: 26px; }
+      .profile-stats { grid-template-columns: minmax(0, 1fr); }
+      .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 640px) {
+      /* Keep the header inside the viewport: let the input shrink and tighten
+         the two absolutely positioned controls before anything wraps. */
+      .search-input { min-width: 0; padding: 11px 134px 11px 14px; }
+      .ai-toggle { right: 94px; padding: 8px 9px; }
+      .search-btn { right: 5px; padding: 9px 12px; }
+
+      .profile-collection-grid { grid-template-columns: minmax(0, 1fr); }
+      .profile-collection { flex-direction: row; }
+      .profile-collection-art {
+        flex: 0 0 112px;
+        min-height: 112px;
+        aspect-ratio: auto;
+        border-bottom: 0;
+        border-right: 1px solid var(--border);
+      }
+      .profile-collection-art::before { inset: 0 auto 0 0; width: 2px; height: auto; }
+      .profile-collection-mark { width: 44px; height: 44px; }
+      .profile-collection-mark svg { width: 20px; height: 20px; }
+      .profile-collection-ghost { right: 6px; bottom: -6px; font-size: 48px; }
+      .profile-collection-body { padding: 12px 14px 13px; }
+      .profile-universe { padding: 18px 16px; }
+      .app-header { gap: 12px; padding: 12px 16px; }
+
+      /* Modals: tighter chrome, one field per row. */
+      .modal-layer { padding: 14px 12px; }
+      .modal { max-height: calc(100vh - 28px); }
+      .modal-head { padding: 16px 16px 12px; }
+      .modal-scroll { padding: 14px 16px 4px; }
+      .modal-foot { padding: 12px 16px 14px; flex-wrap: wrap; }
+      .field-grid, .account-grid { grid-template-columns: minmax(0, 1fr); }
+      .photo-row { align-items: flex-start; }
+      .mock-panel { padding: 8px 16px; }
+    }
+
+    @media (max-width: 560px) {
+      /* No single row can hold the bar, the AI/Search pair and the two round
+         buttons. Give the search its own full-width row so nothing is clipped
+         and the icon cluster never moves. */
+      .app-header { flex-wrap: wrap; row-gap: 10px; }
+      .quick-actions { order: 1; margin-left: auto; }
+      .search-bar { order: 2; flex: 1 0 100%; max-width: none; }
+    }
+
+    @media (max-width: 430px) {
+      /* Profile mode: the Edit label folds to its pencil so Back, Edit, bell
+         and avatar all keep their place on one row. */
+      .profile-bar .profile-back,
+      .profile-bar .profile-edit { padding: 7px 11px; font-size: 12.5px; }
+      .profile-bar #editProfileLabel { display: none; }
+    }
+
+    @media (max-width: 460px) {
+      .modal-layer { padding: 8px; }
+      .modal { max-height: calc(100vh - 16px); border-radius: 8px; }
+      .modal-foot { flex-direction: column; align-items: stretch; }
+      .modal-actions { width: 100%; }
+      .modal-actions .btn { flex: 1; }
+      .security-row { flex-direction: column; align-items: stretch; }
+      .security-row .btn { width: 100%; }
+      .photo-preview { flex-basis: 52px; width: 52px; height: 52px; }
+      .otp-meta { flex-direction: column; align-items: flex-start; gap: 4px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .brand-mark { animation: none; }
+      .profile-collection, .profile-back, .profile-edit, .card { transition: none; }
+      .profile-collection:hover, .card:hover { transform: none; }
+      .modal, .modal-scrim, .pw-step, .spinner, .toast { animation: none; transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- The shell is outside the view container: switching to Profile cannot
+       take the search bar or the icon cluster out of the header. -->
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Sidebar">
+      <div class="sidebar-head">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">✶</span>
+          <span class="brand-text">Van Gogh</span>
+        </div>
+        <button type="button" class="icon-btn" id="sidebarToggle" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M9 4v16" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="Main navigation">
+        <p class="nav-label">Menu</p>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Trending Movies">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5 9.5V21h14V9.5" />
+          </svg>
+          <span class="nav-text">Home</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Trending Music">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+          <span class="nav-text">Music</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Trending Movies">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="M7 4v16M17 4v16M2 9h5M2 15h5M17 9h5M17 15h5" />
+          </svg>
+          <span class="nav-text">Movies</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Trending Books">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+          </svg>
+          <span class="nav-text">Books</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Trending Games">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="6" width="20" height="12" rx="4" />
+            <path d="M6.5 12h4M8.5 10v4" />
+            <path d="M16 10.5h.01M18.5 13.5h.01" />
+          </svg>
+          <span class="nav-text">Games</span>
+        </button>
+
+        <p class="nav-label nav-label-spaced">Library</p>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="My Lists">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 6h13M8 12h13M8 18h13" />
+            <path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01" />
+          </svg>
+          <span class="nav-text">My Lists</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="browse" data-label="Favorites">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.6 8.8-8.6a5.5 5.5 0 0 0 0-7.8z" />
+          </svg>
+          <span class="nav-text">Favorites</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <button type="button" class="nav-item" data-view="browse" data-label="Settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+          <span class="nav-text">Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="app-header">
+        <div class="search-bar">
+          <input type="text" id="searchInput" class="search-input" placeholder="Search movies, books, music, games…" />
+          <button type="button" id="aiToggle" class="ai-toggle" aria-pressed="false" aria-label="AI recommendations" title="AI recommendations off">AI</button>
+          <button type="button" id="searchBtn" class="search-btn">Search</button>
+        </div>
+
+        <div class="profile-bar" id="profileBar">
+          <button type="button" class="profile-back" id="profileBack">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m12 19-7-7 7-7" />
+              <path d="M19 12H5" />
+            </svg>
+            Back
+          </button>
+
+          <button type="button" class="profile-edit" id="editProfile" aria-haspopup="dialog" aria-controls="editProfileModal" title="Edit profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9" />
+              <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+            </svg>
+            <span id="editProfileLabel">Edit Profile</span>
+          </button>
+        </div>
+
+        <div class="quick-actions">
+          <button type="button" class="icon-btn round" aria-label="Notifications" title="Notifications (coming soon)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+            </svg>
+          </button>
+          <button type="button" class="icon-btn round avatar active" id="profileBtn" aria-label="Profile" aria-current="page" title="Profile">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="8" r="4" />
+              <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <!-- ----------------------------------------------------------------- browse -->
+        <section class="view browse-view hidden" id="browseView" aria-live="polite">
+          <div class="browse-head">
+            <h1 class="section-title" id="browseTitle">Trending Movies</h1>
+            <span class="browse-count" id="browseCount">8 results</span>
+          </div>
+
+          <div class="card-grid" id="cardGrid">
+            <button type="button" class="card" data-title="Blade Runner 2049">
+              <span class="card-poster" style="background: linear-gradient(160deg, #1b0f33, #0a0512);">2049</span>
+              <span class="card-info"><span class="card-title">Blade Runner 2049</span><span class="card-meta">2017 · Sci-Fi</span></span>
+            </button>
+            <button type="button" class="card" data-title="Dune: Part Two">
+              <span class="card-poster" style="background: linear-gradient(160deg, #2c1a10, #0d0705);">DUNE</span>
+              <span class="card-info"><span class="card-title">Dune: Part Two</span><span class="card-meta">2024 · Sci-Fi</span></span>
+            </button>
+            <button type="button" class="card" data-title="Interstellar">
+              <span class="card-poster" style="background: linear-gradient(160deg, #0a1c2e, #04060d);">SPACE</span>
+              <span class="card-info"><span class="card-title">Interstellar</span><span class="card-meta">2014 · Sci-Fi</span></span>
+            </button>
+            <button type="button" class="card" data-title="Arrival">
+              <span class="card-poster" style="background: linear-gradient(160deg, #1a1a2e, #06060c);">ARRIVAL</span>
+              <span class="card-info"><span class="card-title">Arrival</span><span class="card-meta">2016 · Sci-Fi</span></span>
+            </button>
+            <button type="button" class="card" data-title="The Batman">
+              <span class="card-poster" style="background: linear-gradient(160deg, #25060f, #080204);">BAT</span>
+              <span class="card-info"><span class="card-title">The Batman</span><span class="card-meta">2022 · Crime</span></span>
+            </button>
+            <button type="button" class="card" data-title="Sicario">
+              <span class="card-poster" style="background: linear-gradient(160deg, #2b1b09, #0a0603);">SICARIO</span>
+              <span class="card-info"><span class="card-title">Sicario</span><span class="card-meta">2015 · Thriller</span></span>
+            </button>
+            <button type="button" class="card" data-title="Heat">
+              <span class="card-poster" style="background: linear-gradient(160deg, #0c1a20, #03080a);">HEAT</span>
+              <span class="card-info"><span class="card-title">Heat</span><span class="card-meta">1995 · Crime</span></span>
+            </button>
+            <button type="button" class="card" data-title="Moon">
+              <span class="card-poster" style="background: linear-gradient(160deg, #141726, #05060a);">MOON</span>
+              <span class="card-info"><span class="card-title">Moon</span><span class="card-meta">2009 · Sci-Fi</span></span>
+            </button>
+          </div>
+
+          <p class="empty-state" id="emptyState" hidden>No titles match that search.</p>
+        </section>
+
+        <!-- ---------------------------------------------------------------- profile -->
+        <section class="view profile-view" id="profileView" aria-labelledby="profileName">
+          <div class="profile-inner">
+            <header class="profile-hero">
+              <div class="profile-avatar" aria-hidden="true">
+                <img id="profileAvatarImg" alt="" hidden />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+                </svg>
+              </div>
+              <div class="profile-identity">
+                <h1 class="profile-name" id="profileName">John</h1>
+                <p class="profile-member" id="profileMember">Member since March 14, 2024</p>
+              </div>
+            </header>
+
+            <section class="profile-universe" aria-labelledby="universeTitle">
+              <header class="profile-universe-head">
+                <h2 class="profile-section-title" id="universeTitle">My Entertainment Universe</h2>
+                <p class="profile-section-sub">The stories, songs and worlds you keep close.</p>
+              </header>
+
+              <ul class="profile-stats">
+                <li class="profile-stat">
+                  <span class="profile-stat-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.6 8.8-8.6a5.5 5.5 0 0 0 0-7.8z" />
+                    </svg>
+                  </span>
+                  <span class="profile-stat-copy">
+                    <span class="profile-stat-value">230</span>
+                    <span class="profile-stat-label">Favorite</span>
+                  </span>
+                </li>
+
+                <li class="profile-stat">
+                  <span class="profile-stat-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15V6" />
+                      <path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
+                      <path d="M12 12H3" />
+                      <path d="M16 6H3" />
+                      <path d="M12 18H3" />
+                    </svg>
+                  </span>
+                  <span class="profile-stat-copy">
+                    <span class="profile-stat-value">12</span>
+                    <span class="profile-stat-label">Total Playlist</span>
+                  </span>
+                </li>
+
+                <li class="profile-stat">
+                  <span class="profile-stat-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                    </svg>
+                  </span>
+                  <span class="profile-stat-copy">
+                    <span class="profile-stat-value">1,034</span>
+                    <span class="profile-stat-label">Entertainment Action</span>
+                  </span>
+                </li>
+              </ul>
+
+              <h3 class="profile-collections-title">Collections</h3>
+
+              <div class="profile-collection-grid" id="profileCollections">
+                <article class="profile-collection" data-collection="movies">
+                  <div class="profile-collection-art" aria-hidden="true">
+                    <span class="profile-collection-ghost">112</span>
+                    <span class="profile-collection-mark">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="3" width="20" height="18" rx="2" />
+                        <path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="profile-collection-body">
+                    <h4 class="profile-collection-title">Movies Collection</h4>
+                    <p class="profile-collection-count">112 items</p>
+                    <button type="button" class="profile-collection-link" disabled title="Collections are a preview for now">
+                      View collection
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14" />
+                        <path d="m12 5 7 7-7 7" />
+                      </svg>
+                    </button>
+                  </div>
+                </article>
+
+                <article class="profile-collection" data-collection="music">
+                  <div class="profile-collection-art" aria-hidden="true">
+                    <span class="profile-collection-ghost">45</span>
+                    <span class="profile-collection-mark">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18V5l12-2v13" />
+                        <circle cx="6" cy="18" r="3" />
+                        <circle cx="18" cy="16" r="3" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="profile-collection-body">
+                    <h4 class="profile-collection-title">Music Collection</h4>
+                    <p class="profile-collection-count">45 items</p>
+                    <button type="button" class="profile-collection-link" disabled title="Collections are a preview for now">
+                      View collection
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14" />
+                        <path d="m12 5 7 7-7 7" />
+                      </svg>
+                    </button>
+                  </div>
+                </article>
+
+                <article class="profile-collection" data-collection="tv">
+                  <div class="profile-collection-art" aria-hidden="true">
+                    <span class="profile-collection-ghost">50</span>
+                    <span class="profile-collection-mark">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <rect x="2" y="7" width="20" height="15" rx="2" />
+                        <path d="m17 2-5 5-5-5" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="profile-collection-body">
+                    <h4 class="profile-collection-title">TV Shows Collection</h4>
+                    <p class="profile-collection-count">50 items</p>
+                    <button type="button" class="profile-collection-link" disabled title="Collections are a preview for now">
+                      View collection
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14" />
+                        <path d="m12 5 7 7-7 7" />
+                      </svg>
+                    </button>
+                  </div>
+                </article>
+
+                <article class="profile-collection" data-collection="books">
+                  <div class="profile-collection-art" aria-hidden="true">
+                    <span class="profile-collection-ghost">94</span>
+                    <span class="profile-collection-mark">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+                      </svg>
+                    </span>
+                  </div>
+                  <div class="profile-collection-body">
+                    <h4 class="profile-collection-title">Books Collection</h4>
+                    <p class="profile-collection-count">94 items</p>
+                    <button type="button" class="profile-collection-link" disabled title="Collections are a preview for now">
+                      View collection
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14" />
+                        <path d="m12 5 7 7-7 7" />
+                      </svg>
+                    </button>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ======================= Edit Profile modal (prototype) ======================= -->
+  <div class="modal-layer" id="editProfileModal" hidden>
+    <div class="modal-scrim" data-close="edit"></div>
+
+    <div class="modal" id="editProfileDialog" role="dialog" aria-modal="true" aria-labelledby="editProfileTitle" tabindex="-1">
+      <header class="modal-head">
+        <div>
+          <p class="modal-kicker">Account</p>
+          <h2 class="modal-title" id="editProfileTitle">Edit Profile</h2>
+        </div>
+        <button type="button" class="modal-close" data-close="edit" aria-label="Close edit profile">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="modal-scroll">
+        <form id="editProfileForm" novalidate>
+          <section class="modal-section" aria-labelledby="personalTitle">
+            <div class="modal-section-head">
+              <h3 class="modal-section-title" id="personalTitle">Personal information</h3>
+              <span class="modal-section-note">Shown on your profile</span>
+            </div>
+
+            <div class="photo-row">
+              <div class="photo-preview">
+                <img id="editPhotoImg" alt="" hidden />
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21v-1a8 8 0 0 1 16 0v1" />
+                </svg>
+              </div>
+              <div class="photo-copy">
+                <p class="photo-title">Profile photo</p>
+                <p class="photo-hint">JPG or PNG, up to 2 MB. The prototype keeps the file in this tab only.</p>
+                <button type="button" class="btn btn-ghost btn-sm" id="changePhotoBtn">Change photo</button>
+                <input type="file" id="photoInput" accept="image/*" hidden />
+              </div>
+            </div>
+
+            <div class="field-grid">
+              <label class="field">
+                <span class="field-label">Display name</span>
+                <input class="field-input" id="editDisplayName" name="displayName" type="text" maxlength="48" autocomplete="name" aria-describedby="editDisplayNameError" />
+                <span class="field-error" id="editDisplayNameError"></span>
+              </label>
+
+              <label class="field">
+                <span class="field-label">Username</span>
+                <div class="input-wrap has-prefix">
+                  <span class="input-prefix" aria-hidden="true">@</span>
+                  <input class="field-input" id="editUsername" name="username" type="text" maxlength="24" autocomplete="username" spellcheck="false" aria-describedby="editUsernameError" />
+                </div>
+                <span class="field-error" id="editUsernameError"></span>
+              </label>
+
+              <label class="field field-wide">
+                <span class="field-label">Email address</span>
+                <input class="field-input" id="editEmail" name="email" type="email" maxlength="120" autocomplete="email" aria-describedby="editEmailHint editEmailError" />
+                <span class="field-hint" id="editEmailHint">Used for sign-in and account recovery.</span>
+                <span class="field-error" id="editEmailError"></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="modal-section" aria-labelledby="securityTitle">
+            <div class="modal-section-head">
+              <h3 class="modal-section-title" id="securityTitle">Security</h3>
+            </div>
+
+            <div class="security-row">
+              <div class="security-copy">
+                <p class="field-label">Password</p>
+                <p class="security-mask" id="securityMask" aria-label="Password is set">••••••••••</p>
+              </div>
+              <button type="button" class="btn btn-outline" id="changePasswordBtn">Change password</button>
+            </div>
+            <p class="security-note" id="securityNote">Passwords are never shown. Verification runs against the mock backend.</p>
+          </section>
+
+          <section class="modal-section" aria-labelledby="accountTitle">
+            <div class="modal-section-head">
+              <h3 class="modal-section-title" id="accountTitle">Account information</h3>
+              <span class="readonly-badge">Read-only</span>
+            </div>
+
+            <dl class="account-grid">
+              <div class="account-item">
+                <span class="account-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="5" width="18" height="16" rx="2" />
+                    <path d="M16 3v4M8 3v4M3 11h18" />
+                  </svg>
+                </span>
+                <div>
+                  <dt>Member since</dt>
+                  <dd id="accountCreatedAt">—</dd>
+                </div>
+              </div>
+
+              <div class="account-item">
+                <span class="account-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                </span>
+                <div>
+                  <dt>Account status</dt>
+                  <dd><span class="status-dot" aria-hidden="true"></span><span id="accountStatus">Active</span></dd>
+                </div>
+              </div>
+            </dl>
+          </section>
+        </form>
+      </div>
+
+      <footer class="modal-foot">
+        <p class="modal-footnote">Prototype · saved to this tab only.</p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-ghost" data-close="edit">Cancel</button>
+          <button type="button" class="btn btn-primary" id="saveProfileBtn">Save changes</button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ====================== Change password (secondary modal) ====================== -->
+  <div class="modal-layer modal-layer-stacked" id="passwordModal" hidden>
+    <div class="modal-scrim" data-close="password"></div>
+
+    <div class="modal password-modal" id="passwordDialog" role="dialog" aria-modal="true" aria-labelledby="passwordTitle" tabindex="-1">
+      <header class="modal-head">
+        <div>
+          <p class="modal-kicker">Security</p>
+          <h2 class="modal-title" id="passwordTitle">Change password</h2>
+        </div>
+        <div class="modal-head-actions">
+          <span class="mock-badge" title="This prototype never talks to a real auth server">Mock auth</span>
+          <button type="button" class="modal-close" data-close="password" aria-label="Close change password">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 6 6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="modal-scroll password-body">
+        <!-- Flow A: current password is available -->
+        <section class="pw-step" data-pw-step="verify">
+          <p class="pw-lede">Confirm your current password, then choose a new one.</p>
+
+          <form id="passwordForm" novalidate>
+            <input type="text" name="username" autocomplete="username" value="john" hidden readonly />
+            <label class="field">
+              <span class="field-label">Current password</span>
+              <div class="input-wrap">
+                <input class="field-input" id="currentPassword" type="password" autocomplete="current-password" aria-describedby="currentPasswordError" />
+                <button type="button" class="pw-eye" data-eye="currentPassword" aria-label="Show current password" aria-pressed="false" title="Show password">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              <span class="field-error" id="currentPasswordError"></span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">New password</span>
+              <div class="input-wrap">
+                <input class="field-input" id="newPassword" type="password" autocomplete="new-password" aria-describedby="strengthLabel passwordRules newPasswordError" />
+                <button type="button" class="pw-eye" data-eye="newPassword" aria-label="Show new password" aria-pressed="false" title="Show password">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              <div class="strength">
+                <span class="strength-track" id="strengthTrack" aria-hidden="true">
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                </span>
+                <span class="strength-label" id="strengthLabel" aria-live="polite">Enter a password</span>
+              </div>
+              <ul class="pw-rules" id="passwordRules">
+                <li>10+ characters</li>
+                <li>Upper &amp; lower case</li>
+                <li>A number</li>
+                <li>A symbol</li>
+              </ul>
+              <span class="field-error" id="newPasswordError"></span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">Confirm new password</span>
+              <div class="input-wrap">
+                <input class="field-input" id="confirmPassword" type="password" autocomplete="new-password" aria-describedby="confirmPasswordError" />
+                <button type="button" class="pw-eye" data-eye="confirmPassword" aria-label="Show confirmation" aria-pressed="false" title="Show password">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              <span class="field-error" id="confirmPasswordError"></span>
+            </label>
+
+            <p class="form-alert" id="passwordAlert" role="alert" hidden></p>
+
+            <div class="pw-actions">
+              <button type="button" class="btn btn-ghost" data-close="password">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="savePasswordBtn">Save new password</button>
+            </div>
+
+            <p class="pw-forgot">
+              <button type="button" class="link-btn" id="forgotPasswordBtn">Forgot current password?</button>
+            </p>
+          </form>
+        </section>
+
+        <!-- Flow B: OTP verification -->
+        <section class="pw-step" data-pw-step="otp" hidden>
+          <span class="step-badge">Email verification</span>
+          <p class="pw-lede">Enter the 6-digit code sent to <strong id="otpEmailMasked">—</strong>.</p>
+          <p class="pw-fineprint">If the address is registered, the code arrives shortly. It expires after 5 minutes.</p>
+
+          <form id="otpForm" novalidate>
+            <label class="field">
+              <span class="field-label">One-time code</span>
+              <input class="otp-input" id="otpInput" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" placeholder="••••••" aria-describedby="otpError" />
+              <span class="field-error" id="otpError"></span>
+            </label>
+
+            <div class="otp-meta">
+              <span id="otpExpiry">Expires in 05:00</span>
+              <button type="button" class="link-btn" id="resendOtpBtn" disabled>Resend in 45s</button>
+            </div>
+
+            <p class="form-alert" id="otpAlert" role="alert" hidden></p>
+
+            <div class="pw-actions">
+              <button type="button" class="btn btn-ghost" id="otpBackBtn">Back</button>
+              <button type="submit" class="btn btn-primary" id="verifyOtpBtn">Verify code</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Verified: choose the new password -->
+        <section class="pw-step" data-pw-step="reset" hidden>
+          <span class="step-badge step-badge-ok">Email verified</span>
+          <p class="pw-lede">Choose a new password. It replaces the old one as soon as you save.</p>
+
+          <form id="resetPasswordForm" novalidate>
+            <input type="text" name="username" autocomplete="username" value="john" hidden readonly />
+            <label class="field">
+              <span class="field-label">New password</span>
+              <div class="input-wrap">
+                <input class="field-input" id="resetNewPassword" type="password" autocomplete="new-password" aria-describedby="resetStrengthLabel resetPasswordRules resetNewPasswordError" />
+                <button type="button" class="pw-eye" data-eye="resetNewPassword" aria-label="Show new password" aria-pressed="false" title="Show password">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              <div class="strength">
+                <span class="strength-track" id="resetStrengthTrack" aria-hidden="true">
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                  <span class="strength-seg"></span>
+                </span>
+                <span class="strength-label" id="resetStrengthLabel" aria-live="polite">Enter a password</span>
+              </div>
+              <ul class="pw-rules" id="resetPasswordRules">
+                <li>10+ characters</li>
+                <li>Upper &amp; lower case</li>
+                <li>A number</li>
+                <li>A symbol</li>
+              </ul>
+              <span class="field-error" id="resetNewPasswordError"></span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">Confirm new password</span>
+              <div class="input-wrap">
+                <input class="field-input" id="resetConfirmPassword" type="password" autocomplete="new-password" aria-describedby="resetConfirmPasswordError" />
+                <button type="button" class="pw-eye" data-eye="resetConfirmPassword" aria-label="Show confirmation" aria-pressed="false" title="Show password">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                </button>
+              </div>
+              <span class="field-error" id="resetConfirmPasswordError"></span>
+            </label>
+
+            <p class="form-alert" id="resetPasswordAlert" role="alert" hidden></p>
+
+            <div class="pw-actions">
+              <button type="button" class="btn btn-ghost" data-close="password">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="resetPasswordBtn">Reset password</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Success -->
+        <section class="pw-step pw-success" data-pw-step="done" hidden>
+          <span class="success-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m20 6-11 11-5-5" />
+            </svg>
+          </span>
+          <h3>Password updated</h3>
+          <p id="passwordDoneNote">The new password is stored as a hash in this tab's mock account.</p>
+          <button type="button" class="btn btn-primary" data-close="password">Done</button>
+        </section>
+      </div>
+
+      <details class="mock-panel">
+        <summary>Prototype test data (mock auth)</summary>
+        <div class="mock-panel-body">
+          <p>No request leaves this page. The mock backend keeps PBKDF2 hashes only and generates each OTP at request time.</p>
+          <p>Mock inbox: <code id="mockInboxValue">no code requested yet</code></p>
+          <button type="button" class="btn btn-ghost btn-sm" id="fillFixtureBtn">Fill current password with fixture</button>
+          <p class="mock-warning">Test data, not a stored credential: it is written straight into the masked input and stops matching once the password changes.</p>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      var browseView = document.getElementById("browseView");
+      var profileView = document.getElementById("profileView");
+      var appHeader = document.querySelector(".app-header");
+      var profileBtn = document.getElementById("profileBtn");
+      var navItems = Array.prototype.slice.call(document.querySelectorAll(".sidebar-nav .nav-item"));
+      var searchInput = document.getElementById("searchInput");
+      var aiToggle = document.getElementById("aiToggle");
+      var browseTitle = document.getElementById("browseTitle");
+      var browseCount = document.getElementById("browseCount");
+      var cards = Array.prototype.slice.call(document.querySelectorAll("#cardGrid .card"));
+      var emptyState = document.getElementById("emptyState");
+      var editProfile = document.getElementById("editProfile");
+      var sidebar = document.getElementById("sidebar");
+      var sidebarToggle = document.getElementById("sidebarToggle");
+
+      /* Modal elements (the two dialogs live outside .app-shell) */
+      var editLayer = document.getElementById("editProfileModal");
+      var editDialog = document.getElementById("editProfileDialog");
+      var passwordLayer = document.getElementById("passwordModal");
+      var passwordDialog = document.getElementById("passwordDialog");
+      var changePasswordBtn = document.getElementById("changePasswordBtn");
+      var toast = document.getElementById("toast");
+      var toastTimer = null;
+
+      function setActiveNav(button) {
+        navItems.forEach(function (item) {
+          var on = item === button;
+          item.classList.toggle("active", on);
+          if (on) item.setAttribute("aria-current", "page");
+          else item.removeAttribute("aria-current");
+        });
+      }
+
+      function showView(name, navButton) {
+        var profile = name === "profile";
+        appHeader.classList.toggle("profile-mode", profile);
+        browseView.classList.toggle("hidden", profile);
+        profileView.classList.toggle("hidden", !profile);
+        profileBtn.classList.toggle("active", profile);
+        if (profile) profileBtn.setAttribute("aria-current", "page");
+        else profileBtn.removeAttribute("aria-current");
+        if (profile) setActiveNav(null);
+        else setActiveNav(navButton || null);
+        window.scrollTo(0, 0);
+      }
+
+      function openProfile() {
+        showView("profile");
+      }
+
+      navItems.forEach(function (item) {
+        item.addEventListener("click", function () {
+          browseTitle.textContent = item.getAttribute("data-label") || "Browse";
+          showView("browse", item);
+        });
+      });
+
+      profileBtn.addEventListener("click", openProfile);
+
+      /* ===================== Mock auth + profile backend =====================
+         PROTOTYPE ONLY. This object stands in for the server API. The UI below
+         calls these methods and never reads the mock state directly, so a real
+         backend can replace this object without touching the modal code.
+
+         Even in the mock:
+           - no password or OTP is stored in plaintext (PBKDF2 / SHA-256 only);
+           - OTPs are generated with crypto.getRandomValues at request time,
+             expire after 5 minutes, allow 5 attempts and 45s between sends;
+           - a password reset requires an OTP-verified session.
+         A production backend must use Argon2id/bcrypt, an email provider, and
+         must never return the code in the API response.
+      */
+      var MockAuth = (function () {
+        var PBKDF2_ITERATIONS = 150000;
+        var OTP_TTL_MS = 5 * 60 * 1000;
+        var OTP_RESEND_MS = 45 * 1000;
+        var OTP_MAX_ATTEMPTS = 5;
+        var RESET_SESSION_MS = 10 * 60 * 1000;
+
+        var encoder = new TextEncoder();
+
+        function randomBytes(length) {
+          var bytes = new Uint8Array(length);
+          crypto.getRandomValues(bytes);
+          return bytes;
+        }
+
+        function base64(bytes) {
+          var binary = "";
+          for (var i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+          return btoa(binary);
+        }
+
+        function constantTimeEqual(a, b) {
+          if (a.length !== b.length) return false;
+          var diff = 0;
+          for (var i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+          return diff === 0;
+        }
+
+        function derive(password, salt) {
+          return crypto.subtle
+            .importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveBits"])
+            .then(function (key) {
+              return crypto.subtle.deriveBits(
+                { name: "PBKDF2", hash: "SHA-256", salt: salt, iterations: PBKDF2_ITERATIONS },
+                key,
+                256
+              );
+            })
+            .then(function (bits) { return base64(new Uint8Array(bits)); });
+        }
+
+        function digest(value) {
+          return crypto.subtle
+            .digest("SHA-256", encoder.encode(value))
+            .then(function (bits) { return base64(new Uint8Array(bits)); });
+        }
+
+        function later(ms, value) {
+          return new Promise(function (resolve) {
+            setTimeout(function () { resolve(value); }, ms);
+          });
+        }
+
+        /* created_at is the registration timestamp the backend would return; it
+           is never replaced with the current date. */
+        var account = {
+          id: "usr_mock_001",
+          displayName: "John",
+          username: "john",
+          email: "john@example.com",
+          createdAt: "2024-03-14T09:21:00Z",
+          status: "Active",
+          photo: null,
+          salt: randomBytes(16),
+          passwordHash: null
+        };
+
+        /* Test fixture for this page only — not a stored credential. Only its
+           PBKDF2 digest is kept; the value is never rendered as text. */
+        var FIXTURE_PASSWORD = "Vangogh!Starry24";
+
+        var pendingOtp = null;
+        var resetSession = null;
+        var resendNotBefore = 0;
+
+        var ready = derive(FIXTURE_PASSWORD, account.salt).then(function (hash) {
+          account.passwordHash = hash;
+          return true;
+        });
+
+        function generateCode() {
+          var buffer = new Uint32Array(1);
+          crypto.getRandomValues(buffer);
+          return String(buffer[0] % 1000000).padStart(6, "0");
+        }
+
+        function maskEmail(email) {
+          var parts = String(email).split("@");
+          var local = parts[0] || "";
+          var domain = parts[1] || "";
+          var dot = domain.lastIndexOf(".");
+          var tld = dot > -1 ? domain.slice(dot) : "";
+          return (local.charAt(0) || "•") + "•••@" + (domain.charAt(0) || "•") + "••••••" + tld;
+        }
+
+        function publicAccount() {
+          return {
+            displayName: account.displayName,
+            username: account.username,
+            email: account.email,
+            createdAt: account.createdAt,
+            status: account.status,
+            photo: account.photo
+          };
+        }
+
+        return {
+          ready: function () { return ready; },
+          getAccount: publicAccount,
+          getFixturePassword: function () { return FIXTURE_PASSWORD; },
+          timing: {
+            otpTtlMs: OTP_TTL_MS,
+            otpResendMs: OTP_RESEND_MS,
+            otpMaxAttempts: OTP_MAX_ATTEMPTS
+          },
+
+          updateProfile: function (changes) {
+            return later(420).then(function () {
+              account.displayName = changes.displayName;
+              account.username = changes.username;
+              account.email = changes.email;
+              account.photo = changes.photo;
+              return publicAccount();
+            });
+          },
+
+          verifyCurrentPassword: function (password) {
+            return ready
+              .then(function () { return derive(password, account.salt); })
+              .then(function (hash) {
+                return later(480, constantTimeEqual(hash, account.passwordHash));
+              });
+          },
+
+          changePassword: function (currentPassword, newPassword) {
+            return ready
+              .then(function () { return derive(currentPassword, account.salt); })
+              .then(function (hash) {
+                if (!constantTimeEqual(hash, account.passwordHash)) {
+                  return { ok: false, code: "current_password_invalid" };
+                }
+                return later(520).then(function () {
+                  var salt = randomBytes(16);
+                  return derive(newPassword, salt).then(function (nextHash) {
+                    account.salt = salt;
+                    account.passwordHash = nextHash;
+                    return { ok: true };
+                  });
+                });
+              });
+          },
+
+          requestOtp: function () {
+            var now = Date.now();
+            if (pendingOtp && now < resendNotBefore) {
+              return Promise.resolve({ ok: false, code: "cooldown", resendInMs: resendNotBefore - now });
+            }
+            var code = generateCode();
+            var salt = randomBytes(12);
+            return later(620)
+              .then(function () { return digest(code + ":" + base64(salt)); })
+              .then(function (hash) {
+                var issuedAt = Date.now();
+                pendingOtp = {
+                  hash: hash,
+                  salt: salt,
+                  expiresAt: issuedAt + OTP_TTL_MS,
+                  attemptsLeft: OTP_MAX_ATTEMPTS
+                };
+                resendNotBefore = issuedAt + OTP_RESEND_MS;
+                return {
+                  ok: true,
+                  maskedEmail: maskEmail(account.email),
+                  expiresAt: pendingOtp.expiresAt,
+                  resendAt: resendNotBefore,
+                  /* The mock inbox stands in for the delivery channel, not auth
+                     state. A real backend never returns the code here. */
+                  inboxCode: code
+                };
+              });
+          },
+
+          verifyOtp: function (code) {
+            return later(420).then(function () {
+              if (!pendingOtp) return { ok: false, code: "otp_missing" };
+              if (Date.now() > pendingOtp.expiresAt) {
+                pendingOtp = null;
+                return { ok: false, code: "otp_expired" };
+              }
+              if (pendingOtp.attemptsLeft <= 0) {
+                pendingOtp = null;
+                return { ok: false, code: "otp_attempts" };
+              }
+              return digest(code + ":" + base64(pendingOtp.salt)).then(function (hash) {
+                if (!constantTimeEqual(hash, pendingOtp.hash)) {
+                  pendingOtp.attemptsLeft -= 1;
+                  return { ok: false, code: "otp_invalid", attemptsLeft: pendingOtp.attemptsLeft };
+                }
+                resetSession = { expiresAt: Date.now() + RESET_SESSION_MS };
+                pendingOtp = null;
+                return { ok: true };
+              });
+            });
+          },
+
+          resetPassword: function (newPassword) {
+            return later(480).then(function () {
+              if (!resetSession || Date.now() > resetSession.expiresAt) {
+                return { ok: false, code: "session_invalid" };
+              }
+              resetSession = null;
+              var salt = randomBytes(16);
+              return derive(newPassword, salt).then(function (hash) {
+                account.salt = salt;
+                account.passwordHash = hash;
+                return { ok: true };
+              });
+            });
+          }
+        };
+      })();
+
+      /* The UI wiring below only talks to MockAuth's public methods. */
+
+      /* ------------------------------ UI helpers ------------------------------ */
+      function $(id) { return document.getElementById(id); }
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { toast.classList.remove("visible"); }, 2600);
+      }
+
+      function setBusy(button, busy, label) {
+        if (busy) {
+          if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent;
+          button.disabled = true;
+          button.textContent = "";
+          var spinner = document.createElement("span");
+          spinner.className = "spinner";
+          spinner.setAttribute("aria-hidden", "true");
+          button.appendChild(spinner);
+          button.appendChild(document.createTextNode(label || "Working…"));
+        } else {
+          button.disabled = false;
+          if (button.dataset.idleLabel) {
+            button.textContent = button.dataset.idleLabel;
+            delete button.dataset.idleLabel;
+          }
+        }
+      }
+
+      function setFieldError(input, errorEl, message) {
+        errorEl.textContent = message || "";
+        if (message) input.setAttribute("aria-invalid", "true");
+        else input.removeAttribute("aria-invalid");
+      }
+
+      function showAlert(el, message, success) {
+        el.textContent = message || "";
+        el.hidden = !message;
+        el.classList.toggle("is-success", Boolean(message) && Boolean(success));
+      }
+
+      function clearAlert(el) { showAlert(el, "", false); }
+
+      function formatDate(iso) {
+        var date = new Date(iso);
+        if (isNaN(date.getTime())) return "Unknown";
+        return date.toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+      }
+
+      function mmss(ms) {
+        var total = Math.max(0, Math.ceil(ms / 1000));
+        var minutes = Math.floor(total / 60);
+        var seconds = total % 60;
+        return String(minutes).padStart(2, "0") + ":" + String(seconds).padStart(2, "0");
+      }
+
+      function focusableItems(container) {
+        return Array.prototype.slice
+          .call(container.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+          ))
+          .filter(function (el) { return el.offsetParent !== null; });
+      }
+
+      function trapFocus(event, dialog) {
+        var items = focusableItems(dialog);
+        if (!items.length) return;
+        var first = items[0];
+        var last = items[items.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+
+      var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      var USERNAME_RE = /^[a-z0-9._]{3,24}$/i;
+
+      /* -------------------------- Edit Profile modal -------------------------- */
+      var editPhotoData = null;
+      var editReturnFocus = null;
+
+      function renderPhotoPreview() {
+        var preview = $("editPhotoImg");
+        var hasPhoto = Boolean(editPhotoData);
+        preview.parentElement.classList.toggle("has-photo", hasPhoto);
+        if (hasPhoto) {
+          preview.src = editPhotoData;
+          preview.hidden = false;
+        } else {
+          preview.hidden = true;
+          preview.removeAttribute("src");
+        }
+      }
+
+      /* The hero only changes when the profile is saved, so Cancel discards
+         the pick instead of leaving unsaved artwork on the page. */
+      function renderHeroPhoto(photo) {
+        var hero = $("profileAvatarImg");
+        var hasPhoto = Boolean(photo);
+        hero.parentElement.classList.toggle("has-photo", hasPhoto);
+        if (hasPhoto) {
+          hero.src = photo;
+          hero.hidden = false;
+        } else {
+          hero.hidden = true;
+          hero.removeAttribute("src");
+        }
+      }
+
+      function populateEditModal() {
+        var account = MockAuth.getAccount();
+        $("editDisplayName").value = account.displayName;
+        $("editUsername").value = account.username;
+        $("editEmail").value = account.email;
+        $("accountCreatedAt").textContent = formatDate(account.createdAt);
+        $("accountStatus").textContent = account.status;
+        editPhotoData = account.photo;
+        renderPhotoPreview();
+        setFieldError($("editDisplayName"), $("editDisplayNameError"), "");
+        setFieldError($("editUsername"), $("editUsernameError"), "");
+        setFieldError($("editEmail"), $("editEmailError"), "");
+      }
+
+      function openEditModal() {
+        editReturnFocus = document.activeElement;
+        populateEditModal();
+        editLayer.hidden = false;
+        document.body.classList.add("modal-open");
+        editProfile.setAttribute("aria-expanded", "true");
+        window.setTimeout(function () { editDialog.focus(); }, 30);
+      }
+
+      function closeEditModal() {
+        if (!passwordLayer.hidden) closePasswordModal(true);
+        editLayer.hidden = true;
+        document.body.classList.remove("modal-open");
+        editProfile.setAttribute("aria-expanded", "false");
+        if (editReturnFocus && document.contains(editReturnFocus)) editReturnFocus.focus();
+        else editProfile.focus();
+        editReturnFocus = null;
+      }
+
+      function validateProfileForm() {
+        var name = $("editDisplayName").value.trim();
+        var username = $("editUsername").value.trim();
+        var email = $("editEmail").value.trim();
+        var firstInvalid = null;
+
+        if (name.length < 2) {
+          setFieldError($("editDisplayName"), $("editDisplayNameError"), "Enter at least 2 characters.");
+          firstInvalid = firstInvalid || $("editDisplayName");
+        } else {
+          setFieldError($("editDisplayName"), $("editDisplayNameError"), "");
+        }
+
+        if (!USERNAME_RE.test(username)) {
+          setFieldError($("editUsername"), $("editUsernameError"), "Use 3–24 letters, numbers, dots or underscores.");
+          firstInvalid = firstInvalid || $("editUsername");
+        } else {
+          setFieldError($("editUsername"), $("editUsernameError"), "");
+        }
+
+        if (!EMAIL_RE.test(email)) {
+          setFieldError($("editEmail"), $("editEmailError"), "Enter a valid email address.");
+          firstInvalid = firstInvalid || $("editEmail");
+        } else {
+          setFieldError($("editEmail"), $("editEmailError"), "");
+        }
+
+        if (firstInvalid) firstInvalid.focus();
+        return !firstInvalid;
+      }
+
+      editProfile.addEventListener("click", function () {
+        if (editLayer.hidden) openEditModal();
+        else closeEditModal();
+      });
+
+      $("profileBack").addEventListener("click", function () {
+        closeEditModal();
+        showView("browse", navItems[0]);
+      });
+
+      editLayer.addEventListener("click", function (event) {
+        if (event.target.closest("[data-close='edit']")) closeEditModal();
+      });
+
+      $("changePhotoBtn").addEventListener("click", function () { $("photoInput").click(); });
+
+      $("photoInput").addEventListener("change", function () {
+        var file = this.files && this.files[0];
+        this.value = "";
+        if (!file) return;
+        if (!/^image\//.test(file.type)) { showToast("Choose an image file."); return; }
+        if (file.size > 2 * 1024 * 1024) { showToast("The image must be under 2 MB."); return; }
+        var reader = new FileReader();
+        reader.onload = function () {
+          editPhotoData = String(reader.result);
+          renderPhotoPreview();
+        };
+        reader.readAsDataURL(file);
+      });
+
+      $("editDisplayName").addEventListener("input", function () {
+        if (this.value.trim().length >= 2) setFieldError(this, $("editDisplayNameError"), "");
+      });
+
+      $("editUsername").addEventListener("input", function () {
+        if (USERNAME_RE.test(this.value.trim())) setFieldError(this, $("editUsernameError"), "");
+      });
+
+      $("editEmail").addEventListener("input", function () {
+        if (EMAIL_RE.test(this.value.trim())) setFieldError(this, $("editEmailError"), "");
+      });
+
+      var saveProfileBtn = $("saveProfileBtn");
+
+      function submitProfileSave() {
+        if (saveProfileBtn.disabled) return;
+        if (!validateProfileForm()) return;
+        var changes = {
+          displayName: $("editDisplayName").value.trim(),
+          username: $("editUsername").value.trim(),
+          email: $("editEmail").value.trim(),
+          photo: editPhotoData
+        };
+        setBusy(saveProfileBtn, true, "Saving…");
+        MockAuth.updateProfile(changes)
+          .then(function (saved) {
+            setBusy(saveProfileBtn, false);
+            $("profileName").textContent = saved.displayName;
+            $("profileMember").textContent = "Member since " + formatDate(saved.createdAt);
+            renderHeroPhoto(saved.photo);
+            closeEditModal();
+            showToast("Profile updated in this prototype.");
+          })
+          .catch(function () {
+            setBusy(saveProfileBtn, false);
+            showToast("The mock backend could not save the profile.");
+          });
+      }
+
+      /* Enter saves from any text field. Explicit handling beats relying on
+         implicit submission, which ignores a clipped submit control. */
+      $("editProfileForm").addEventListener("keydown", function (event) {
+        if (event.key !== "Enter") return;
+        event.preventDefault();
+        submitProfileSave();
+      });
+
+      $("editProfileForm").addEventListener("submit", function (event) {
+        event.preventDefault();
+        submitProfileSave();
+      });
+
+      saveProfileBtn.addEventListener("click", submitProfileSave);
+
+      /* ------------------------- Change password modal ------------------------- */
+      var passwordReturnFocus = null;
+      var otpTicker = null;
+      var otpExpiresAt = 0;
+      var otpResendAt = 0;
+
+      function setPasswordStep(step) {
+        Array.prototype.forEach.call(passwordDialog.querySelectorAll("[data-pw-step]"), function (section) {
+          section.hidden = section.getAttribute("data-pw-step") !== step;
+        });
+        clearAlert($("passwordAlert"));
+        clearAlert($("otpAlert"));
+        clearAlert($("resetPasswordAlert"));
+        if (step === "verify") $("currentPassword").focus();
+        if (step === "otp") $("otpInput").focus();
+        if (step === "reset") $("resetNewPassword").focus();
+      }
+
+      function resetPasswordFields() {
+        ["currentPassword", "newPassword", "confirmPassword", "otpInput", "resetNewPassword", "resetConfirmPassword"].forEach(function (id) {
+          var input = $(id);
+          input.value = "";
+          input.type = "password";
+          input.removeAttribute("aria-invalid");
+        });
+        ["currentPasswordError", "newPasswordError", "confirmPasswordError", "otpError", "resetNewPasswordError", "resetConfirmPasswordError"].forEach(function (id) {
+          $(id).textContent = "";
+        });
+        Array.prototype.forEach.call(document.querySelectorAll(".pw-eye"), function (button) {
+          setEyeIcon(button, false);
+        });
+        updateStrength($("newPassword"), $("strengthTrack"), $("strengthLabel"), $("passwordRules"));
+        updateStrength($("resetNewPassword"), $("resetStrengthTrack"), $("resetStrengthLabel"), $("resetPasswordRules"));
+      }
+
+      function openPasswordModal() {
+        passwordReturnFocus = document.activeElement;
+        resetPasswordFields();
+        Array.prototype.forEach.call(passwordDialog.querySelectorAll('input[name="username"]'), function (input) {
+          input.value = MockAuth.getAccount().username;
+        });
+        passwordLayer.hidden = false;
+        editDialog.classList.add("is-behind");
+        setPasswordStep("verify");
+      }
+
+      function closePasswordModal(skipFocus) {
+        stopOtpTicker();
+        passwordLayer.hidden = true;
+        editDialog.classList.remove("is-behind");
+        resetPasswordFields();
+        setPasswordStep("verify");
+        if (!skipFocus) {
+          if (passwordReturnFocus && document.contains(passwordReturnFocus)) passwordReturnFocus.focus();
+          else changePasswordBtn.focus();
+        }
+        passwordReturnFocus = null;
+      }
+
+      changePasswordBtn.addEventListener("click", openPasswordModal);
+
+      passwordLayer.addEventListener("click", function (event) {
+        if (event.target.closest("[data-close='password']")) closePasswordModal();
+      });
+
+      /* Show / hide password controls */
+      var EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>';
+      var EYE_CLOSED = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 3 18 18" /><path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" /><path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.3M6.2 6.2A17.5 17.5 0 0 0 2 12s3.5 7 10 7a10.7 10.7 0 0 0 4.2-.9" /></svg>';
+
+      function setEyeIcon(button, shown) {
+        button.innerHTML = shown ? EYE_CLOSED : EYE_OPEN;
+        button.setAttribute("aria-pressed", shown ? "true" : "false");
+        button.setAttribute("aria-label", shown ? "Hide password" : "Show password");
+        button.title = shown ? "Hide password" : "Show password";
+      }
+
+      Array.prototype.forEach.call(document.querySelectorAll(".pw-eye"), function (button) {
+        button.addEventListener("click", function () {
+          var input = $(button.getAttribute("data-eye"));
+          var show = input.type === "password";
+          input.type = show ? "text" : "password";
+          setEyeIcon(button, show);
+          input.focus();
+        });
+      });
+
+      /* Password strength */
+      function evaluatePassword(value) {
+        var rules = {
+          length: value.length >= 10,
+          mixed: /[a-z]/.test(value) && /[A-Z]/.test(value),
+          digit: /[0-9]/.test(value),
+          symbol: /[^A-Za-z0-9]/.test(value)
+        };
+        var met = 0;
+        if (rules.length) met += 1;
+        if (rules.mixed) met += 1;
+        if (rules.digit) met += 1;
+        if (rules.symbol) met += 1;
+        return { rules: rules, met: met };
+      }
+
+      function strengthLabelFor(value, met) {
+        if (!value) return "Enter a password";
+        if (met <= 1) return "Weak";
+        if (met === 2) return "Fair";
+        if (met === 3) return "Good";
+        return "Strong";
+      }
+
+      function strengthClass(met) {
+        if (met <= 1) return "is-weak";
+        if (met === 2) return "is-fair";
+        if (met === 3) return "is-good";
+        return "is-strong";
+      }
+
+      function updateStrength(input, track, label, rulesList) {
+        var result = evaluatePassword(input.value);
+        label.textContent = strengthLabelFor(input.value, result.met);
+        var klass = strengthClass(result.met);
+        Array.prototype.forEach.call(track.querySelectorAll(".strength-seg"), function (segment, index) {
+          segment.className = "strength-seg" + (input.value && index < result.met ? " " + klass : "");
+        });
+        var metFlags = [result.rules.length, result.rules.mixed, result.rules.digit, result.rules.symbol];
+        Array.prototype.forEach.call(rulesList.querySelectorAll("li"), function (item, index) {
+          item.classList.toggle("met", Boolean(input.value) && metFlags[index]);
+        });
+      }
+
+      $("newPassword").addEventListener("input", function () {
+        updateStrength(this, $("strengthTrack"), $("strengthLabel"), $("passwordRules"));
+        if (this.value) setFieldError(this, $("newPasswordError"), "");
+      });
+
+      $("resetNewPassword").addEventListener("input", function () {
+        updateStrength(this, $("resetStrengthTrack"), $("resetStrengthLabel"), $("resetPasswordRules"));
+        if (this.value) setFieldError(this, $("resetNewPasswordError"), "");
+      });
+
+      /* Validation + Flow A submit */
+      function validateNewPassword(input, errorEl) {
+        var result = evaluatePassword(input.value);
+        if (!input.value) {
+          setFieldError(input, errorEl, "Enter a new password.");
+          return false;
+        }
+        if (result.met < 3 || !result.rules.length) {
+          setFieldError(input, errorEl, "Use 10+ characters with upper/lower case, plus a number or symbol.");
+          return false;
+        }
+        setFieldError(input, errorEl, "");
+        return true;
+      }
+
+      function validateConfirmation(input, confirm, errorEl) {
+        if (!confirm.value) {
+          setFieldError(confirm, errorEl, "Re-enter the new password.");
+          return false;
+        }
+        if (input.value !== confirm.value) {
+          setFieldError(confirm, errorEl, "The passwords do not match.");
+          return false;
+        }
+        setFieldError(confirm, errorEl, "");
+        return true;
+      }
+
+      function passwordChangeSucceeded(message) {
+        $("passwordDoneNote").textContent = message;
+        setPasswordStep("done");
+        $("securityNote").textContent = "Changed just now in this prototype tab.";
+        showToast("Password updated (mock).");
+      }
+
+      $("passwordForm").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var current = $("currentPassword");
+        var next = $("newPassword");
+        var confirm = $("confirmPassword");
+        clearAlert($("passwordAlert"));
+
+        var valid = true;
+        if (!current.value) {
+          setFieldError(current, $("currentPasswordError"), "Enter your current password.");
+          valid = false;
+        } else {
+          setFieldError(current, $("currentPasswordError"), "");
+        }
+        if (!validateNewPassword(next, $("newPasswordError"))) valid = false;
+        if (!validateConfirmation(next, confirm, $("confirmPasswordError"))) valid = false;
+        if (next.value && current.value && next.value === current.value) {
+          setFieldError(next, $("newPasswordError"), "Choose a password different from the current one.");
+          valid = false;
+        }
+        if (!valid) return;
+
+        var submit = $("savePasswordBtn");
+        setBusy(submit, true, "Checking…");
+        MockAuth.changePassword(current.value, next.value)
+          .then(function (result) {
+            setBusy(submit, false);
+            if (!result.ok && result.code === "current_password_invalid") {
+              setFieldError(current, $("currentPasswordError"), "That current password is not correct.");
+              showAlert($("passwordAlert"), "The mock backend rejected the current password.", false);
+              current.focus();
+              return;
+            }
+            if (!result.ok) {
+              showAlert($("passwordAlert"), "The mock backend could not change the password.", false);
+              return;
+            }
+            passwordChangeSucceeded("Password changed. The mock account now stores the new PBKDF2 hash.");
+          })
+          .catch(function () {
+            setBusy(submit, false);
+            showAlert($("passwordAlert"), "The mock backend failed. Try again.", false);
+          });
+      });
+
+      /* Flow B: OTP */
+      function stopOtpTicker() {
+        if (otpTicker) {
+          clearInterval(otpTicker);
+          otpTicker = null;
+        }
+      }
+
+      function startOtpTicker() {
+        stopOtpTicker();
+        function tick() {
+          var now = Date.now();
+          var expiresIn = Math.max(0, otpExpiresAt - now);
+          var resendIn = Math.max(0, otpResendAt - now);
+          $("otpExpiry").textContent = expiresIn > 0 ? "Expires in " + mmss(expiresIn) : "Code expired";
+          var resend = $("resendOtpBtn");
+          if (resendIn > 0) {
+            resend.disabled = true;
+            resend.textContent = "Resend in " + Math.ceil(resendIn / 1000) + "s";
+          } else {
+            resend.disabled = false;
+            resend.textContent = "Resend code";
+          }
+        }
+        tick();
+        otpTicker = setInterval(tick, 500);
+      }
+
+      $("forgotPasswordBtn").addEventListener("click", function () {
+        var button = this;
+        button.disabled = true;
+        button.textContent = "Sending code…";
+        MockAuth.requestOtp()
+          .then(function (result) {
+            button.disabled = false;
+            button.textContent = "Forgot current password?";
+            if (!result.ok && result.code !== "cooldown") {
+              showAlert($("passwordAlert"), "The mock backend could not send a code.", false);
+              return;
+            }
+            if (result.maskedEmail) $("otpEmailMasked").textContent = result.maskedEmail;
+            if (result.inboxCode) $("mockInboxValue").textContent = result.inboxCode;
+            if (result.expiresAt) otpExpiresAt = result.expiresAt;
+            if (result.resendAt) otpResendAt = result.resendAt;
+            if (result.code === "cooldown") otpResendAt = Date.now() + (result.resendInMs || 0);
+            $("otpInput").value = "";
+            $("otpInput").removeAttribute("aria-invalid");
+            $("otpError").textContent = "";
+            $("otpAlert").hidden = true;
+            setPasswordStep("otp");
+            startOtpTicker();
+            $("otpInput").focus();
+          })
+          .catch(function () {
+            button.disabled = false;
+            button.textContent = "Forgot current password?";
+            showAlert($("passwordAlert"), "The mock backend could not send a code.", false);
+          });
+      });
+
+      $("otpForm").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var input = $("otpInput");
+        var code = input.value.replace(/\D/g, "");
+        clearAlert($("otpAlert"));
+        if (code.length !== 6) {
+          $("otpError").textContent = "Enter the 6-digit code.";
+          input.setAttribute("aria-invalid", "true");
+          input.focus();
+          return;
+        }
+        $("otpError").textContent = "";
+        input.removeAttribute("aria-invalid");
+
+        var submit = $("verifyOtpBtn");
+        setBusy(submit, true, "Verifying…");
+        MockAuth.verifyOtp(code)
+          .then(function (result) {
+            setBusy(submit, false);
+            if (!result.ok) {
+              var messages = {
+                otp_invalid: result.attemptsLeft != null
+                  ? "That code is not right. " + result.attemptsLeft + " attempt" + (result.attemptsLeft === 1 ? "" : "s") + " left."
+                  : "That code is not right.",
+                otp_expired: "That code has expired. Resend a new one.",
+                otp_attempts: "Too many attempts. Resend a new code.",
+                otp_missing: "Request a code first."
+              };
+              $("otpError").textContent = messages[result.code] || "Verification failed.";
+              input.setAttribute("aria-invalid", "true");
+              input.select();
+              return;
+            }
+            stopOtpTicker();
+            $("resetNewPassword").value = "";
+            $("resetConfirmPassword").value = "";
+            $("resetNewPasswordError").textContent = "";
+            $("resetConfirmPasswordError").textContent = "";
+            updateStrength($("resetNewPassword"), $("resetStrengthTrack"), $("resetStrengthLabel"), $("resetPasswordRules"));
+            setPasswordStep("reset");
+            showToast("Email verified in the mock backend.");
+          })
+          .catch(function () {
+            setBusy(submit, false);
+            $("otpError").textContent = "The mock backend could not verify the code.";
+          });
+      });
+
+      $("resendOtpBtn").addEventListener("click", function () {
+        var button = this;
+        button.disabled = true;
+        button.textContent = "Sending…";
+        MockAuth.requestOtp()
+          .then(function (result) {
+            if (!result.ok) {
+              if (result.code === "cooldown") {
+                otpResendAt = Date.now() + (result.resendInMs || 0);
+                startOtpTicker();
+                showAlert($("otpAlert"), "Please wait before requesting another code.", false);
+              } else {
+                showAlert($("otpAlert"), "The mock backend could not send another code.", false);
+                button.disabled = false;
+                button.textContent = "Resend code";
+              }
+              return;
+            }
+            $("otpEmailMasked").textContent = result.maskedEmail;
+            $("mockInboxValue").textContent = result.inboxCode;
+            $("otpInput").value = "";
+            $("otpInput").removeAttribute("aria-invalid");
+            $("otpError").textContent = "";
+            showAlert($("otpAlert"), "A new code was generated for the mock inbox.", true);
+            otpExpiresAt = result.expiresAt;
+            otpResendAt = result.resendAt;
+            startOtpTicker();
+            $("otpInput").focus();
+          })
+          .catch(function () {
+            showAlert($("otpAlert"), "The mock backend could not send another code.", false);
+            button.disabled = false;
+            button.textContent = "Resend code";
+          });
+      });
+
+      $("otpBackBtn").addEventListener("click", function () {
+        stopOtpTicker();
+        $("otpInput").value = "";
+        $("otpError").textContent = "";
+        setPasswordStep("verify");
+      });
+
+      /* Verified reset submit + prototype fixture */
+      $("resetPasswordForm").addEventListener("submit", function (event) {
+        event.preventDefault();
+        var next = $("resetNewPassword");
+        var confirm = $("resetConfirmPassword");
+        clearAlert($("resetPasswordAlert"));
+        var valid = validateNewPassword(next, $("resetNewPasswordError"));
+        if (!validateConfirmation(next, confirm, $("resetConfirmPasswordError"))) valid = false;
+        if (!valid) return;
+
+        var submit = $("resetPasswordBtn");
+        setBusy(submit, true, "Saving…");
+        MockAuth.resetPassword(next.value)
+          .then(function (result) {
+            setBusy(submit, false);
+            if (!result.ok) {
+              showAlert($("resetPasswordAlert"), "The verified session expired. Request a new code.", false);
+              return;
+            }
+            passwordChangeSucceeded("Password reset. The mock account stores only a PBKDF2 hash.");
+          })
+          .catch(function () {
+            setBusy(submit, false);
+            showAlert($("resetPasswordAlert"), "The mock backend could not reset the password.", false);
+          });
+      });
+
+      $("fillFixtureBtn").addEventListener("click", function () {
+        $("currentPassword").value = MockAuth.getFixturePassword();
+        setFieldError($("currentPassword"), $("currentPasswordError"), "");
+        showToast("Fixture loaded into the masked field.");
+      });
+
+      /* Initial profile metadata always comes from the account's created_at. */
+      $("profileMember").textContent = "Member since " + formatDate(MockAuth.getAccount().createdAt);
+      $("accountCreatedAt").textContent = formatDate(MockAuth.getAccount().createdAt);
+      $("accountStatus").textContent = MockAuth.getAccount().status;
+      $("securityMask").textContent = "••••••••••";
+
+      aiToggle.addEventListener("click", function () {
+        var on = aiToggle.getAttribute("aria-pressed") === "true";
+        aiToggle.setAttribute("aria-pressed", on ? "false" : "true");
+        aiToggle.title = on ? "AI recommendations off" : "AI recommendations on";
+      });
+
+      function runSearch() {
+        var term = searchInput.value.trim().toLowerCase();
+        var shown = 0;
+        cards.forEach(function (card) {
+          var match = term === "" || (card.getAttribute("data-title") || "").toLowerCase().indexOf(term) !== -1;
+          card.style.display = match ? "" : "none";
+          if (match) shown += 1;
+        });
+        emptyState.hidden = shown !== 0;
+        browseCount.textContent = shown + (shown === 1 ? " result" : " results");
+        showView("browse", navItems[0]);
+      }
+
+      document.getElementById("searchBtn").addEventListener("click", runSearch);
+      searchInput.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") runSearch();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        var activeDialog = !passwordLayer.hidden ? passwordDialog : (!editLayer.hidden ? editDialog : null);
+        if (event.key === "Tab" && activeDialog) {
+          trapFocus(event, activeDialog);
+          return;
+        }
+        if (event.key !== "Escape") return;
+        if (!passwordLayer.hidden) { closePasswordModal(); return; }
+        if (!editLayer.hidden) { closeEditModal(); return; }
+        if (!profileView.classList.contains("hidden")) showView("browse", navItems[0]);
+      });
+
+      /* Sidebar collapse: manual toggle plus the app's 900px auto-collapse. */
+      function setCollapsed(collapsed) {
+        sidebar.classList.toggle("collapsed", collapsed);
+        sidebarToggle.setAttribute("aria-expanded", String(!collapsed));
+        sidebarToggle.setAttribute("aria-label", collapsed ? "Expand sidebar" : "Collapse sidebar");
+        sidebarToggle.title = collapsed ? "Expand sidebar" : "Collapse sidebar";
+      }
+
+      sidebarToggle.addEventListener("click", function () {
+        setCollapsed(!sidebar.classList.contains("collapsed"));
+      });
+
+      var narrow = window.matchMedia("(max-width: 900px)");
+      setCollapsed(narrow.matches);
+      if (narrow.addEventListener) narrow.addEventListener("change", function (e) { setCollapsed(e.matches); });
+      else if (narrow.addListener) narrow.addListener(function (e) { setCollapsed(e.matches); });
+
+      showView("profile");
+    })();
+  </script>
+</body>
+</html>

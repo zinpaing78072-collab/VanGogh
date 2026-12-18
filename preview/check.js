@@ -1563,7 +1563,7 @@ const TESTS = [
             await openLists();
             const queuedStar = await queueState();
 
-            // The bookmark now removes the row from My Lists.
+            // The bookmark now removes the row from My Saved.
             await backToGrid();
             const removeHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
             await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
@@ -1594,13 +1594,13 @@ const TESTS = [
                 check("the bookmark saves the card in place",
                     saved.savePressed === "true" && !saved.detailOpen,
                     saved.savePressed + " / detail " + saved.detailOpen),
-                check("a grid save lands in My Lists with the card's title",
+                check("a grid save lands in My Saved with the card's title",
                     queued.inQueue && queued.title === "Interstellar",
                     queued.inQueue + " / " + queued.title),
                 check("the star flags the saved card",
                     starred.favPressed === "true" && !starred.detailOpen,
                     starred.favPressed + " / detail " + starred.detailOpen),
-                check("My Lists paints the starred row as a favorite",
+                check("My Saved paints the starred row as a favorite",
                     queuedStar.inQueue && queuedStar.favorite, queuedStar.favorite),
                 check("clicking the bookmark again removes the row",
                     removed.savePressed === "false" && !afterRemove.inQueue
@@ -1671,7 +1671,7 @@ const TESTS = [
             await page.waitFor('!document.getElementById("cardMenu")');
             const closed = await menu();
 
-            // The new row is in My Lists and not starred.
+            // The new row is in My Saved and not starred.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
             await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
             const row = JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -1696,7 +1696,7 @@ const TESTS = [
             const created = await menu();
             const createdShelf = created.pairs.find((pair) => pair.name === "Weekend Rewatch");
 
-            // Both shelves are in Favorites and hold the card.
+            // Both shelves are in My Collections and hold the card.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
             await page.waitFor('!document.getElementById("favoritesView").classList.contains("hidden")');
             const lanes = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1714,7 +1714,7 @@ const TESTS = [
                 check("ticking a shelf saves an unstarred card first",
                     afterFile.savePressed === "true" && afterFile.favPressed === "false",
                     afterFile.savePressed + " / " + afterFile.favPressed),
-                check("the card is in My Lists but not starred",
+                check("the card is in My Saved but not starred",
                     row.inQueue && !row.favorite, row.inQueue + " / " + row.favorite),
                 check("the menu paints the shelf as ticked",
                     filed.checked.indexOf("1") >= 0, filed.checked.join(",")),
@@ -1726,7 +1726,7 @@ const TESTS = [
                     !!createdShelf && createdShelf.pressed === "true"
                         && created.checked.indexOf(createdShelf.id) >= 0 && !created.error,
                     createdShelf ? createdShelf.pressed + " / " + created.checked.join(",") : "missing"),
-                check("Favorites shows the card under the ticked and created shelves",
+                check("My Collections shows the card under the ticked and created shelves",
                     lanes.neon && lanes.created, lanes.neon + " / " + lanes.created)
             ];
         }
@@ -1943,8 +1943,8 @@ const TESTS = [
 
             await page.settle();
 
-            // The app header is shared by Home, the four forms, My Lists and
-            // Favorites; My Music keeps its own top bar with the same pill.
+            // The app header is shared by Home, the four forms, My Saved and
+            // My Collections; My Music keeps its own top bar with the same pill.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
             await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
             await probe(".app-header .avatar-btn", "home");
@@ -2318,7 +2318,7 @@ const TESTS = [
                     - document.getElementById("songView").clientWidth)
             })`));
 
-            // Rumours is not seeded in My Lists, so the Collections action starts
+            // Rumours is not seeded in My Saved, so the Collections action starts
             // unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#songView");
 
@@ -2707,7 +2707,7 @@ const TESTS = [
                 disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
             })`));
 
-            // The Lord of the Rings is not seeded in My Lists, so the Collections
+            // The Lord of the Rings is not seeded in My Saved, so the Collections
             // action starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#bookView");
 
@@ -2872,7 +2872,7 @@ const TESTS = [
                     - document.getElementById("gameView").clientWidth)
             })`));
 
-            // Minecraft is not seeded in My Lists, so the Collections action
+            // Minecraft is not seeded in My Saved, so the Collections action
             // starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#gameView");
 
@@ -3546,7 +3546,7 @@ const TESTS = [
             const movies = await view();
             await click('#listsView [data-queue-form="all"]');
 
-            // Favorites only is the sidebar Favorites entry's filter too.
+            // Favorites only is the sidebar My Collections entry's filter too.
             await click("#libraryFavoritesOnly");
             const favorites = await view();
             await click("#libraryFavoritesOnly");
@@ -3580,7 +3580,7 @@ const TESTS = [
             const narrow = await view();
             await page.resize(1280);
 
-            // Favorites is its own destination: the entry leaves My Lists.
+            // My Collections is its own destination: the entry leaves My Saved.
             await click('#sidebarNav [data-nav="favorites"]');
             const viaFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
                 favorites: !document.getElementById("favoritesView").classList.contains("hidden"),
@@ -3589,7 +3589,7 @@ const TESTS = [
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active")
             })`));
 
-            // The form the user came from must leave My Lists on the first
+            // The form the user came from must leave My Saved on the first
             // click, not be swallowed as an "already here" no-op.
             await click('#sidebarNav [data-domain="movie"]');
             await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
@@ -3600,10 +3600,10 @@ const TESTS = [
             const movieCard = open.cards.filter(card => card.form === "Movies")[0];
 
             return [
-                check("My Lists opens from the sidebar and hides the grid",
+                check("My Saved opens from the sidebar and hides the grid",
                     open.open && open.browseHidden && open.listsActive && open.formActive === 0,
                     open.open + " / " + open.browseHidden + " / " + open.formActive),
-                check("My Lists keeps the search box but not AI or Surprise",
+                check("My Saved keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
@@ -3660,12 +3660,12 @@ const TESTS = [
                 check("Escape returns to the queue, not the grid",
                     back.open && !back.detailOpen && back.listsActive,
                     back.open + " / " + back.detailOpen),
-                check("the Favorites entry is its own destination",
+                check("the My Collections entry is its own destination",
                     viaFavorites.favorites && !viaFavorites.lists
                         && viaFavorites.active && !viaFavorites.listsActive,
                     viaFavorites.favorites + " / " + viaFavorites.lists
                         + " / " + viaFavorites.active),
-                check("the covered form's own button leaves My Lists on the first click",
+                check("the covered form's own button leaves My Saved on the first click",
                     !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
                     backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
@@ -3854,7 +3854,7 @@ const TESTS = [
                 '!document.getElementById("favoritesView").classList.contains("hidden")');
             const afterDelete = await lanes();
 
-            // --- a card opens its detail; Escape returns to Favorites
+            // --- a card opens its detail; Escape returns to My Collections
             await click('#favoritesLanes .fav-card[data-id="movie:27205"]');
             await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
             await page.waitFor(
@@ -3874,10 +3874,10 @@ const TESTS = [
             const musicCard = open.cards.find(card => card.id === "music:8434253");
 
             return [
-                check("the sidebar Favorites entry opens the lanes screen",
+                check("the sidebar My Collections entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
-                check("Favorites keeps the search box but not AI or Surprise",
+                check("My Collections keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("every collection renders in creation order, Unfiled last",
@@ -3917,7 +3917,7 @@ const TESTS = [
                     editing.open && !editing.detailOpen && editing.name === "Neon Noir"
                         && editing.favoritesActive,
                     editing.open + " / " + editing.name),
-                check("a collection keeps My Lists' bar, without AI or Surprise",
+                check("a collection keeps the My Saved bar, without AI or Surprise",
                     editing.search && !editing.ai && !editing.surprise,
                     editing.search + " / AI " + editing.ai + " / Surprise " + editing.surprise),
                 check("Save renames the shelf and recolours it",
@@ -3959,7 +3959,7 @@ const TESTS = [
                     !fromCard.open && !cardDetail.movieHidden
                         && cardDetail.title.trim() === "Inception",
                     fromCard.open + " / " + cardDetail.movieHidden + " / " + cardDetail.title),
-                check("Escape from a detail returns to Favorites",
+                check("Escape from a detail returns to My Collections",
                     backToFavorites.open && !backToFavorites.detailOpen,
                     backToFavorites.open + " / " + backToFavorites.detailOpen)
             ];
@@ -4145,13 +4145,13 @@ const TESTS = [
 
             const [first, second] = list.rows;
             return [
-                check("the sidebar keeps My Searches right under Favorites",
+                check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
                 check("the sidebar shows the saved-search count",
                     nav.count === "2", nav.count),
                 check("Home carries the Save this search control", homeSave === true, homeSave),
-                check("My Searches carries My Lists' bar, without AI or Surprise",
+                check("My Searches carries the My Saved bar, without AI or Surprise",
                     list.open && list.header && !list.ai && !list.surprise
                         && !list.newSearch && list.navActive,
                     list.open + " / bar " + list.header + " / AI " + list.ai
@@ -4509,6 +4509,51 @@ const TESTS = [
                     member: document.querySelector(".profile-member").textContent,
                     stats: [...document.querySelectorAll(".profile-stat-value")]
                         .map(e => e.textContent).join(" / "),
+                    cover: (() => {
+                        const el = document.querySelector(".profile-cover");
+                        if (!el) {
+                            return {
+                                kind: "none", w: 0, h: 0, flush: false, wide: false,
+                                above: false, inside: false, veiled: false, video: null
+                            };
+                        }
+                        const rect = el.getBoundingClientRect();
+                        const view = document.getElementById("profileView").getBoundingClientRect();
+                        const inner = document.querySelector(".profile-inner").getBoundingClientRect();
+                        const name = document.getElementById("profileName").getBoundingClientRect();
+                        const avatar = document.getElementById("profileAvatar").getBoundingClientRect();
+                        const blur = document.querySelector(".profile-cover-blur");
+                        const img = document.getElementById("profileCoverImg");
+                        const video = document.getElementById("profileCoverVideo");
+                        const kind = video ? "video" : img ? "photo" : "band";
+                        const blurFilter = blur ? getComputedStyle(blur).backdropFilter : "";
+                        return {
+                            kind,
+                            w: Math.round(rect.width),
+                            h: Math.round(rect.height),
+                            // Full-bleed: spans the profile view box edge to edge,
+                            // wider than the inner column, with the identity in
+                            // its lower half.
+                            flush: Math.abs(rect.left - view.left) < 3
+                                && Math.abs(rect.right - view.right) < 3,
+                            wide: rect.width > inner.width,
+                            above: rect.top <= name.top,
+                            inside: avatar.top >= rect.top && avatar.bottom <= rect.bottom
+                                && name.top >= rect.top && name.bottom <= rect.bottom,
+                            veiled: kind === "band"
+                                ? el.classList.contains("profile-cover-band")
+                                    && getComputedStyle(el).borderBottomWidth === "2px"
+                                : !!blur && blurFilter !== "none" && blurFilter !== ""
+                                    && blurFilter.indexOf("blur") > -1,
+                            video: video ? {
+                                muted: video.muted,
+                                loop: video.loop,
+                                autoplay: video.autoplay,
+                                playsInline: video.playsInline,
+                                controls: video.controls
+                            } : null
+                        };
+                    })(),
                     statLabels: [...document.querySelectorAll(".profile-stat-label")]
                         .map(e => e.textContent).join(" / "),
                     collectionTitles: [...document.querySelectorAll(".profile-collection-title")]
@@ -4618,6 +4663,43 @@ const TESTS = [
             const saved = await probe();
             const toast = await page.evaluate(
                 `document.querySelector(".pm-toast.visible") ? document.querySelector(".pm-toast.visible").textContent : ""`);
+
+            // Banner round-trip: a photo replaces the band, a short clip
+            // replaces the photo and plays muted/looping without controls, and
+            // Remove brings the full-bleed theme band back.
+            const pickBanner = async (name, type, bytes) => {
+                await page.evaluate(`(() => {
+                    const input = document.getElementById("bannerInput");
+                    const dt = new DataTransfer();
+                    dt.items.add(new File([new Uint8Array(${JSON.stringify(bytes)})],
+                        ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event("change", { bubbles: true }));
+                    return true;
+                })()`);
+            };
+
+            await openEditor();
+            const bannerAccept = await page.evaluate(
+                `document.getElementById("bannerInput").accept`);
+            await pickBanner("cover.png", "image/png", [137, 80, 78, 71]);
+            await page.waitFor(`document.getElementById("editBannerImg") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const photoCover = await probe();
+
+            await openEditor();
+            await pickBanner("clip.webm", "video/webm", [26, 69, 223, 163]);
+            await page.waitFor(`document.getElementById("editBannerVideo") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const videoCover = await probe();
+
+            await openEditor();
+            await page.evaluate(`document.getElementById("removeBannerBtn").click(); true`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const bandAgain = await probe();
 
             // Escape unwinds password -> editor -> page; never both at once.
             await openEditor();
@@ -4784,6 +4866,29 @@ const TESTS = [
                 check("identity matches the sketch",
                     open.name === "John" && open.member === "Member since March 14, 2024",
                     open.name + " / " + open.member),
+                check("the cover is a full-bleed veil with the identity on it",
+                    open.cover.kind === "band" && open.cover.h >= 240
+                        && open.cover.flush && open.cover.wide && open.cover.above
+                        && open.cover.inside && open.cover.veiled,
+                    JSON.stringify(open.cover)),
+                check("a chosen photo fills the cover with a blurred veil",
+                    photoCover.cover.kind === "photo" && photoCover.cover.veiled
+                        && photoCover.cover.flush && photoCover.cover.inside,
+                    JSON.stringify(photoCover.cover)),
+                check("a chosen clip plays as a muted looping veil without controls",
+                    videoCover.cover.kind === "video" && videoCover.cover.veiled
+                        && videoCover.cover.flush && videoCover.cover.inside
+                        && videoCover.cover.video.muted && videoCover.cover.video.loop
+                        && videoCover.cover.video.autoplay && videoCover.cover.video.playsInline
+                        && videoCover.cover.video.controls === false,
+                    JSON.stringify(videoCover.cover)),
+                check("Remove restores the full-bleed theme band",
+                    bandAgain.cover.kind === "band" && bandAgain.cover.veiled
+                        && bandAgain.cover.flush && bandAgain.cover.inside,
+                    JSON.stringify(bandAgain.cover)),
+                check("the banner picker accepts photos and clips",
+                    /image\/\*/.test(bannerAccept) && /video\/\*/.test(bannerAccept),
+                    bannerAccept),
                 check("three universe numbers, in the sketch's order",
                     open.stats === "230 / 12 / 1,034"
                         && open.statLabels === "Favorite / Total Playlist / Entertainment Action",

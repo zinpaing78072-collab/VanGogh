@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   cancelProfileEdit,
@@ -7,17 +7,46 @@ import {
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { formatStat } from "../../lib/format";
-import { formatMemberDate } from "../../lib/profile";
+import { formatMemberDate, isVideoBanner } from "../../lib/profile";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 import { EditProfileModal } from "./EditProfileModal";
+import { ProfileAmbient } from "./ProfileAmbient";
 import { Icon } from "./icons";
 import { PROFILE_COLLECTIONS, PROFILE_STATS } from "./profileData";
+import { useBannerAmbient } from "./useBannerAmbient";
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+/**
+ * Follow the OS motion setting live. The banner clip starts without autoplay
+ * under reduced motion, and toggling the setting while the page is open pauses
+ * or resumes it in place.
+ */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(prefersReducedMotion);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const apply = () => setReduced(query.matches);
+    query.addEventListener?.("change", apply);
+    return () => query.removeEventListener?.("change", apply);
+  }, []);
+  return reduced;
+}
 
 /**
  * The profile page: identity, three headline numbers, and four collection
  * tiles. The identity is session store state; the numbers and collections are
- * fixtures. Edit Profile and Change Password are portaled dialogs driven by the
- * same store flags, so `escapeProfile` can unwind them one layer at a time.
+ * fixtures. The full-width hero is the chosen banner photo or clip, veiled by
+ * a masked blur under the identity; before one is picked, a full-bleed band
+ * painted from the active skin's tokens stands in. Edit Profile and Change
+ * Password are portaled dialogs driven by the same store flags, so
+ * `escapeProfile` can unwind them one layer at a time.
  */
 export function ProfileView({ hidden }: { hidden: boolean }) {
   const profile = useStore((state) => state.profile);
@@ -30,6 +59,39 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
   const openedOn = useRef(domain);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const bannerIsVideo = isVideoBanner(profile.banner);
+  const reducedMotion = useReducedMotion();
+  const coverVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastReducedMotion = useRef(reducedMotion);
+  const ambient = useBannerAmbient({
+    banner: profile.banner,
+    isVideo: bannerIsVideo,
+    active: open,
+    reducedMotion,
+    videoRef: coverVideoRef,
+  });
+  const ambientTint = ambient?.tint ?? null;
+
+  // Setting changes after mount pause the clip on its first frame or resume
+  // it. The initial value is handled by the autoplay attribute, so jsdom never
+  // has to call an unimplemented media method.
+  useEffect(() => {
+    if (lastReducedMotion.current === reducedMotion) return;
+    lastReducedMotion.current = reducedMotion;
+    const video = coverVideoRef.current;
+    if (!video) return;
+    if (reducedMotion) {
+      if (!video.paused) video.pause();
+      try {
+        video.currentTime = 0;
+      } catch {
+        /* Metadata has not loaded yet; the clip is already at its first frame. */
+      }
+    } else if (video.paused) {
+      const played = video.play();
+      if (played && typeof played.catch === "function") played.catch(() => undefined);
+    }
+  }, [reducedMotion]);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -77,9 +139,62 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
         className={cn("profile-view", hidden && "hidden")}
         id="profileView"
         aria-labelledby="profileName"
+        style={
+          ambientTint
+            ? ({
+                "--profile-ambient-border": ambientTint.border,
+                "--profile-ambient-glow": ambientTint.glow,
+              } as CSSProperties)
+            : undefined
+        }
       >
-        <div className="profile-inner">
-          <header className="profile-hero">
+        <ProfileAmbient tint={ambientTint} previous={ambient?.previous ?? null} />
+        <header
+          className={cn(
+            "profile-hero",
+            profile.banner ? "has-cover" : "profile-hero-band"
+          )}
+        >
+          {profile.banner ? (
+            <>
+              <div className="profile-cover">
+                {bannerIsVideo ? (
+                  <video
+                    ref={coverVideoRef}
+                    id="profileCoverVideo"
+                    className="profile-cover-media"
+                    src={profile.banner}
+                    autoPlay={!reducedMotion}
+                    muted
+                    loop
+                    playsInline
+                    preload="metadata"
+                    aria-hidden="true"
+                    tabIndex={-1}
+                  />
+                ) : (
+                  <img
+                    id="profileCoverImg"
+                    className="profile-cover-media"
+                    src={profile.banner}
+                    alt=""
+                  />
+                )}
+              </div>
+              <div className="profile-cover-blur" aria-hidden="true" />
+            </>
+          ) : (
+            <div className="profile-cover profile-cover-band" aria-hidden="true">
+              <span className="profile-cover-star">✶</span>
+              <span className="profile-cover-star">✶</span>
+              <span className="profile-cover-star">✶</span>
+              <svg className="profile-cover-curl" viewBox="0 0 200 120">
+                <path d="M-10 96c34-46 62-46 78-20s44 22 58-14 34-40 74-30" />
+                <path d="M-10 118c38-40 70-36 84-8s46 18 62-16 32-30 74-22" />
+              </svg>
+            </div>
+          )}
+          <div className="profile-hero-body">
             <div
               className={cn("profile-avatar", profile.photo && "has-photo")}
               id="profileAvatar"
@@ -102,8 +217,10 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
                   : formatMemberDate(profile.createdAt)}
               </p>
             </div>
-          </header>
+          </div>
+        </header>
 
+        <div className="profile-inner">
           <section className="profile-universe" aria-labelledby="universeTitle">
             <header className="profile-universe-head">
               <h2 className="profile-section-title" id="universeTitle">

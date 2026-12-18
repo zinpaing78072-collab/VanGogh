@@ -110,6 +110,76 @@ export function confirmationProblem(password: string, confirm: string): string |
   return null;
 }
 
+/** The ceiling for an avatar/photo data URI: one file, session only. */
+export const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+
+/** A cover clip is a short, muted loop, so it gets a larger session cap. */
+export const VIDEO_MAX_BYTES = 8 * 1024 * 1024;
+
+/** Covers and previews tell a clip from a photo by the data URI's MIME type. */
+export function isVideoBanner(src: string | null | undefined): boolean {
+  return typeof src === "string" && src.startsWith("data:video/");
+}
+
+function readDataUri(
+  file: File,
+  kind: "image" | "video",
+  maxBytes: number,
+  notify: (message: string) => void,
+  onLoad: (dataUri: string) => void
+): void {
+  if (file.size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024));
+    notify(`The ${kind} must be under ${mb} MB.`);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (typeof reader.result === "string") onLoad(reader.result);
+  };
+  reader.onerror = () => notify(`That ${kind} could not be read.`);
+  reader.readAsDataURL(file);
+}
+
+/**
+ * Read one picked image into a data URI. The avatar and the cover photo share
+ * this path on purpose — two copies of the type/size rules drift apart.
+ */
+export function readImageFile(
+  file: File | undefined,
+  notify: (message: string) => void,
+  onLoad: (dataUri: string) => void,
+  maxBytes: number = IMAGE_MAX_BYTES
+): void {
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    notify("Choose an image file.");
+    return;
+  }
+  readDataUri(file, "image", maxBytes, notify, onLoad);
+}
+
+/**
+ * Read a picked cover into a data URI. A cover may be a photo or a short
+ * clip; both stay in memory for this session and never reach a backend.
+ */
+export function readBannerFile(
+  file: File | undefined,
+  notify: (message: string) => void,
+  onLoad: (dataUri: string) => void
+): void {
+  if (!file) return;
+  if (file.type.startsWith("video/")) {
+    readDataUri(file, "video", VIDEO_MAX_BYTES, notify, onLoad);
+    return;
+  }
+  if (file.type.startsWith("image/")) {
+    readDataUri(file, "image", IMAGE_MAX_BYTES, notify, onLoad);
+    return;
+  }
+  notify("Choose an image or video file.");
+}
+
 /** Seconds → "04:59", for the OTP countdowns. */
 export function countdown(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));

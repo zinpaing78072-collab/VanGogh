@@ -26,7 +26,7 @@ contract.
 - **Home is the front door.** The launch screen paints four rails — Movies,
   Music, Books, Games — from a cached AI set in `~/.van-gogh/home.json`, falling
   back to the shipped `home/sample-set.json`. A silent print runs after first
-  paint (three seeds drawn from My Lists, four `recommend` requests, all-or-
+  paint (three seeds drawn from My Saved, four `recommend` requests, all-or-
   nothing write); **Surprise** reveals the prepared set and starts the next
   print. A reveal replays the rails' staggered card entrance, so a new set pops
   in even when some picks repeat. The header's search box fills all four rows at
@@ -46,9 +46,9 @@ contract.
   and reports above it. Search and AI results never touch the snapshot.
 - **A blank poster retries itself.** The backends skip an image they could not
   fetch, so a finished drain is not a finished page. Home's cached set, Home's
-  search and Surprise rows, and My Lists re-arm their own artwork stream twice,
+  search and Surprise rows, and My Saved re-arm their own artwork stream twice,
   with a doubling backoff, which re-fetches only the misses (Home, Home rows),
-  serves the stored posters from the database (My Lists), or retries just the
+  serves the stored posters from the database (My Saved), or retries just the
   failed URLs (Home's content rows); a card that fails three times keeps its
   placeholder. A row's re-arm never re-runs the search or the recommendation.
   Surprise's reveal names the set it is showing, so a print that lands in the
@@ -59,7 +59,7 @@ contract.
   a fresh set. See `docs/llm-engine.md`.
 - **Detail page from every card**, as in-page overlays: trailer (YouTube embed)
   and book sample (Internet Archive reader).
-- **My Lists** — one SQLite-backed queue across all four forms. See
+- **My Saved** — one SQLite-backed queue across all four forms. See
   `docs/my-lists.md`.
 - **My Music** — a local library indexed in `local_song`. Import a folder
   (recursively, junctions followed) or add files through the native picker;
@@ -80,13 +80,13 @@ contract.
   music and whether the spectrum is the default view. The bundled 60-track demo
   library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
-- **Favorites** — a destination of its own: the saved rows filed into named
+- **My Collections** — a destination of its own: the saved rows filed into named
   collections, with many-to-many membership and an Unfiled lane for starred rows.
   A collection's page has the full checklist; a browse card's right-click menu
   files it in place (and can create a shelf inline), and every detail page
   carries the same menu behind a Collections action. Filing never happens on a
   lane card. See `docs/collections.md`.
-- **My Games** — the local install library, separate from My Lists and from the
+- **My Games** — the local install library, separate from My Saved and from the
   IGDB catalogue. Add an install folder through the native picker, or press
   "Add to My Games" on a game detail to keep the catalogue title until the
   install is linked. The folder and the game file inside it are referenced in
@@ -108,7 +108,7 @@ contract.
   filter the shelf (Installed, Playing, Needs setup) and leave an open game, and
   + carries the folder import, notifications and the account menu. See
   `architecture.md` (My Games - local installs).
-- **My Books** — the local PDF library, separate from My Lists and from the
+- **My Books** — the local PDF library, separate from My Saved and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
   press "Add to My Books" on a book detail to keep the catalogue title until a
   file is linked. Paths are referenced in place and never copied; a folder row
@@ -130,7 +130,7 @@ contract.
   Reading, To read) and leave an open book, and + carries the PDF/folder
   imports, notifications and the account menu. See `architecture.md` (My Books -
   local PDFs).
-- **My Movies** — the local video library, separate from My Lists and from the
+- **My Movies** — the local video library, separate from My Saved and from the
   TMDB catalogue. Add a video or a folder through the native picker; a TMDB film
   can also enter with its detail's Add to My Movies pill as an unlinked row whose
   video or folder is linked later. Paths are referenced in
@@ -194,7 +194,7 @@ contract.
   the folder that holds them. Fields and prose edit in place behind one Save
   (`⌘S`), with a dirty prompt, an mtime conflict banner, in-place Adjust with no
   history, delete confirmation and a vanished-file state. Projects lists only
-  folders that hold a concept; Favorites can start a run from up to five of a
+  folders that hold a concept; My Collections can start a run from up to five of a
   collection's works. See `docs/create.md`.
 - **Six skins** — Starry Night (default), Liquid Neon, Dark Platinum and a
   vector alt of each, swapped live from Settings. The header's sun control tunes
@@ -230,7 +230,7 @@ Course presentation is the goal; these are decisions, not options:
 - **A re-run gives fresh recommendations** — "it thinks, it is not a database".
 - **Favorites feed the engine** across forms.
 - **Detail view from every card**, one form at a time.
-- **Saving**: a card saves into My Lists; a whole query's saves go into a
+- **Saving**: a card saves into My Saved; a whole query's saves go into a
   separate **My Searches** area.
 - **SQLite from day one**, one file under `~/.van-gogh/`, so login/profiles can
   ride on real tables later.

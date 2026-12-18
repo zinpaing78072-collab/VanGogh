@@ -106,8 +106,8 @@ rules.
 | Themes, role tokens, adding a skin | `docs/themes.md` |
 | Top-bar components per screen | `docs/top-bar.md` |
 | Preview harness and its checks | `docs/preview-harness.md` |
-| My Lists queue and storage mapping | `docs/my-lists.md` |
-| Favorites shelves and their storage | `docs/collections.md` |
+| My Saved queue and storage mapping | `docs/my-lists.md` |
+| My Collections shelves and their storage | `docs/collections.md` |
 | My Searches: frozen sets and their storage | `docs/my-searches.md` |
 | Create, projects and concept Markdown | `docs/create.md` |
 | MusicBrainz pacing | `docs/music-domain.md` |

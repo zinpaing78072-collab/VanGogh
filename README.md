@@ -21,7 +21,7 @@ front.
   About copy, listen links, related tracks. Books: editions, subjects, author
   card, and an Internet Archive sample. Games: screenshots, platforms, related
   games.
-- **My Lists, backed by SQLite.** Save anything into one queue, favorite it,
+- **My Saved, backed by SQLite.** Save anything into one queue, favorite it,
   advance it from want to in progress to done, and filter by form or status.
   Rows are kept in `~/.van-gogh/vangogh.db`.
 - **Three skins.** Starry Night (default), Liquid Neon and Dark Platinum, swapped

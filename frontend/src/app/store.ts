@@ -160,6 +160,7 @@ export function initialState(): AppState {
       username: "john",
       email: "john@example.com",
       photo: null,
+      banner: null,
       createdAt: "2024-03-14T09:21:00Z",
       status: "Active",
       editing: false,
