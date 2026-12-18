@@ -324,7 +324,7 @@ export function Sidebar({
 
         <NavItem
           icon="lists"
-          label="My Lists"
+          label="My Saved"
           collapsed={collapsed}
           active={onListsView}
           dataNav="lists"
@@ -364,7 +364,7 @@ export function Sidebar({
         />
         <NavItem
           icon="favorites"
-          label="Favorites"
+          label="My Collections"
           collapsed={collapsed}
           active={onFavoritesView}
           dataNav="favorites"

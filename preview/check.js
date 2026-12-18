@@ -1563,7 +1563,7 @@ const TESTS = [
             await openLists();
             const queuedStar = await queueState();
 
-            // The bookmark now removes the row from My Lists.
+            // The bookmark now removes the row from My Saved.
             await backToGrid();
             const removeHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
             await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
@@ -1594,13 +1594,13 @@ const TESTS = [
                 check("the bookmark saves the card in place",
                     saved.savePressed === "true" && !saved.detailOpen,
                     saved.savePressed + " / detail " + saved.detailOpen),
-                check("a grid save lands in My Lists with the card's title",
+                check("a grid save lands in My Saved with the card's title",
                     queued.inQueue && queued.title === "Interstellar",
                     queued.inQueue + " / " + queued.title),
                 check("the star flags the saved card",
                     starred.favPressed === "true" && !starred.detailOpen,
                     starred.favPressed + " / detail " + starred.detailOpen),
-                check("My Lists paints the starred row as a favorite",
+                check("My Saved paints the starred row as a favorite",
                     queuedStar.inQueue && queuedStar.favorite, queuedStar.favorite),
                 check("clicking the bookmark again removes the row",
                     removed.savePressed === "false" && !afterRemove.inQueue
@@ -1671,7 +1671,7 @@ const TESTS = [
             await page.waitFor('!document.getElementById("cardMenu")');
             const closed = await menu();
 
-            // The new row is in My Lists and not starred.
+            // The new row is in My Saved and not starred.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
             await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
             const row = JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -1696,7 +1696,7 @@ const TESTS = [
             const created = await menu();
             const createdShelf = created.pairs.find((pair) => pair.name === "Weekend Rewatch");
 
-            // Both shelves are in Favorites and hold the card.
+            // Both shelves are in My Collections and hold the card.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
             await page.waitFor('!document.getElementById("favoritesView").classList.contains("hidden")');
             const lanes = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1714,7 +1714,7 @@ const TESTS = [
                 check("ticking a shelf saves an unstarred card first",
                     afterFile.savePressed === "true" && afterFile.favPressed === "false",
                     afterFile.savePressed + " / " + afterFile.favPressed),
-                check("the card is in My Lists but not starred",
+                check("the card is in My Saved but not starred",
                     row.inQueue && !row.favorite, row.inQueue + " / " + row.favorite),
                 check("the menu paints the shelf as ticked",
                     filed.checked.indexOf("1") >= 0, filed.checked.join(",")),
@@ -1726,7 +1726,7 @@ const TESTS = [
                     !!createdShelf && createdShelf.pressed === "true"
                         && created.checked.indexOf(createdShelf.id) >= 0 && !created.error,
                     createdShelf ? createdShelf.pressed + " / " + created.checked.join(",") : "missing"),
-                check("Favorites shows the card under the ticked and created shelves",
+                check("My Collections shows the card under the ticked and created shelves",
                     lanes.neon && lanes.created, lanes.neon + " / " + lanes.created)
             ];
         }
@@ -1943,8 +1943,8 @@ const TESTS = [
 
             await page.settle();
 
-            // The app header is shared by Home, the four forms, My Lists and
-            // Favorites; My Music keeps its own top bar with the same pill.
+            // The app header is shared by Home, the four forms, My Saved and
+            // My Collections; My Music keeps its own top bar with the same pill.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
             await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
             await probe(".app-header .avatar-btn", "home");
@@ -2318,7 +2318,7 @@ const TESTS = [
                     - document.getElementById("songView").clientWidth)
             })`));
 
-            // Rumours is not seeded in My Lists, so the Collections action starts
+            // Rumours is not seeded in My Saved, so the Collections action starts
             // unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#songView");
 
@@ -2707,7 +2707,7 @@ const TESTS = [
                 disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
             })`));
 
-            // The Lord of the Rings is not seeded in My Lists, so the Collections
+            // The Lord of the Rings is not seeded in My Saved, so the Collections
             // action starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#bookView");
 
@@ -2872,7 +2872,7 @@ const TESTS = [
                     - document.getElementById("gameView").clientWidth)
             })`));
 
-            // Minecraft is not seeded in My Lists, so the Collections action
+            // Minecraft is not seeded in My Saved, so the Collections action
             // starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#gameView");
 
@@ -3546,7 +3546,7 @@ const TESTS = [
             const movies = await view();
             await click('#listsView [data-queue-form="all"]');
 
-            // Favorites only is the sidebar Favorites entry's filter too.
+            // Favorites only is the sidebar My Collections entry's filter too.
             await click("#libraryFavoritesOnly");
             const favorites = await view();
             await click("#libraryFavoritesOnly");
@@ -3580,7 +3580,7 @@ const TESTS = [
             const narrow = await view();
             await page.resize(1280);
 
-            // Favorites is its own destination: the entry leaves My Lists.
+            // My Collections is its own destination: the entry leaves My Saved.
             await click('#sidebarNav [data-nav="favorites"]');
             const viaFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
                 favorites: !document.getElementById("favoritesView").classList.contains("hidden"),
@@ -3589,7 +3589,7 @@ const TESTS = [
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active")
             })`));
 
-            // The form the user came from must leave My Lists on the first
+            // The form the user came from must leave My Saved on the first
             // click, not be swallowed as an "already here" no-op.
             await click('#sidebarNav [data-domain="movie"]');
             await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
@@ -3600,10 +3600,10 @@ const TESTS = [
             const movieCard = open.cards.filter(card => card.form === "Movies")[0];
 
             return [
-                check("My Lists opens from the sidebar and hides the grid",
+                check("My Saved opens from the sidebar and hides the grid",
                     open.open && open.browseHidden && open.listsActive && open.formActive === 0,
                     open.open + " / " + open.browseHidden + " / " + open.formActive),
-                check("My Lists keeps the search box but not AI or Surprise",
+                check("My Saved keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
@@ -3660,12 +3660,12 @@ const TESTS = [
                 check("Escape returns to the queue, not the grid",
                     back.open && !back.detailOpen && back.listsActive,
                     back.open + " / " + back.detailOpen),
-                check("the Favorites entry is its own destination",
+                check("the My Collections entry is its own destination",
                     viaFavorites.favorites && !viaFavorites.lists
                         && viaFavorites.active && !viaFavorites.listsActive,
                     viaFavorites.favorites + " / " + viaFavorites.lists
                         + " / " + viaFavorites.active),
-                check("the covered form's own button leaves My Lists on the first click",
+                check("the covered form's own button leaves My Saved on the first click",
                     !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
                     backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
@@ -3854,7 +3854,7 @@ const TESTS = [
                 '!document.getElementById("favoritesView").classList.contains("hidden")');
             const afterDelete = await lanes();
 
-            // --- a card opens its detail; Escape returns to Favorites
+            // --- a card opens its detail; Escape returns to My Collections
             await click('#favoritesLanes .fav-card[data-id="movie:27205"]');
             await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
             await page.waitFor(
@@ -3874,10 +3874,10 @@ const TESTS = [
             const musicCard = open.cards.find(card => card.id === "music:8434253");
 
             return [
-                check("the sidebar Favorites entry opens the lanes screen",
+                check("the sidebar My Collections entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
-                check("Favorites keeps the search box but not AI or Surprise",
+                check("My Collections keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("every collection renders in creation order, Unfiled last",
@@ -3917,7 +3917,7 @@ const TESTS = [
                     editing.open && !editing.detailOpen && editing.name === "Neon Noir"
                         && editing.favoritesActive,
                     editing.open + " / " + editing.name),
-                check("a collection keeps My Lists' bar, without AI or Surprise",
+                check("a collection keeps the My Saved bar, without AI or Surprise",
                     editing.search && !editing.ai && !editing.surprise,
                     editing.search + " / AI " + editing.ai + " / Surprise " + editing.surprise),
                 check("Save renames the shelf and recolours it",
@@ -3959,7 +3959,7 @@ const TESTS = [
                     !fromCard.open && !cardDetail.movieHidden
                         && cardDetail.title.trim() === "Inception",
                     fromCard.open + " / " + cardDetail.movieHidden + " / " + cardDetail.title),
-                check("Escape from a detail returns to Favorites",
+                check("Escape from a detail returns to My Collections",
                     backToFavorites.open && !backToFavorites.detailOpen,
                     backToFavorites.open + " / " + backToFavorites.detailOpen)
             ];
@@ -4216,7 +4216,7 @@ const TESTS = [
 
             const [first, second] = list.rows;
             return [
-                check("the sidebar keeps My Searches right under Favorites",
+                check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
                 check("the sidebar shows the saved-search count",
@@ -4226,7 +4226,7 @@ const TESTS = [
                     homeTrending.view + " / " + homeTrending.save),
                 check("Home shows Save once a query has results",
                     homeSearchSave === true, homeSearchSave),
-                check("My Searches carries My Lists' bar, without AI or Surprise",
+                check("My Searches carries the My Saved bar, without AI or Surprise",
                     list.open && list.header && !list.ai && !list.surprise
                         && !list.newSearch && list.navActive,
                     list.open + " / bar " + list.header + " / AI " + list.ai

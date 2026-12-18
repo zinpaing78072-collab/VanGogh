@@ -154,20 +154,20 @@ export function CollectionView({ hidden }: CollectionViewProps) {
     >
       <button type="button" className="fav-back" id="collectionBack" onClick={closeCollection}>
         {BACK_ICON}
-        Favorites
+        My Collections
       </button>
 
       {missing ? (
         <div className="lib-empty" id="collectionMissing">
           <strong>This collection is gone</strong>
-          It was deleted somewhere else. Back to Favorites to pick another one.
+          It was deleted somewhere else. Back to My Collections to pick another one.
         </div>
       ) : null}
 
       {!missing ? (
         <>
           <p className="fav-eyebrow">
-            Library // Favorites // {stored ? stored.name : "New collection"}
+            Library // My Collections // {stored ? stored.name : "New collection"}
           </p>
           <div className="fav-head">
             <div>
@@ -279,8 +279,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
                 className="coll-search"
                 id="collectionMemberSearch"
                 value={query}
-                placeholder="Search My Lists…"
-                aria-label="Search My Lists"
+                placeholder="Search saved items…"
+                aria-label="Search saved items"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
@@ -328,7 +328,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
             </ul>
 
             {queue.length === 0 ? (
-              <p className="coll-hint">No saved items yet — add something to My Lists.</p>
+              <p className="coll-hint">No saved items yet — save something first.</p>
             ) : null}
           </section>
 
@@ -347,7 +347,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ) : (
                 <div className="coll-confirm" id="collectionConfirm">
                   <p>
-                    Delete <strong>{stored.name}</strong>? Your saved items stay in My Lists and
+                    Delete <strong>{stored.name}</strong>? Your saved items stay saved and
                     go back to Unfiled.
                   </p>
                   <div className="coll-confirm-actions">

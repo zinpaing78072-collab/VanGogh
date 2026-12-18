@@ -206,7 +206,7 @@ describe("BrowseView", () => {
     await waitFor(() => expect(button?.getAttribute("aria-pressed")).toBe("true"));
   });
 
-  it("stars a grid card as a favorite and adds it to My Lists", async () => {
+  it("stars a grid card as a favorite and adds it to My Saved", async () => {
     finishBrowse("movie", MOVIES);
     const { container } = render(<BrowseView hidden={false} />);
     const button = container.querySelector<HTMLButtonElement>(
