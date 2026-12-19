@@ -35,6 +35,7 @@
  *   invoke("deleteCollection", { id })        → the whole page
  *   invoke("setCollectionMember", { … })      → the whole page
  *   invoke("loadAccount", {})                 → { status, error, account, notice }
+ *   invoke("saveProfile", { name, username, email, photo, banner }) → AccountReply
  *   invoke("requestSignUp", { email, password, name }) → generation
  *   invoke("requestResendSignUpCode", {})     → generation
  *   invoke("requestConfirmSignUp", { code })  → generation
@@ -98,6 +99,7 @@
  *   signuperror     the signup form's mail send fails (no mail.conf configured)
  *   signin          claimed profile with no session: the gate opens on the
  *                   sign-in form and accepts the one password below
+ *   profileerror    the profile editor's saveProfile is refused by the backend
  *
  * The four gate scenarios are independent of the content ones: every other
  * scenario (including the default) stays signed in as the fixture account, so
@@ -1579,7 +1581,11 @@
     // ---------------------------------------------------------------- my lists
 
     var library = {
-        items: (fixtures.library || []).map(cloneLibraryItem),
+        items: (fixtures.library || []).map(function (item, index) {
+            var copy = cloneLibraryItem(item);
+            copy.savedId = index + 1;
+            return copy;
+        }),
         collections: (fixtures.collections || []).map(cloneCollection),
         loads: 0,
         saves: 0,
@@ -1589,8 +1595,18 @@
         memberWrites: 0,
         artQueue: null,
         artEmitted: 0,
-        artDone: true
+        artDone: true,
+        nextSavedId: (fixtures.library || []).length + 1,
+        memberAddedAt: {},
+        memberSeq: 0
     };
+
+    library.items.forEach(function (item) {
+        (item.collectionIds || []).forEach(function (collectionId) {
+            library.memberSeq += 1;
+            library.memberAddedAt[collectionId + ":" + item.savedId] = library.memberSeq;
+        });
+    });
 
     // ------------------------------------------------------------------ home
 
@@ -1870,13 +1886,24 @@
         return copy;
     }
 
-    /** Mock saved-row ids are the item's position + 1, so memberIds stay coherent. */
+    /**
+     * Shelf members are `saved` row ids, ordered by when the membership was
+     * added (`added_at ASC, id ASC`). Re-adding un-files then files again, so
+     * the row moves to the end of the shelf.
+     */
     function memberIdsOf(collectionId) {
         var ids = [];
-        library.items.forEach(function (item, index) {
-            if ((item.collectionIds || []).indexOf(collectionId) >= 0) {
-                ids.push(index + 1);
+        library.items.forEach(function (item) {
+            if ((item.collectionIds || []).indexOf(collectionId) >= 0 && item.savedId != null) {
+                ids.push(item.savedId);
             }
+        });
+        ids.sort(function (a, b) {
+            var addedA = library.memberAddedAt[collectionId + ":" + a];
+            var addedB = library.memberAddedAt[collectionId + ":" + b];
+            if (addedA == null) addedA = Number.MAX_SAFE_INTEGER;
+            if (addedB == null) addedB = Number.MAX_SAFE_INTEGER;
+            return addedA - addedB || a - b;
         });
         return ids;
     }
@@ -3285,7 +3312,24 @@
                 previous = item;
             }
         });
+        var savedId = previous && previous.savedId != null ? previous.savedId : library.nextSavedId++;
+        var beforeIds = previous ? (previous.collectionIds || []).slice() : [];
+        var afterIds = Array.isArray(args.collectionIds)
+            ? args.collectionIds.slice()
+            : beforeIds.slice();
+        beforeIds.forEach(function (collectionId) {
+            if (afterIds.indexOf(collectionId) < 0) {
+                delete library.memberAddedAt[collectionId + ":" + savedId];
+            }
+        });
+        afterIds.forEach(function (collectionId) {
+            if (beforeIds.indexOf(collectionId) < 0) {
+                library.memberSeq += 1;
+                library.memberAddedAt[collectionId + ":" + savedId] = library.memberSeq;
+            }
+        });
         var saved = {
+            savedId: savedId,
             id: String(args.id),
             form: args.form || "movie",
             title: args.title || "Untitled",
@@ -3303,9 +3347,7 @@
             savedAt: args.savedAt || new Date().toISOString(),
             // Membership is derived from `saved`, never from the card: the
             // shelves a row already belongs to survive a star toggle.
-            collectionIds: Array.isArray(args.collectionIds)
-                ? args.collectionIds.slice()
-                : (previous ? (previous.collectionIds || []).slice() : [])
+            collectionIds: afterIds
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -3327,7 +3369,11 @@
     function removeLibraryMock(args) {
         var key = args && args.key;
         library.items = library.items.filter(function (item) {
-            return libraryKeyOf(item) !== key;
+            if (libraryKeyOf(item) !== key) return true;
+            (item.collectionIds || []).forEach(function (collectionId) {
+                delete library.memberAddedAt[collectionId + ":" + item.savedId];
+            });
+            return false;
         });
         library.removes += 1;
         console.log("[preview] library removed: " + key);
@@ -3380,6 +3426,9 @@
         library.collections = library.collections.filter(function (collection) {
             return collection.id !== id;
         });
+        Object.keys(library.memberAddedAt).forEach(function (key) {
+            if (key.indexOf(id + ":") === 0) delete library.memberAddedAt[key];
+        });
         library.items.forEach(function (item) {
             item.collectionIds = (item.collectionIds || []).filter(function (held) {
                 return held !== id;
@@ -3402,10 +3451,14 @@
             return libraryError("key: That item is not in My Saved.");
         }
         var held = item.collectionIds || [];
+        var memberKey = id + ":" + item.savedId;
         if (member && held.indexOf(id) < 0) {
             item.collectionIds = held.concat([id]);
+            library.memberSeq += 1;
+            library.memberAddedAt[memberKey] = library.memberSeq;
         } else if (!member) {
             item.collectionIds = held.filter(function (other) { return other !== id; });
+            delete library.memberAddedAt[memberKey];
         }
         library.memberWrites += 1;
         console.log("[preview] collection member: " + key + " -> " + id + " = " + member);
@@ -3534,12 +3587,15 @@
     var CODE_INVALID = "that code is wrong or has expired";
     var EMAIL_NOT_CONFIGURED = "email is not configured; see docs/account.md";
 
+    var NOT_LOGGED_IN = "you are not signed in";
+
     var account = {
         // A gate scenario always loads unclaimed, so loadAccount answers
         // "signup" and the page's code screen only opens through requestSignUp.
         pending: false,
         pendingName: "",
         pendingEmail: "",
+        pendingUsername: "",
         claimed: null,      // the confirmed AccountView once the code lands
         status: "idle",     // the last account reply the mock answered
         generation: 0,
@@ -3548,6 +3604,7 @@
         signUps: 0,
         resends: 0,
         confirms: 0,
+        profileSaves: 0,
         signedIn: scenario !== "signin",
         signIns: 0,
         signOuts: 0
@@ -3566,8 +3623,41 @@
             id: source.id,
             name: source.name,
             email: source.email,
-            createdAt: source.createdAt
+            createdAt: source.createdAt,
+            username: source.username == null ? null : source.username,
+            photo: source.photo == null ? null : source.photo,
+            banner: source.banner == null ? null : source.banner
         };
+    }
+
+    /** Mirrors AccountService.sanitizeUsername; empty when too short. */
+    function sanitizeUsername(raw) {
+        if (raw == null) {
+            return "";
+        }
+        var cleaned = String(raw).trim().toLowerCase()
+            .replace(/[^a-z0-9._]+/g, ".")
+            .replace(/\.{2,}/g, ".")
+            .replace(/^\.+|\.+$/g, "");
+        if (cleaned.length > 24) {
+            cleaned = cleaned.substring(0, 24).replace(/\.+$/, "");
+        }
+        return cleaned.length >= 3 ? cleaned : "";
+    }
+
+    /** Mirrors AccountService.deriveUsername at signup. */
+    function deriveUsername(name, email, userId) {
+        var fromName = sanitizeUsername(name);
+        if (fromName.length >= 3) {
+            return fromName;
+        }
+        var at = email == null ? -1 : email.indexOf("@");
+        var local = at > 0 ? email.substring(0, at) : "";
+        var fromEmail = sanitizeUsername(local);
+        if (fromEmail.length >= 3) {
+            return fromEmail;
+        }
+        return "user" + userId;
     }
 
     /** Who a signed-in launch answers with: the fixture, or the confirmed row. */
@@ -3578,6 +3668,136 @@
     /** A gate scenario starts unclaimed; every content scenario stays signed in. */
     function gateScenario() {
         return ACCOUNT_SCENARIOS.indexOf(scenario) >= 0;
+    }
+
+    /** The row saveProfile edits, or null when there is no claimed session. */
+    function activeProfile() {
+        if (!account.signedIn) {
+            return null;
+        }
+        if (account.claimed) {
+            return account.claimed;
+        }
+        return gateScenario() ? null : fixtures.account;
+    }
+
+    /** Base64 decode length, or -1 when the payload is not valid base64. */
+    function base64Length(payload) {
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(payload) || payload.length % 4 !== 0) {
+            return -1;
+        }
+        try {
+            return atob(payload).length;
+        } catch (error) {
+            return -1;
+        }
+    }
+
+    function validMedia(field, payload, maxBytes, tooBig) {
+        var length = base64Length(payload);
+        if (length < 0) {
+            return { error: field + ": the file is not valid base64" };
+        }
+        if (length === 0) {
+            return { error: field + ": the file is empty" };
+        }
+        if (length > maxBytes) {
+            return { error: field + ": " + tooBig };
+        }
+        return { value: payload };
+    }
+
+    /** Mirrors AccountService.saveProfile's rules and error wording. */
+    function saveProfileMock(args) {
+        args = args || {};
+        account.profileSaves += 1;
+
+        var reply;
+        if (scenario === "profileerror") {
+            reply = accountReply("error", { error: "name: use at most 48 characters" });
+        } else if (!activeProfile()) {
+            reply = accountReply("error", { error: NOT_LOGGED_IN });
+        } else {
+            var name = String(args.name == null ? "" : args.name).trim();
+            var username = String(args.username == null ? "" : args.username).trim();
+            var email = String(args.email == null ? "" : args.email).trim().toLowerCase();
+            var photo = args.photo == null || String(args.photo).trim() === ""
+                ? null : String(args.photo).trim();
+            var banner = args.banner == null || String(args.banner).trim() === ""
+                ? null : String(args.banner).trim();
+            var failure = null;
+            var cleanPhoto = null;
+            var cleanBanner = null;
+
+            if (name.length < 2) {
+                failure = "name: enter at least 2 characters";
+            } else if (name.length > 48) {
+                failure = "name: use at most 48 characters";
+            } else if (!/^[A-Za-z0-9._]{3,24}$/.test(username)) {
+                failure = "username: use 3-24 letters, numbers, dots or underscores";
+            } else if (email.length === 0 || email.length > 254
+                    || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+                failure = "email: enter a valid email address";
+            } else if (photo != null) {
+                var photoMatch = /^data:image\/[A-Za-z0-9.+-]+;base64,([\s\S]+)$/.exec(photo);
+                if (!photoMatch) {
+                    failure = "photo: choose an image file";
+                } else {
+                    var checkedPhoto = validMedia("photo", photoMatch[1],
+                        2 * 1024 * 1024, "the image must be under 2 MB");
+                    if (checkedPhoto.error) {
+                        failure = checkedPhoto.error;
+                    } else {
+                        cleanPhoto = photo;
+                    }
+                }
+            }
+            if (failure == null && banner != null) {
+                var bannerImage = /^data:image\/[A-Za-z0-9.+-]+;base64,([\s\S]+)$/.exec(banner);
+                if (bannerImage) {
+                    var checkedBannerImage = validMedia("banner", bannerImage[1],
+                        2 * 1024 * 1024, "the image must be under 2 MB");
+                    if (checkedBannerImage.error) {
+                        failure = checkedBannerImage.error;
+                    } else {
+                        cleanBanner = banner;
+                    }
+                } else {
+                    var bannerVideo = /^data:video\/[A-Za-z0-9.+-]+;base64,([\s\S]+)$/.exec(banner);
+                    if (!bannerVideo) {
+                        failure = "banner: choose an image or video file";
+                    } else {
+                        var checkedBannerVideo = validMedia("banner", bannerVideo[1],
+                            8 * 1024 * 1024, "the clip must be under 8 MB");
+                        if (checkedBannerVideo.error) {
+                            failure = checkedBannerVideo.error;
+                        } else {
+                            cleanBanner = banner;
+                        }
+                    }
+                }
+            }
+
+            if (failure) {
+                reply = accountReply("error", { error: failure });
+            } else {
+                var current = activeProfile();
+                account.claimed = {
+                    id: current.id,
+                    name: name,
+                    email: email,
+                    createdAt: current.createdAt,
+                    username: username,
+                    photo: cleanPhoto,
+                    banner: cleanBanner
+                };
+                reply = accountReply("ok", { account: signedInAccount() });
+            }
+        }
+        account.status = reply.status;
+        console.log("[preview] saveProfile → " + reply.status
+            + (reply.error ? " (" + reply.error + ")" : ""));
+        return reply;
     }
 
     function loadAccountMock() {
@@ -3618,8 +3838,10 @@
         }
 
         account.pending = true;
-        account.pendingName = String(args.name || "");
-        account.pendingEmail = String(args.email || "");
+        account.pendingName = String(args.name || "").trim();
+        account.pendingEmail = String(args.email || "").trim().toLowerCase();
+        account.pendingUsername = deriveUsername(account.pendingName, account.pendingEmail,
+            fixtures.account.id);
         console.log("[preview] signup code sent to " + account.pendingEmail);
         return parkAccount(accountReply("code-sent", { notice: CODE_SENT_NOTICE }));
     }
@@ -3649,7 +3871,11 @@
             name: account.pendingName || "Vincent",
             email: account.pendingEmail || fixtures.account.email,
             // The database stamps the row at signup, in epoch seconds.
-            createdAt: Math.floor(Date.now() / 1000)
+            createdAt: Math.floor(Date.now() / 1000),
+            username: account.pendingUsername || deriveUsername(account.pendingName,
+                account.pendingEmail, fixtures.account.id),
+            photo: null,
+            banner: null
         };
         console.log("[preview] signup confirmed as " + account.claimed.name);
         return parkAccount(accountReply("ok", { account: signedInAccount() }));
@@ -3961,6 +4187,9 @@
             if (command === "loadAccount") {
                 return Promise.resolve(loadAccountMock());
             }
+            if (command === "saveProfile") {
+                return Promise.resolve(saveProfileMock(args));
+            }
             if (command === "requestSignUp") {
                 return Promise.resolve(requestSignUpMock(args));
             }
@@ -4130,6 +4359,7 @@
                 accountSignUps: account.signUps,
                 accountResends: account.resends,
                 accountConfirms: account.confirms,
+                accountProfileSaves: account.profileSaves,
                 accountSignIns: account.signIns,
                 accountSignOuts: account.signOuts
             };
