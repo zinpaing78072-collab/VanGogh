@@ -4031,8 +4031,7 @@ const TESTS = [
             const nav = JSON.parse(await page.evaluate(`JSON.stringify({
                 labels: [...document.querySelectorAll("#sidebarNav [data-nav]")]
                     .map(node => node.dataset.nav),
-                count: (document.querySelector('#sidebarNav [data-nav="searches"] .nav-count') || {})
-                    .textContent || ""
+                badge: !!document.querySelector('#sidebarNav [data-nav="searches"] .nav-count')
             })`));
             const homeTrending = JSON.parse(await page.evaluate(`JSON.stringify({
                 view: !document.getElementById("homeView").classList.contains("hidden"),
@@ -4077,6 +4076,58 @@ const TESTS = [
                     date: (row.querySelector(".search-row-date") || {}).textContent || ""
                 }))
             })`));
+
+            // --- the header search filters the saved list by name on submit
+            const genBeforeFilter = (await page.stats()).generation;
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "trend"; true');
+            const filterTyped = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent)
+            })`));
+            await page.evaluate('document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            const filtered = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = ""; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 2');
+            const cleared = await page.evaluate(
+                'document.querySelectorAll("#savedSearches .search-row").length');
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "zzz"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor('!!document.getElementById("savedSearchesEmpty")');
+            const noMatch = JSON.parse(await page.evaluate(`JSON.stringify({
+                message: (document.getElementById("savedSearchesEmpty") || {})
+                    .textContent || "",
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "dream"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            await escape();
+            await page.waitFor(
+                'document.getElementById("searchesView").classList.contains("hidden")');
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const reopened = JSON.parse(await page.evaluate(`JSON.stringify({
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                input: document.getElementById("searchInput").value,
+                empty: !!document.getElementById("savedSearchesEmpty"),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            const genAfterFilter = (await page.stats()).generation;
 
             // --- one saved set, painted from the frozen shelves
             await page.evaluate(
@@ -4247,8 +4298,8 @@ const TESTS = [
                 check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
-                check("the sidebar shows the saved-search count",
-                    nav.count === "2", nav.count),
+                check("the sidebar keeps My Searches free of a count badge",
+                    nav.badge === false, nav.badge),
                 check("Home hides Save while the default set is showing",
                     homeTrending.view && !homeTrending.save,
                     homeTrending.view + " / " + homeTrending.save),
@@ -4262,6 +4313,27 @@ const TESTS = [
                 check("the list paints one row per saved set with its count",
                     list.rows.length === 2 && list.count === "2",
                     list.rows.length + " rows, count " + list.count),
+                check("typing in My Searches does not filter until Search",
+                    filterTyped.names.length === 2,
+                    filterTyped.names.join("|")),
+                check("Search filters My Searches by saved search name",
+                    filtered.names.join("|") === "Trending now" && filtered.count === "2",
+                    filtered.names.join("|") + " / count " + filtered.count),
+                check("an empty Search clears the My Searches filter",
+                    cleared === 2, cleared),
+                check("no matching saved name shows the short empty message",
+                    noMatch.message.trim() === "No saved searches match."
+                        && noMatch.rows === 0 && noMatch.count === "2",
+                    noMatch.message.trim() + " / rows " + noMatch.rows
+                        + " / count " + noMatch.count),
+                check("reopening My Searches clears the filter and search box",
+                    reopened.rows === 2 && reopened.input === "" && !reopened.empty
+                        && reopened.count === "2",
+                    reopened.rows + " / input " + JSON.stringify(reopened.input)
+                        + " / count " + reopened.count),
+                check("filtering My Searches runs no content request",
+                    genAfterFilter === genBeforeFilter,
+                    genBeforeFilter + " -> " + genAfterFilter),
                 check("a Home entry claims four shelves and freezes them",
                     !!first && first.name === "Dreams and deserts"
                         && first.chips.indexOf("4 shelves") >= 0

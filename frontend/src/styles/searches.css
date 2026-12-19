@@ -433,25 +433,6 @@
     margin-left: auto;
 }
 
-/* ------------------------------------------------------------ sidebar count */
-
-.nav-count {
-    margin-left: auto;
-    min-width: 18px;
-    padding: 1px 5px;
-    border-radius: 999px;
-    background-color: var(--accent-a12);
-    color: var(--accent-hover);
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 9.5px;
-    line-height: 1.4;
-    text-align: center;
-}
-
-.sidebar.collapsed .nav-count {
-    display: none;
-}
-
 /* ---------------------------------------------------------------- reflow */
 
 @media (max-width: 900px) {

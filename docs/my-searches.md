@@ -54,7 +54,11 @@ re-run the same query the same way. A blank query means trending.
   name, query, scope and per-shelf card counts, the first four saved posters, the
   day it was saved and an Open affordance. The app header carries its search box
   (no AI or Surprise) like My Saved, and there is no "new search" button: the
-  only way in is a Save action on a page that has results.
+  only way in is a Save action on a page that has results. Pressing Search/Enter
+  filters the rows by saved search name only (case-insensitive substring); typing
+  alone does not filter, an empty search clears it, no matches reads
+  `No saved searches match.`, and leaving/reopening resets the filter and box.
+  The heading count stays the total saved count; the sidebar has no badge.
 - `components/searches/SavedSearchView.tsx` — one saved set, painted from the
   entry's own shelves and `art` map. The header shows only the saved name, the
   saved date and **Update results**; each shelf is titled with just its form
@@ -94,10 +98,12 @@ re-run the same query the same way. A blank query means trending.
   entry's. It keeps the entry's `id` and `savedAt`.
 - **Update results** is separate from Replace. It re-runs the saved entry's own
   query and scope, then **merges**: cards the entry does not already hold
-  (`form:id`) go to the front of each shelf, every saved card stays after them
-  in its existing order, nothing is removed and there is no cap. A brand-new
-  poster replaces an old card's art when one arrives; otherwise the saved art
-  is kept. The entry's `id` and `savedAt` do not change. The dialog says
+  (`form:id`) go to the front of each shelf with their fresh artwork, every
+  saved card stays after them in its existing order, nothing is removed and
+  there is no cap. A saved card and its artwork are never changed, even if the
+  same item comes back from the fresh run with new metadata or a new poster;
+  a fresh capture is used only for genuinely new cards. The entry's `id` and
+  `savedAt` do not change. The dialog says
   `Any cards that come back new are added to the front of each shelf; its N
   saved cards are kept.` and the primary button reads `Update results`; on
   success the notice reads `Added N new cards.` (singular `card`) or
@@ -123,7 +129,7 @@ re-run the same query the same way. A blank query means trending.
 
 `Draft` is `{ id, name, query, scope, kind, shelves, art, replace }`. Every reply
 carries the whole list, the way `LibraryReply` does, so one write repaints the
-list and the sidebar count.
+list.
 
 ## Artwork
 
@@ -138,10 +144,12 @@ the card keeps its placeholder.
 entry, art sanitization, duplicate ids), `SavedSearchControllerTest` (save,
 duplicate, replace keeps id/day, update, blank name, missing shelves), and
 `node preview/check.js` — the "my searches" case: Save hidden on trending and
-shown on search results (Home and form tabs), sidebar order and count, list rows
-and thumbnails, a frozen set painted with only its name/date/shelves, rail shape
-invariants, detail round-trip, duplicate → Replace (full overwrite), a second
-save, and Update merging new cards to the front while keeping the saved cards.
+shown on search results (Home and form tabs), sidebar order with no count badge,
+saved-name filtering from the header (submit/Enter only, empty clears, no-match
+message, reset on reopen), list rows and thumbnails, a frozen set painted with
+only its name/date/shelves, rail shape invariants, detail round-trip, duplicate
+→ Replace (full overwrite), a second save, and Update merging new cards to the
+front while keeping saved cards and frozen artwork.
 
 The preview mock implements both commands over `fixtures.savedSearches` and
 exposes `searchesLoads`, `searchesSaves`, `searchesReplaces`,

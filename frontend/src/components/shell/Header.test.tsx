@@ -1,6 +1,7 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  closeSearches,
   focusCollection,
   openFavorites,
   openLibrary,
@@ -8,7 +9,7 @@ import {
   openSettings,
   resetSearches,
 } from "../../app/actions";
-import { resetStore } from "../../app/store";
+import { getState, resetStore, setState } from "../../app/store";
 import { Header } from "./Header";
 
 beforeEach(() => resetStore());
@@ -95,6 +96,56 @@ describe("Header by screen", () => {
       ai: false,
       surprise: false,
     });
+  });
+
+  it("applies the My Searches name filter on Search without loading content", () => {
+    act(() => openSearches());
+    const { container } = render(<Header domain="movie" />);
+    const input = container.querySelector<HTMLInputElement>("#searchInput");
+    const button = container.querySelector<HTMLButtonElement>("#searchBtn");
+    if (!input || !button) throw new Error("missing search bar");
+    input.value = "  dream  ";
+
+    act(() => {
+      fireEvent.click(button);
+    });
+
+    expect(getState().searches.nameFilter).toBe("dream");
+    expect(input.value).toBe("dream");
+    expect(getState().sessions.movie.browse.query).toBe("");
+  });
+
+  it("starts My Searches with an empty search box and clears the filter on reopen", () => {
+    setState((state) => ({
+      ...state,
+      view: "browse",
+      sessions: {
+        ...state.sessions,
+        movie: {
+          ...state.sessions.movie,
+          browse: { ...state.sessions.movie.browse, query: "dune" },
+        },
+      },
+    }));
+    const { container } = render(<Header domain="movie" />);
+    const input = container.querySelector<HTMLInputElement>("#searchInput");
+    const button = container.querySelector<HTMLButtonElement>("#searchBtn");
+    if (!input || !button) throw new Error("missing search bar");
+    expect(input.value).toBe("dune");
+
+    act(() => openSearches());
+    expect(input.value).toBe("");
+
+    input.value = "dream";
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(getState().searches.nameFilter).toBe("dream");
+
+    act(() => closeSearches());
+    act(() => openSearches());
+    expect(getState().searches.nameFilter).toBe("");
+    expect(input.value).toBe("");
   });
 
   it("keeps only the quick actions on Settings", () => {

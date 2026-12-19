@@ -27,7 +27,8 @@
     saveMode: "save",
     saveTargetId: null,
     card: null,
-    returnTo: null
+    returnTo: null,
+    filter: ""
   };
 
   /* ---------------------------------------------------------------- helpers */
@@ -138,9 +139,8 @@
     $("viewSearches").hidden = view !== "searches";
     $("viewDetail").hidden = view !== "detail";
     $("viewCard").hidden = view !== "card";
-    // The header search belongs to a results screen and to a card's detail
-    // page. My Searches is a library destination, so the bar steps aside there.
-    $("appHeader").hidden = view !== "results" && view !== "card";
+    // The header search filters the saved list by name on Search/Enter.
+    $("appHeader").hidden = view !== "results" && view !== "card" && view !== "searches";
     $("navSearches").classList.toggle("active", view === "searches" || view === "detail");
     document.querySelector('[data-nav="home"]').classList.toggle(
       "active", (view === "results" || view === "card") && state.live.scope === "home");
@@ -153,11 +153,11 @@
   }
 
   function renderNavCount() {
-    $("searchCount").textContent = state.saved.length;
     $("listCount").textContent = state.saved.length;
   }
 
   function renderResults() {
+    state.filter = "";
     showView("results");
     var scope = state.live.scope;
     var forms = scope === "home" ? FORMS : [scope];
@@ -196,18 +196,37 @@
   }
 
   function renderSearches() {
+    state.filter = "";
+    $("searchInput").value = "";
     showView("searches");
+    renderSavedList();
+  }
+
+  function renderSavedList() {
     var list = $("savedList");
     var empty = $("emptySearches");
+    var filterEmpty = $("filterEmpty");
 
     if (state.saved.length === 0) {
       list.innerHTML = "";
+      filterEmpty.hidden = true;
       empty.hidden = false;
       return;
     }
     empty.hidden = true;
 
-    list.innerHTML = state.saved.map(function (entry) {
+    var needle = state.filter.trim().toLowerCase();
+    var entries = !needle ? state.saved : state.saved.filter(function (entry) {
+      return entry.name.trim().toLowerCase().indexOf(needle) !== -1;
+    });
+    if (entries.length === 0) {
+      list.innerHTML = "";
+      filterEmpty.hidden = false;
+      return;
+    }
+    filterEmpty.hidden = true;
+
+    list.innerHTML = entries.map(function (entry) {
       var forms = formsOf(entry.shelves);
       var thumbs = [];
       forms.forEach(function (form) {
@@ -519,6 +538,12 @@
     $("searchForm").addEventListener("submit", function (event) {
       event.preventDefault();
       var term = $("searchInput").value.trim();
+      if (state.view === "searches") {
+        $("searchInput").value = term;
+        state.filter = term;
+        renderSavedList();
+        return;
+      }
       var scope = state.live.scope;
       var forms = scope === "home" ? FORMS : [scope];
       var searching = term.length > 0;

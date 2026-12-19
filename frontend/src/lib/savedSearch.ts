@@ -27,6 +27,13 @@ export function scopeShort(scope: SearchScope): string {
   return scope === "home" ? "4 shelves" : "1 shelf";
 }
 
+/** Trimmed, case-insensitive substring match on saved search names. */
+export function filterSavedSearches(entries: SavedSearch[], nameFilter: string): SavedSearch[] {
+  const needle = nameFilter.trim().toLowerCase();
+  if (needle === "") return entries;
+  return entries.filter((entry) => entry.name.trim().toLowerCase().includes(needle));
+}
+
 /** The artwork key: the backend stores posters by `form:sourceId`. */
 export function cardKey(form: DomainKey, item: unknown): string {
   return `${form}:${itemId(DOMAINS[form], item)}`;
@@ -71,6 +78,51 @@ export function savedLabel(iso: string, now: Date = new Date()): string {
   if (days === 1) return "Saved yesterday";
   if (days < 7) return `Saved ${days} days ago`;
   return `Saved ${then.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}
+
+/** What one Update run writes back: merged shelves, frozen art + new captures. */
+export interface SavedSearchMerge {
+  shelves: Record<string, unknown[]>;
+  art: Record<string, string>;
+  added: number;
+}
+
+/**
+ * Merge a fresh re-run into a saved entry. Cards already in the set are kept
+ * exactly as saved, including their order, metadata and artwork; genuinely new
+ * cards go to the front in returned order with the artwork they streamed.
+ */
+export function mergeSavedSearchRun(
+  entry: Pick<SavedSearch, "shelves" | "art">,
+  forms: DomainKey[],
+  results: unknown[][],
+  capturedArt: Record<string, string>
+): SavedSearchMerge {
+  const shelves: Record<string, unknown[]> = {};
+  const art: Record<string, string> = { ...entry.art };
+  let added = 0;
+
+  forms.forEach((form, index) => {
+    const existing = shelfCards(entry.shelves, form);
+    const seen = new Set(existing.map((item) => cardKey(form, item)));
+    const fresh: unknown[] = [];
+    const freshKeys: string[] = [];
+    for (const item of results[index] ?? []) {
+      const key = cardKey(form, item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      fresh.push(item);
+      freshKeys.push(key);
+    }
+    added += fresh.length;
+    shelves[form] = [...fresh, ...existing];
+    for (const key of freshKeys) {
+      const uri = capturedArt[key];
+      if (uri) art[key] = uri;
+    }
+  });
+
+  return { shelves, art, added };
 }
 
 /** What a Save action freezes: the shelves and art the page is showing now. */

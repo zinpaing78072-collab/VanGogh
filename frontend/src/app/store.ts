@@ -202,6 +202,7 @@ export function initialState(): AppState {
       openId: null,
       updating: false,
       notice: "",
+      nameFilter: "",
     },
   };
 }

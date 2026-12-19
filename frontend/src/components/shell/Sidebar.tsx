@@ -33,7 +33,6 @@ interface SidebarProps {
   onProjects: () => void;
   /** The Zzz button: park the whole app until Stop hiatus. */
   onHiatus: () => void;
-  searchesCount: number;
 }
 
 const ICONS: Record<string, ReactNode> = {
@@ -150,8 +149,6 @@ interface NavItemProps {
   id?: string;
   dataDomain?: DomainKey;
   dataNav?: string;
-  /** A trailing badge, e.g. the saved-search count. */
-  count?: number;
   onClick?: () => void;
 }
 
@@ -164,7 +161,6 @@ function NavItem({
   id,
   dataDomain,
   dataNav,
-  count = 0,
   onClick,
 }: NavItemProps) {
   return (
@@ -176,17 +172,12 @@ function NavItem({
       data-nav={dataNav}
       aria-disabled={inert ? "true" : undefined}
       aria-current={active ? "page" : undefined}
-      aria-label={collapsed ? `${label}${count > 0 ? ` (${count})` : ""}` : undefined}
+      aria-label={collapsed ? label : undefined}
       title={collapsed ? label : ""}
       onClick={inert ? undefined : onClick}
     >
       <NavIcon name={icon} />
       <span className="nav-text">{label}</span>
-      {count > 0 ? (
-        <span className="nav-count" aria-hidden="true">
-          {count}
-        </span>
-      ) : null}
     </button>
   );
 }
@@ -210,7 +201,6 @@ export function Sidebar({
   onCreate,
   onProjects,
   onHiatus,
-  searchesCount,
 }: SidebarProps) {
   const onSettingsView = view === "settings";
   const onProfileView = view === "profile";
@@ -376,7 +366,6 @@ export function Sidebar({
           collapsed={collapsed}
           active={onSearchesView}
           dataNav="searches"
-          count={searchesCount}
           onClick={onSearches}
         />
       </nav>

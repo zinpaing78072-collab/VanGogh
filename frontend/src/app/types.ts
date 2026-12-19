@@ -316,6 +316,8 @@ export interface SearchesState {
   updating: boolean;
   /** One line under the set header: an update failure or its confirmation. */
   notice: string;
+  /** The applied saved-name filter from the page's search box; empty shows all. */
+  nameFilter: string;
 }
 
 /** One picked seed; a saved work, a typed line, or a finished concept. */
