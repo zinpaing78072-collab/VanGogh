@@ -126,16 +126,6 @@
     line-height: 1;
 }
 
-.library-bar-bell svg {
-    width: 18px;
-    height: 18px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.7;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
 .library-bar-avatar {
     display: flex;
     align-items: center;
@@ -290,62 +280,6 @@
     color: var(--text-muted);
     font-size: 10.5px;
     line-height: 1.45;
-}
-
-/* ------------------------------------------------------------ activity feed */
-
-.library-bar-notes {
-    display: flex;
-    flex-direction: column;
-    max-height: min(360px, 52vh);
-    margin: 4px 0 2px;
-    overflow-y: auto;
-}
-
-.library-bar-note-row {
-    display: flex;
-    align-items: flex-start;
-    gap: 9px;
-    padding: 9px 4px;
-    border-bottom: 1px solid var(--border);
-}
-
-.library-bar-note-row:last-child {
-    border-bottom: 0;
-}
-
-.library-bar-dot {
-    width: 6px;
-    height: 6px;
-    flex: 0 0 6px;
-    margin-top: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-}
-
-.library-bar-note-main {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.library-bar-note-main strong {
-    font-size: 12px;
-    color: var(--text);
-}
-
-.library-bar-note-main span {
-    font-size: 11px;
-    line-height: 1.45;
-    color: var(--text-muted);
-}
-
-.library-bar-note-time {
-    margin-left: auto;
-    flex: 0 0 auto;
-    font-size: 10px;
-    color: var(--label);
 }
 
 /* ------------------------------------------------------------- account menu */

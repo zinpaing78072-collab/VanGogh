@@ -297,10 +297,7 @@ export function ArtifactView({ hidden }: { hidden: boolean }) {
             <CreateIcon name="alert" />
             <div>
               <strong>This file changed on disk.</strong>
-              <span>
-                The version you loaded is out of date. Reload it, or keep your edits and
-                overwrite it.
-              </span>
+              <span>Reload it, or overwrite with your edits.</span>
             </div>
             <div className="cg-conflict-actions">
               <button type="button" className="cg-mini" onClick={() => void reload()}>
@@ -321,8 +318,7 @@ export function ArtifactView({ hidden }: { hidden: boolean }) {
           <div className="cg-partial">
             <CreateIcon name="alert" />
             <div>
-              <strong>No field labels recognised.</strong> The body is shown as editable
-              Markdown. Add the labels by hand if you want the fields back.
+              <strong>No field labels recognised.</strong> Editing as Markdown.
             </div>
           </div>
         ) : null}
@@ -409,7 +405,6 @@ export function ArtifactView({ hidden }: { hidden: boolean }) {
         >
           <div className="cg-adjust-head">
             <span className="cg-label">Adjust in place</span>
-            <span className="cg-hint">Overwrites the file · no history</span>
           </div>
           <div className="cg-adjust-row">
             <input

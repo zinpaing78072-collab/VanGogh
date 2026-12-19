@@ -109,14 +109,9 @@ export function MySearchesView({ hidden }: MySearchesViewProps) {
       id="searchesView"
     >
       <header className="searches-head">
-        <p className="searches-eyebrow">Library // My Searches</p>
         <h1 className="searches-title">
           My Searches <span className="searches-count">{entries.length}</span>
         </h1>
-        <p className="searches-lede">
-          Queries you kept. Opening one paints its shelves exactly as saved, with
-          no network call.
-        </p>
       </header>
 
       {status === "error" ? (
@@ -136,12 +131,7 @@ export function MySearchesView({ hidden }: MySearchesViewProps) {
           <span className="searches-empty-mark" aria-hidden="true">
             ⌕
           </span>
-          <p className="searches-empty-kicker">No saved searches</p>
-          <h2>Keep a set you want to come back to</h2>
-          <p>
-            Run a search, then choose <strong>Save this search</strong>. Its
-            shelves and artwork are kept together.
-          </p>
+          <h2>No saved searches</h2>
           <button type="button" className="search-btn-ghost" onClick={switchHome}>
             Back to Home
           </button>

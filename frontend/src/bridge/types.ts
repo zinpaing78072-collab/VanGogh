@@ -311,7 +311,7 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
-  /** The collections this favorite is filed into; empty means Unfiled. */
+  /** The collections this favorite is filed into; empty means unfiled. */
   collectionIds: number[];
 }
 
@@ -1153,6 +1153,14 @@ export interface CommandMap {
   };
   selectLocalMovieEpisode: {
     args: { key: string; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  removeLocalMovieEpisode: {
+    args: { key: string; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  reorderLocalMovieEpisodes: {
+    args: { key: string; paths: string[] };
     reply: LocalMovieEpisodesReply;
   };
   saveLocalMovieEpisodeProgress: {

@@ -21,7 +21,6 @@ import {
   monogram,
   percentLabel,
   progressLabel,
-  readLabel,
   readerUrl,
   resumePage,
 } from "../../lib/myBooks";
@@ -67,12 +66,11 @@ const TRASH = (
   </svg>
 );
 
-function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="mb-stat">
       <span className="mb-stat-label">{label}</span>
       <strong className="mb-stat-value">{value}</strong>
-      <span className="mb-stat-sub">{sub}</span>
     </div>
   );
 }
@@ -202,7 +200,6 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
         >
           <span aria-hidden="true">←</span> My Books
         </button>
-        <span className="mb-detail-source">Local PDF · nothing is copied</span>
       </div>
 
       <div className="mb-stage" data-reader={stage}>
@@ -243,7 +240,6 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
           </div>
 
           <div className="mb-tile mb-tile-ident mb-hero-copy">
-            <p className="mb-kicker">In My Books</p>
             <h1 className="mb-detail-title" id="mbDetailTitle">
               {book.title}
             </h1>
@@ -320,47 +316,28 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
                 The local reader server is unavailable, so this PDF cannot open right now.
               </p>
             ) : null}
-            {!ready ? <p className="mb-read-hint">{STATE_HINTS[book.state]}</p> : null}
           </div>
 
           <section className="mb-tile mb-tile-facts" aria-label="Reading progress">
             <header className="mb-panel-head">
               <h2>Reading</h2>
-              <span>At a glance</span>
             </header>
             <div className="mb-stats">
-              <Stat
-                label="Progress"
-                value={progressLabel(book)}
-                sub={
-                  book.lastPage > 0
-                    ? `${percentLabel(book.progress)} of this PDF read`
-                    : book.pageCount > 0
-                      ? "Open the reader to begin"
-                      : "Open the PDF to count pages"
-                }
-              />
+              <Stat label="Progress" value={progressLabel(book)} />
               <Stat
                 label="Last read"
                 value={book.lastReadAt ? dateLabel(book.lastReadAt) : "Never"}
-                sub={readLabel(book.lastReadAt)}
               />
-              <Stat
-                label="Added to My Books"
-                value={dateLabel(book.addedAt)}
-                sub="Referenced in place"
-              />
+              <Stat label="Added to My Books" value={dateLabel(book.addedAt)} />
             </div>
           </section>
 
           <section className="mb-tile mb-tile-file" aria-labelledby="mbFileHeading">
             <header className="mb-panel-head">
               <h2 id="mbFileHeading">PDF</h2>
-              <span>On this machine</span>
             </header>
             <p className={cn("mb-detail-state", `state-${book.state}`)}>
               {STATE_LABELS[book.state]}
-              <span>{STATE_HINTS[book.state]}</span>
             </p>
             <dl className="mb-paths">
               <div>
@@ -403,20 +380,12 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
                   ))}
                 </select>
               </div>
-              <p className="mb-file-hint">
-                {book.folder
-                  ? `${pickerFiles.length} PDF${pickerFiles.length === 1 ? "" : "s"} found. Read opens the selected one.`
-                  : book.file
-                    ? "This row reads one PDF. Link a folder to offer a picker."
-                    : "Link a PDF or a folder of PDFs to start reading."}
-              </p>
             </div>
           </section>
 
           <section className="mb-tile mb-tile-progress" aria-labelledby="mbProgressHeading">
             <header className="mb-panel-head">
               <h2 id="mbProgressHeading">This PDF</h2>
-              <span>Reader state</span>
             </header>
             <dl className="mb-paths">
               <div>
@@ -440,11 +409,6 @@ export function MyBookDetail({ book }: { book: LocalBook }) {
           </section>
         </div>
       </div>
-
-      <p className="mb-note">
-        My Books references each PDF where it lives. Removing a row never deletes or moves the
-        file, and reading progress stays with the row.
-      </p>
     </article>
   );
 }

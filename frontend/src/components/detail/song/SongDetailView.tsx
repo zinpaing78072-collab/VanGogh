@@ -64,7 +64,7 @@ function paletteStyle(detail: SongDetail): CSSProperties {
   return style as CSSProperties;
 }
 
-function BackRow({ note }: { note: string }) {
+function BackRow() {
   return (
     <div className="song-back-row">
       <button
@@ -75,7 +75,6 @@ function BackRow({ note }: { note: string }) {
       >
         <span aria-hidden="true">←</span> Back
       </button>
-      <span className="song-demo-note">{note}</span>
     </div>
   );
 }
@@ -97,7 +96,7 @@ function SkeletonLines({ count, step }: { count: number; step: number }) {
 function LoadingMarkup({ song }: { song: Pick<Song, "title" | "artist"> }) {
   return (
     <>
-      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
+      <BackRow />
       <div className="song-bento">
         <div className="song-tile t-cover">
           <div className="song-artwork loading">
@@ -105,12 +104,8 @@ function LoadingMarkup({ song }: { song: Pick<Song, "title" | "artist"> }) {
           </div>
         </div>
         <div className="song-tile t-head">
-          <div className="song-kicker">
-            <span>Song</span>
-          </div>
           <h1 className="song-title">{song.title || "Untitled"}</h1>
           <div className="song-artist">{song.artist || ""}</div>
-          <p className="song-loading-note">Loading song details…</p>
         </div>
         <div className="song-tile t-details">
           <div className="song-panel-head">
@@ -149,7 +144,7 @@ function LoadingMarkup({ song }: { song: Pick<Song, "title" | "artist"> }) {
 function ErrorMarkup({ song, error }: { song: Pick<Song, "title" | "artist">; error: string }) {
   return (
     <>
-      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
+      <BackRow />
       <div className="song-error">
         <h1 className="song-title">{song.title || "Untitled"}</h1>
         <p>Could not load this song&apos;s details: {error || "unknown error"}</p>
@@ -169,7 +164,6 @@ function ErrorMarkup({ song, error }: { song: Pick<Song, "title" | "artist">; er
 function Kicker({ detail }: { detail: SongDetail }) {
   return (
     <div className="song-kicker">
-      <span>Song</span>
       {detail.album ? <span className="chip">{detail.album}</span> : null}
       {detail.year ? <span className="chip">{String(detail.year)}</span> : null}
     </div>
@@ -310,7 +304,7 @@ function Stats({ detail }: { detail: SongDetail }) {
     .filter(([value]) => value !== "");
   if (!stats.length) return null;
   return (
-    <div className="song-stats" aria-label="Genius community">
+    <div className="song-stats" aria-label="Song stats">
       {stats.map(([value, label]) => (
         <span key={label} className="song-stat">
           <strong>{value}</strong> {label}
@@ -333,7 +327,6 @@ function About({ detail }: { detail: SongDetail }) {
     <section className="song-tile t-about" aria-labelledby="aboutHeading">
       <div className="song-panel-head">
         <h2 id="aboutHeading">About this song</h2>
-        <span className="song-panel-sub">Genius editorial</span>
       </div>
       <div className={cn("about-body", expanded && "expanded")}>
         {paragraphs.map((text, index) => (
@@ -363,9 +356,6 @@ function Credits({ detail }: { detail: SongDetail }) {
     <div className="song-tile t-credits" aria-labelledby="creditsHeading">
       <div className="song-panel-head">
         <h2 id="creditsHeading">Credits</h2>
-        <span className="song-panel-sub">
-          {credits.length ? credits.length + " on Genius" : "Genius"}
-        </span>
       </div>
       <div className="song-credits">
         <div className="credit-row">
@@ -464,7 +454,6 @@ function Related({ detail }: { detail: SongDetail }) {
     <aside className="song-tile t-related" aria-labelledby="relatedHeading">
       <div className="song-panel-head">
         <h2 id="relatedHeading">Related Songs</h2>
-        <span className="song-panel-sub">{related.length} from Genius</span>
       </div>
       <div className="related-list">
         {related.length ? (
@@ -496,7 +485,7 @@ function Related({ detail }: { detail: SongDetail }) {
             </button>
           ))
         ) : (
-          <p className="related-empty">No related songs in the Genius set.</p>
+          <p className="related-empty">No related songs.</p>
         )}
       </div>
       {allHref ? (
@@ -522,23 +511,6 @@ function HeroArtwork({ uri, alt }: { uri: string; alt: string }) {
       <div className={cn("poster-placeholder", show && "hidden")}>{DISC}</div>
     </>
   );
-}
-
-/** The lyrics tile's source line, so the panel never implies demo text. */
-function lyricsNote(lyrics: SongLyricsReply | null): string {
-  if (!lyrics) return "LRCLIB · searching…";
-  switch (lyrics.status) {
-    case "found":
-      return lyrics.timed ? "LRCLIB · synced" : "LRCLIB · plain text";
-    case "instrumental":
-      return "LRCLIB · instrumental";
-    case "notfound":
-      return "LRCLIB · not found";
-    case "error":
-      return "LRCLIB · unavailable";
-    default:
-      return "LRCLIB · searching…";
-  }
 }
 
 /**
@@ -680,15 +652,12 @@ function ReadyMarkup({
 
   return (
     <>
-      <BackRow note="Lyrics from LRCLIB · demo duration and audio" />
+      <BackRow />
       <div className="song-bento">
         <div className="song-tile t-cover">
           <div className="song-artwork" style={paletteStyle(detail)}>
             <HeroArtwork uri={artUri} alt={`${detail.title} cover`} />
             <div className="song-art-shade" aria-hidden="true" />
-            <span className="song-tag">
-              SONG{detail.year ? ` · ${detail.year}` : ""}
-            </span>
           </div>
         </div>
 
@@ -697,9 +666,6 @@ function ReadyMarkup({
           <h1 className="song-title">{detail.title}</h1>
           <div className="song-artist-row">
             <ArtistRow detail={detail} />
-            {detail.lyricsState === "complete" ? (
-              <span className="song-chip">Lyrics on Genius</span>
-            ) : null}
           </div>
           <div className="song-actions">
             <button
@@ -794,7 +760,6 @@ function ReadyMarkup({
         <div className="song-tile t-details" aria-labelledby="detailsHeading">
           <div className="song-panel-head">
             <h2 id="detailsHeading">Details</h2>
-            <span className="song-panel-sub">Genius</span>
           </div>
           <div className="song-meta-grid">
             <AlbumCell detail={detail} />
@@ -828,7 +793,6 @@ function ReadyMarkup({
             <h2 id="lyricsHeading">Lyrics</h2>
             <span className="song-panel-meta">
               <LanguagePill detail={detail} />
-              <span className="song-panel-sub">{lyricsNote(lyrics)}</span>
             </span>
           </div>
           <LyricsBody lyrics={lyrics} onSeek={onLyricSeek} />

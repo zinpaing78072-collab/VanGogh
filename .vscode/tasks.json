@@ -1,0 +1,23 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "vangogh: mvn compile",
+      "type": "shell",
+      "command": "mvn",
+      "args": ["-q", "compile"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": ["$javac"]
+    },
+    {
+      "label": "vangogh: run (mvn compile exec:exec)",
+      "type": "shell",
+      "command": "mvn",
+      "args": ["compile", "exec:exec"],
+      "options": { "cwd": "${workspaceFolder}" },
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -82,7 +82,8 @@ contract.
   library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
 - **My Collections** — a destination of its own: the saved rows filed into named
-  collections, with many-to-many membership and an Unfiled lane for starred rows.
+  collections, with many-to-many membership; only filed rows show there, and with
+  no collections the screen offers creating one or going to My Saved.
   A collection's page has the full checklist; a browse card's right-click menu
   files it in place (and can create a shelf inline), and every detail page
   carries the same menu behind a Collections action. Filing never happens on a
@@ -107,7 +108,7 @@ contract.
   running, and that panel offers just Stop hiatus. The nav bar follows My
   Music's: the wordmark appears only when the sidebar is collapsed, the lanes
   filter the shelf (Installed, Playing, Needs setup) and leave an open game, and
-  + carries the folder import, notifications and the account menu. See
+  + carries the folder import and the account menu. See
   `architecture.md` (My Games - local installs).
 - **My Books** — the local PDF library, separate from My Saved and from the
   Open Library catalogue. Add a PDF or a folder through the native picker, or
@@ -130,7 +131,7 @@ contract.
   loopback server with byte ranges. The nav bar follows My Music's: the wordmark
   appears only when the sidebar is collapsed, the lanes filter the shelf (Shelf,
   Reading, To read) and leave an open book, and + carries the PDF/folder
-  imports, notifications and the account menu. See `architecture.md` (My Books -
+  imports and the account menu. See `architecture.md` (My Books -
   local PDFs).
 - **My Movies** — the local video library, separate from My Saved and from the
   TMDB catalogue. Add a video or a folder through the native picker; a TMDB film
@@ -177,7 +178,7 @@ contract.
   closes the film player first, then the detail. The nav bar follows My Music's:
   the wordmark appears only when the sidebar is collapsed, the lanes filter the
   shelf (Shelf, Watching, Unwatched) and leave an open movie, and + carries the
-  video/folder imports, notifications and the account menu. See `architecture.md`
+  video/folder imports and the account menu. See `architecture.md`
   (My Movies - local videos).
 - **My Searches** — save an active query's result set as it stands (all four
   shelves from Home, the active shelf from a form; trending/default pages have
@@ -225,8 +226,7 @@ contract.
   and member date from the
   session store and ships the hand-drawn page with Edit Profile and Change
   Password dialogs; password verification and OTP delivery are a clearly
-  labelled local mock until slice 3. Notifications, `Menu` and `Library` are
-  shell chrome.
+  labelled local mock until slice 3. `Menu` and `Library` are shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)
