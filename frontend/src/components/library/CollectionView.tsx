@@ -54,6 +54,7 @@ interface CollectionViewProps {
 
 export function CollectionView({ hidden }: CollectionViewProps) {
   const collectionId = useStore((state) => state.collectionId);
+  const collectionReturn = useStore((state) => state.collectionReturn);
   const collections = useStore((state) => state.library.collections);
   const items = useStore((state) => state.library.items);
   const libraryStatus = useStore((state) => state.library.status);
@@ -154,7 +155,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
     >
       <button type="button" className="fav-back" id="collectionBack" onClick={closeCollection}>
         {BACK_ICON}
-        My Collections
+        {collectionReturn === "profile" ? "Profile" : "My Collections"}
       </button>
 
       {missing ? (

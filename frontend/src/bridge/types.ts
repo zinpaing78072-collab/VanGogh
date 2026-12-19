@@ -311,6 +311,12 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
+  /**
+   * The saved row's primary key in the `saved` table. Collection `memberIds`
+   * are these ids; the Profile page uses the pair to find a shelf's latest
+   * addition without trusting display order.
+   */
+  savedId?: number;
   /** The collections this favorite is filed into; empty means unfiled. */
   collectionIds: number[];
 }
@@ -338,7 +344,10 @@ export interface Collection {
   name: string;
   accent: CollectionAccent;
   blurb: string;
-  /** `saved` row ids; the page matches them through `LibraryItem.collectionIds`. */
+  /**
+   * `saved` row ids in add order (`added_at ASC, id ASC`): the last entry is
+   * the most recently added member, and a re-add moves an id to the end.
+   */
   memberIds: number[];
 }
 

@@ -2,17 +2,24 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from "re
 import { createPortal } from "react-dom";
 import {
   cancelProfileEdit,
+  openCollection,
+  openFavorites,
+  openLibrary,
   openProfilePassword,
 } from "../../app/actions";
 import { useStore } from "../../app/store";
+import type { Collection, LibraryItem } from "../../app/types";
+import { useLibraryArt } from "../../hooks/useLibrary";
 import { cn } from "../../lib/cn";
-import { formatStat } from "../../lib/format";
+import { itemKey } from "../../lib/library";
 import { formatMemberDate, isVideoBanner } from "../../lib/profile";
+import { CardArtwork } from "../cards/CardShell";
+import { BookPlaceholder, CoverPlaceholder, PosterPlaceholder } from "../cards/Placeholder";
 import { ChangePasswordModal } from "./ChangePasswordModal";
 import { EditProfileModal } from "./EditProfileModal";
 import { ProfileAmbient } from "./ProfileAmbient";
 import { Icon } from "./icons";
-import { PROFILE_COLLECTIONS, PROFILE_STATS } from "./profileData";
+import { PROFILE_STATS, type ProfileStatKey } from "./profileData";
 import { useBannerAmbient } from "./useBannerAmbient";
 
 function prefersReducedMotion(): boolean {
@@ -39,28 +46,35 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
+/** The form's own placeholder when a tile's latest item has no artwork yet. */
+function placeholderFor(form: LibraryItem["form"]) {
+  if (form === "music") return <CoverPlaceholder />;
+  if (form === "book") return <BookPlaceholder />;
+  return <PosterPlaceholder />;
+}
+
 /**
- * The profile page: identity, three headline numbers, and four collection
- * tiles. The identity is session store state; the numbers and collections are
- * fixtures. The full-width hero is the chosen banner photo or clip, veiled by
- * a masked blur under the identity; before one is picked, a full-bleed band
- * painted from the active skin's tokens stands in. Edit Profile and Change
- * Password are portaled dialogs driven by the same store flags, so
- * `escapeProfile` can unwind them one layer at a time.
+ * The profile page: identity, three live library numbers, and the newest four
+ * collections. Identity is session store state; counts, collection tiles and
+ * their artwork come from the shared library slice. The full-bleed hero is the
+ * chosen banner photo or clip, veiled by a masked blur under the identity;
+ * before one is picked, a band painted from the active skin stands in. Edit
+ * Profile and Change Password are portaled dialogs driven by the same store
+ * flags, so `escapeProfile` can unwind them one layer at a time.
  */
 export function ProfileView({ hidden }: { hidden: boolean }) {
   const profile = useStore((state) => state.profile);
   const accountUser = useStore((state) => state.account.user);
+  const library = useStore((state) => state.library);
   const view = useStore((state) => state.view);
-  const domain = useStore((state) => state.activeDomain);
   const open = view === "profile";
+  const lastView = useRef(view);
   const wasOpen = useRef(false);
-  const returnScroll = useRef(0);
-  const openedOn = useRef(domain);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const bannerIsVideo = isVideoBanner(profile.banner);
   const reducedMotion = useReducedMotion();
+  useLibraryArt(hidden, library.items.length);
   const coverVideoRef = useRef<HTMLVideoElement | null>(null);
   const lastReducedMotion = useRef(reducedMotion);
   const ambient = useBannerAmbient({
@@ -119,19 +133,52 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
     if (!open && (profile.editing || profile.passwordOpen)) cancelProfileEdit();
   }, [open, profile.editing, profile.passwordOpen]);
 
-  // The page is taller than the grid, so entering it starts at the top. Back
-  // restores the covered view's position — unless the user left via the
-  // sidebar, where switchDomain owns the target form's scroll.
+  // Entering starts at the top of the taller page. Leaving is handled by the
+  // destination: closeCollection restores the Profile scroll and closeProfile
+  // restores the scroll of the view Profile covered. Re-entering from a
+  // collection therefore leaves the window where closeCollection put it.
   useEffect(() => {
-    if (open && !wasOpen.current) {
-      openedOn.current = domain;
-      returnScroll.current = window.scrollY;
-      window.scrollTo(0, 0);
-    } else if (!open && wasOpen.current && domain === openedOn.current) {
-      window.scrollTo(0, returnScroll.current);
+    const previous = lastView.current;
+    lastView.current = view;
+    if (view === "profile" && !wasOpen.current) {
+      if (previous !== "collection") window.scrollTo(0, 0);
     }
     wasOpen.current = open;
-  }, [open, domain]);
+  }, [open, view]);
+
+  const libraryReady = library.status === "ready";
+  const savedCount = library.items.length;
+  const favoriteCount = library.items.filter((item) => item.favorite === true).length;
+  const collectionCount = library.collections.length;
+  const statText = (key: ProfileStatKey): string => {
+    if (!libraryReady) return "—";
+    const count =
+      key === "saved" ? savedCount : key === "favorites" ? favoriteCount : collectionCount;
+    return count.toLocaleString("en-US");
+  };
+  const openStat = (key: ProfileStatKey) => {
+    if (key === "saved") openLibrary(false);
+    else if (key === "favorites") openLibrary(true);
+    else openFavorites();
+  };
+
+  const recentCollections = libraryReady
+    ? library.collections.slice(-4).reverse()
+    : [];
+  const itemBySavedId = new Map<number, LibraryItem>();
+  for (const item of library.items) {
+    if (typeof item.savedId === "number") itemBySavedId.set(item.savedId, item);
+  }
+  const latestMember = (collection: Collection): LibraryItem | null => {
+    const memberIds = collection.memberIds ?? [];
+    for (let index = memberIds.length - 1; index >= 0; index -= 1) {
+      const member = itemBySavedId.get(memberIds[index]!);
+      if (member) return member;
+    }
+    return null;
+  };
+  const collectionItemCount = (collectionId: number): number =>
+    library.items.filter((item) => item.collectionIds.includes(collectionId)).length;
 
   return (
     <>
@@ -231,48 +278,110 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
             <ul className="profile-stats">
               {PROFILE_STATS.map((stat) => (
                 <li className="profile-stat" key={stat.key} data-stat={stat.key}>
-                  <span className="profile-stat-icon" aria-hidden="true">
-                    <Icon name={stat.icon} />
-                  </span>
-                  <span className="profile-stat-copy">
-                    <span className="profile-stat-value">{formatStat(stat.value)}</span>
-                    <span className="profile-stat-label">{stat.label}</span>
-                  </span>
+                  <button
+                    type="button"
+                    className="profile-stat-btn"
+                    onClick={() => openStat(stat.key)}
+                  >
+                    <span className="profile-stat-icon" aria-hidden="true">
+                      <Icon name={stat.icon} />
+                    </span>
+                    <span className="profile-stat-copy">
+                      <span className="profile-stat-value">{statText(stat.key)}</span>
+                      <span className="profile-stat-label">{stat.label}</span>
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>
 
-            <h3 className="profile-collections-title">Collections</h3>
-
-            <div className="profile-collection-grid" id="profileCollections">
-              {PROFILE_COLLECTIONS.map((collection) => (
-                <article
-                  className="profile-collection"
-                  key={collection.key}
-                  data-collection={collection.key}
+            <div className="profile-collections-head">
+              <h3 className="profile-collections-title">Collections</h3>
+              {libraryReady && collectionCount > 4 ? (
+                <button
+                  type="button"
+                  className="profile-collections-all"
+                  id="profileViewAllCollections"
+                  onClick={openFavorites}
                 >
-                  <div className="profile-collection-art" aria-hidden="true">
-                    <span className="profile-collection-ghost">{collection.count}</span>
-                    <span className="profile-collection-mark">
-                      <Icon name={collection.icon} />
-                    </span>
-                  </div>
-                  <div className="profile-collection-body">
-                    <h4 className="profile-collection-title">{collection.title}</h4>
-                    <p className="profile-collection-count">{collection.count} items</p>
-                    <button
-                      type="button"
-                      className="profile-collection-link"
-                      disabled
-                      title="Collections are a preview for now"
-                    >
-                      View collection
-                      <Icon name="arrow-right" />
-                    </button>
-                  </div>
-                </article>
-              ))}
+                  View all collections
+                  <Icon name="arrow-right" />
+                </button>
+              ) : null}
             </div>
+
+            {library.status === "error" ? (
+              <p className="profile-collections-state" id="profileCollectionsError">
+                Could not load collections.
+              </p>
+            ) : null}
+
+            {libraryReady && collectionCount === 0 ? (
+              <div className="profile-collections-empty" id="profileCollectionsEmpty">
+                <p className="profile-collections-empty-title">No collections yet</p>
+                <button
+                  type="button"
+                  className="profile-collections-new"
+                  id="profileNewCollection"
+                  onClick={() => openCollection(null)}
+                >
+                  <Icon name="plus" />
+                  New collection
+                </button>
+              </div>
+            ) : null}
+
+            {libraryReady && collectionCount > 0 ? (
+              <ul className="profile-collection-grid" id="profileCollections">
+                {recentCollections.map((collection) => {
+                  const count = collectionItemCount(collection.id);
+                  const latest = latestMember(collection);
+                  return (
+                    <li className="profile-collection-cell" key={collection.id}>
+                      <button
+                        type="button"
+                        className="profile-collection"
+                        data-collection={collection.id}
+                        data-accent={collection.accent}
+                        style={
+                          {
+                            "--profile-tile-accent": `var(--collection-${collection.accent})`,
+                          } as CSSProperties
+                        }
+                        aria-label={`Open ${collection.name}`}
+                        onClick={() => openCollection(collection.id)}
+                      >
+                        {latest ? (
+                          <CardArtwork
+                            className="profile-collection-art"
+                            alt={latest.title}
+                            dataUri={library.art[itemKey(latest)]}
+                            placeholder={placeholderFor(latest.form)}
+                          />
+                        ) : (
+                          <span
+                            className="profile-collection-art profile-collection-art-empty"
+                            aria-hidden="true"
+                          >
+                            <span className="profile-collection-mark">
+                              <Icon name="playlist" />
+                            </span>
+                          </span>
+                        )}
+                        <span className="profile-collection-body">
+                          <span className="profile-collection-title">
+                            {collection.name}
+                          </span>
+                          <span className="profile-collection-count">
+                            {count} {count === 1 ? "item" : "items"}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
           </section>
         </div>
       </section>

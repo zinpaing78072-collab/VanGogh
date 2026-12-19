@@ -1,10 +1,10 @@
 /* Profile page — the user's entertainment universe.
  *
- * The hand-drawn screen: identity, three headline numbers and four collection
- * tiles. Presentation slice only — the counts are fixtures (profileData.ts) and
- * the collection links are disabled until the lists are wired. Role tokens keep
- * the page on the active theme; flat fills keep Liquid Neon's "no gradients"
- * rule, and the accent tint is the only colour a tile adds.
+ * Identity sits above the live library universe: three clickable numbers
+ * (Saved, Favorites, Collections) and the newest four user collections, each
+ * opening its edit page. Artwork streams through the shared library drain.
+ * Role tokens keep the page on the active theme; flat fills keep Liquid Neon's
+ * "no gradients" rule, and each tile's accent is its stored collection colour.
  */
 
 .profile-view {
@@ -362,14 +362,17 @@
 
 .profile-stat {
     position: relative;
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 16px;
     background-color: var(--panel-inset);
     border: 1px solid var(--border);
     border-radius: 6px;
     overflow: hidden;
+    transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+
+.profile-stat:hover,
+.profile-stat:focus-within {
+    border-color: var(--accent-hover);
+    background-color: var(--panel-hover);
 }
 
 .profile-stat::after {
@@ -381,6 +384,27 @@
     width: 2px;
     background-color: var(--accent);
     opacity: 0.7;
+    pointer-events: none;
+}
+
+.profile-stat-btn {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    padding: 14px 16px;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.profile-stat-btn:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -3px;
+    border-radius: 6px;
 }
 
 .profile-stat-icon {
@@ -422,8 +446,15 @@
 
 /* ------------------------------------------------------------- collections */
 
-.profile-collections-title {
+.profile-collections-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
     margin: 22px 0 12px;
+}
+
+.profile-collections-title {
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.14em;
@@ -431,43 +462,138 @@
     color: var(--label);
 }
 
+.profile-collections-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 0;
+    background: none;
+    border: 0;
+    color: var(--text-soft);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.16s ease;
+}
+
+.profile-collections-all:hover,
+.profile-collections-all:focus-visible {
+    color: var(--accent-hover);
+}
+
+.profile-collections-all svg {
+    width: 13px;
+    height: 13px;
+}
+
+.profile-collections-state {
+    padding: 14px 16px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.profile-collections-empty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 18px 16px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    background-color: var(--panel-inset);
+}
+
+.profile-collections-empty-title {
+    color: var(--text-soft);
+    font-size: 13.5px;
+    font-weight: 600;
+}
+
+.profile-collections-new {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 13px;
+    border: 1px solid var(--accent);
+    border-radius: 2px;
+    background-color: var(--accent-a12);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+
+.profile-collections-new svg {
+    width: 14px;
+    height: 14px;
+    color: var(--accent-hover);
+}
+
+.profile-collections-new:hover,
+.profile-collections-new:focus-visible {
+    background-color: var(--accent-hover-a28);
+}
+
 .profile-collection-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.profile-collection-cell {
+    display: flex;
+    min-width: 0;
 }
 
 .profile-collection {
-    /* Per-tile accent: the two media forms stay gold, the reading/listening
-       forms lean on the muted role token. */
-    --profile-tile-accent: var(--accent-hover);
-    --profile-tile-tint: var(--accent-a12);
+    /* Each collection paints its own stored accent. */
+    --profile-tile-accent: var(--collection-violet);
     display: flex;
     flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
     background-color: var(--panel-firm-a55);
     border: 1px solid var(--border);
     border-radius: var(--radius);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
     overflow: hidden;
-    transition: border-color 0.18s ease, transform 0.18s ease;
+    transition: border-color 0.18s ease, transform 0.18s ease, background-color 0.18s ease;
 }
 
-.profile-collection[data-collection="music"],
-.profile-collection[data-collection="books"] {
-    --profile-tile-accent: var(--text-muted);
-    --profile-tile-tint: var(--muted-a12);
-}
-
-.profile-collection:hover {
+.profile-collection:hover,
+.profile-collection:focus-visible {
     border-color: var(--profile-tile-accent);
+    background-color: var(--panel-hover);
     transform: translateY(-2px);
+}
+
+.profile-collection:focus-visible {
+    outline: 1px solid var(--profile-tile-accent);
+    outline-offset: 3px;
 }
 
 .profile-collection-art {
     position: relative;
-    display: grid;
-    place-items: center;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
     aspect-ratio: 16 / 9;
-    background-color: var(--profile-tile-tint);
+    background-color: var(--panel-inset);
     border-bottom: 1px solid var(--border);
     overflow: hidden;
 }
@@ -479,6 +605,26 @@
     height: 2px;
     background-color: var(--profile-tile-accent);
     opacity: 0.65;
+    z-index: 1;
+}
+
+.profile-collection-art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.profile-collection-art .poster-placeholder svg {
+    width: 38px;
+    height: 38px;
+    margin-bottom: 0;
+    color: var(--profile-tile-accent);
+    opacity: 0.55;
+}
+
+.profile-collection-art-empty {
+    background-color: var(--panel-inset);
 }
 
 .profile-collection-mark {
@@ -497,30 +643,20 @@
     height: 24px;
 }
 
-/* The item count as a watermark: the tile reads at a glance, the number is
-   still repeated in the body where it is legible. */
-.profile-collection-ghost {
-    position: absolute;
-    right: 10px;
-    bottom: -10px;
-    font-size: 64px;
-    font-weight: 800;
-    line-height: 1;
-    letter-spacing: -2px;
-    color: var(--text);
-    opacity: 0.06;
-    pointer-events: none;
-}
-
 .profile-collection-body {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
     gap: 3px;
+    min-width: 0;
     padding: 14px 16px 15px;
 }
 
 .profile-collection-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
     font-size: 15px;
     font-weight: 600;
     line-height: 1.3;
@@ -530,34 +666,6 @@
 .profile-collection-count {
     font-size: 12.5px;
     color: var(--text-muted);
-}
-
-.profile-collection-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    align-self: flex-start;
-    margin-top: auto;
-    padding: 10px 0 0;
-    background: none;
-    border: 0;
-    color: var(--text-soft);
-    font-family: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: color 0.16s ease;
-}
-
-.profile-collection-link svg {
-    width: 13px;
-    height: 13px;
-    color: var(--profile-tile-accent);
-}
-
-.profile-collection-link:disabled {
-    cursor: default;
-    opacity: 0.8;
 }
 
 /* ------------------------------------------- signed-in user pill and menu
@@ -788,6 +896,7 @@
     }
 
     .profile-collection-art {
+        width: auto;
         flex: 0 0 112px;
         min-height: 112px;
         aspect-ratio: auto;
@@ -811,12 +920,6 @@
         height: 20px;
     }
 
-    .profile-collection-ghost {
-        right: 6px;
-        bottom: -6px;
-        font-size: 48px;
-    }
-
     .profile-collection-body {
         padding: 12px 14px 13px;
     }
@@ -827,10 +930,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+    .profile-stat,
+    .profile-stat-btn,
     .profile-collection,
     .profile-back,
     .profile-edit,
-    .profile-collection-link {
+    .profile-collections-all,
+    .profile-collections-new {
         transition: none;
     }
 

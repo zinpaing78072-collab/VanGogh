@@ -930,26 +930,30 @@ export function closeFavorites(): void {
  * stored row until the first Save.
  */
 export function openCollection(id: number | null): void {
-  setState((state) => ({
-    ...state,
-    view: "collection",
-    collectionId: id,
-    collectionReturn: "favorites",
-    favoritesScroll:
-      state.view === "favorites" && typeof window !== "undefined"
-        ? window.scrollY
-        : state.favoritesScroll,
-    collectionScroll: 0,
-  }));
+  setState((state) => {
+    const fromProfile = state.view === "profile";
+    const scroll = typeof window === "undefined" ? 0 : window.scrollY;
+    return {
+      ...state,
+      view: "collection",
+      collectionId: id,
+      collectionReturn: fromProfile ? "profile" : "favorites",
+      favoritesScroll:
+        state.view === "favorites" ? scroll : state.favoritesScroll,
+      profileScroll: fromProfile ? scroll : state.profileScroll,
+      collectionScroll: 0,
+    };
+  });
   restorePageScroll(0);
 }
 
-/** Back to Favorites at the scroll the page was left at. */
+/** Back to the page the shelf was opened from, at its own scroll. */
 export function closeCollection(): void {
   const state = getState();
   if (state.view !== "collection") return;
-  setState((current) => ({ ...current, view: current.collectionReturn, collectionId: null }));
-  restorePageScroll(state.favoritesScroll);
+  const target = state.collectionReturn;
+  setState((current) => ({ ...current, view: target, collectionId: null }));
+  restorePageScroll(target === "profile" ? state.profileScroll : state.favoritesScroll);
 }
 
 /** After a draft's first Save: stay on the page, now editing the stored row. */
@@ -995,27 +999,32 @@ export function setCollectionMembership(
   });
 }
 
-/** Profile is an overlay page like Settings: remember what it covered. */export function openProfile(): void {
+/** Profile is an overlay page like Settings: remember what it covered. */
+export function openProfile(): void {
   setState((state) => {
     if (state.view === "profile") return state;
     return {
       ...state,
       profileReturn: state.view,
+      profileReturnScroll:
+        typeof window === "undefined" ? 0 : window.scrollY,
       view: "profile",
     };
   });
 }
 
 export function closeProfile(): void {
-  setState((state) => {
-    if (state.view !== "profile") return state;
+  const state = getState();
+  if (state.view !== "profile") return;
+  setState((current) => {
     const profile =
-      state.profile.editing || state.profile.passwordOpen
-        ? { ...state.profile, editing: false, passwordOpen: false }
-        : state.profile;
-    const view = state.profileReturn === "profile" ? "browse" : state.profileReturn;
-    return { ...state, view, profile };
+      current.profile.editing || current.profile.passwordOpen
+        ? { ...current.profile, editing: false, passwordOpen: false }
+        : current.profile;
+    const view = current.profileReturn === "profile" ? "browse" : current.profileReturn;
+    return { ...current, view, profile };
   });
+  restorePageScroll(state.profileReturnScroll);
 }
 
 export function startProfileEdit(): void {

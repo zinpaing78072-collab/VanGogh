@@ -2,9 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openProfile } from "../../app/actions";
 import { getState, resetStore, setState } from "../../app/store";
+import type { Collection, LibraryItem } from "../../app/types";
 import { mockAuth } from "../../lib/mockAuth";
 import { Header } from "../shell/Header";
 import { ProfileView } from "./ProfileView";
+
+vi.mock("../../hooks/useLibrary", () => ({
+  useLibraryArt: vi.fn(),
+}));
 
 beforeEach(() => {
   resetStore();
@@ -12,6 +17,10 @@ beforeEach(() => {
   setState((state) => ({ ...state, view: "browse" }));
   mockAuth.reset();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    callback(0);
+    return 1;
+  });
 });
 
 afterEach(() => {
@@ -46,17 +55,64 @@ function fillChangePassword(current: string, next: string, confirm = next) {
   });
 }
 
+function item(
+  overrides: Partial<LibraryItem> & Pick<LibraryItem, "id" | "form" | "title" | "savedId">
+): LibraryItem {
+  return {
+    creator: "Creator",
+    year: 2020,
+    meta: "",
+    rating: "",
+    artUrl: "",
+    overview: "",
+    watchlist: true,
+    favorite: false,
+    status: "want",
+    progress: 0,
+    note: "",
+    savedAt: "2026-11-22T20:00:00Z",
+    collectionIds: [],
+    ...overrides,
+  };
+}
+
+function shelf(
+  id: number,
+  name: string,
+  accent: Collection["accent"],
+  memberIds: number[] = []
+): Collection {
+  return { id, name, accent, blurb: "", memberIds };
+}
+
+function putLibrary(
+  items: LibraryItem[],
+  collections: Collection[],
+  status: "ready" | "loading" | "error" = "ready",
+  art: Record<string, string> = {}
+) {
+  setState((state) => ({
+    ...state,
+    library: { ...state.library, status, items, collections, art },
+  }));
+}
+
 describe("ProfileView", () => {
-  it("paints the identity and the universe numbers from the sketch", () => {
+  it("paints the identity and dashes until the library is ready", () => {
     openProfile();
-    renderProfile();
+    const { container } = renderProfile();
 
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("John");
     expect(screen.getByText("Member since March 14, 2024")).toBeTruthy();
     expect(screen.getByText("My Entertainment Universe")).toBeTruthy();
-    expect(screen.getByText("230")).toBeTruthy();
-    expect(screen.getByText("12")).toBeTruthy();
-    expect(screen.getByText("1,034")).toBeTruthy();
+    expect(
+      [...container.querySelectorAll(".profile-stat-value")].map((node) => node.textContent)
+    ).toEqual(["—", "—", "—"]);
+    expect(
+      [...container.querySelectorAll(".profile-stat-label")].map((node) => node.textContent)
+    ).toEqual(["Saved", "Favorites", "Collections"]);
+    expect(screen.queryByText("No collections yet")).toBeNull();
+    expect(screen.queryByText("Could not load collections.")).toBeNull();
   });
 
   it("paints the themed cover band until a banner is chosen", () => {
@@ -178,20 +234,202 @@ describe("ProfileView", () => {
     expect(cover?.hasAttribute("autoplay")).toBe(false);
   });
 
-  it("shows four collection tiles with disabled preview links", () => {
+  it("paints live totals and sends each stat to its destination", () => {
+    const items = [
+      item({ id: "1", form: "movie", title: "One", savedId: 1, favorite: true, collectionIds: [1] }),
+      item({ id: "2", form: "book", title: "Two", savedId: 2, favorite: true }),
+      item({ id: "3", form: "music", title: "Three", savedId: 3 }),
+    ];
+    const collections = [
+      shelf(1, "Neon Noir", "pink", [1]),
+      shelf(2, "Empty shelf", "violet"),
+    ];
+    putLibrary(items, collections);
     openProfile();
-    const { container } = render(<ProfileView hidden={false} />);
+    const { container } = renderProfile();
 
-    expect(container.querySelectorAll(".profile-collection")).toHaveLength(4);
-    expect(screen.getByText("Movies Collection")).toBeTruthy();
-    expect(screen.getByText("Music Collection")).toBeTruthy();
-    expect(screen.getByText("TV Shows Collection")).toBeTruthy();
-    expect(screen.getByText("Books Collection")).toBeTruthy();
-    expect(screen.getByText("112 items")).toBeTruthy();
+    expect(
+      [...container.querySelectorAll(".profile-stat-value")].map((node) => node.textContent)
+    ).toEqual(["3", "2", "2"]);
 
-    const links = screen.getAllByRole("button", { name: /view collection/i });
-    expect(links).toHaveLength(4);
-    expect(links.every((link) => (link as HTMLButtonElement).disabled)).toBe(true);
+    const stat = (key: string) =>
+      container.querySelector<HTMLButtonElement>(`.profile-stat[data-stat="${key}"] button`)!;
+
+    fireEvent.click(stat("saved"));
+    expect(getState().view).toBe("lists");
+    expect(getState().library.favoritesOnly).toBe(false);
+
+    setState((state) => ({ ...state, view: "profile" }));
+    putLibrary(items, collections);
+    fireEvent.click(stat("favorites"));
+    expect(getState().view).toBe("lists");
+    expect(getState().library.favoritesOnly).toBe(true);
+
+    setState((state) => ({ ...state, view: "profile" }));
+    putLibrary(items, collections);
+    fireEvent.click(stat("collections"));
+    expect(getState().view).toBe("favorites");
+  });
+
+  it("shows only the newest four collections with latest-member art and counts", () => {
+    const older = item({
+      id: "10",
+      form: "book",
+      title: "Old Book",
+      savedId: 10,
+      savedAt: "2026-11-30T00:00:00Z",
+      collectionIds: [2],
+    });
+    const newer = item({
+      id: "11",
+      form: "movie",
+      title: "New Movie",
+      savedId: 11,
+      savedAt: "2026-11-01T00:00:00Z",
+      collectionIds: [2],
+    });
+    const single = item({
+      id: "12",
+      form: "music",
+      title: "Single",
+      savedId: 12,
+      collectionIds: [4],
+    });
+    const collections = [
+      shelf(1, "Oldest", "pink", [10]),
+      shelf(2, "Second", "violet", [10, 11]),
+      shelf(3, "Third", "cyan"),
+      shelf(4, "Fourth", "lime", [12]),
+      shelf(5, "Newest", "pink"),
+    ];
+    putLibrary([older, newer, single], collections, "ready", {
+      "movie:11": "data:image/png;base64,AAA",
+    });
+    openProfile();
+    const { container } = renderProfile();
+
+    const tiles = [...container.querySelectorAll<HTMLButtonElement>(".profile-collection")];
+    expect(
+      tiles.map((tile) => tile.querySelector(".profile-collection-title")?.textContent)
+    ).toEqual(["Newest", "Fourth", "Third", "Second"]);
+    expect(
+      tiles.map((tile) => tile.querySelector(".profile-collection-count")?.textContent)
+    ).toEqual(["0 items", "1 item", "0 items", "2 items"]);
+    expect(screen.getByRole("button", { name: /view all collections/i })).toBeTruthy();
+
+    const second = container.querySelector<HTMLButtonElement>(
+      '.profile-collection[data-collection="2"]'
+    )!;
+    expect(second.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe(
+      "data:image/png;base64,AAA"
+    );
+    expect(second.querySelector<HTMLImageElement>("img")?.getAttribute("alt")).toBe(
+      "New Movie"
+    );
+    expect(second.querySelector(".poster-img")?.classList.contains("hidden")).toBe(false);
+    expect(second.style.getPropertyValue("--profile-tile-accent")).toBe(
+      "var(--collection-violet)"
+    );
+    expect(second.dataset.accent).toBe("violet");
+
+    const newest = container.querySelector<HTMLButtonElement>(
+      '.profile-collection[data-collection="5"]'
+    )!;
+    expect(newest.querySelector(".profile-collection-art-empty")).not.toBeNull();
+    expect(newest.querySelector("img")).toBeNull();
+  });
+
+  it("uses the form placeholder when a latest member has no artwork yet", () => {
+    const collections = [
+      shelf(1, "Film shelf", "pink", [1]),
+      shelf(2, "Song shelf", "violet", [2]),
+      shelf(3, "Novel shelf", "cyan", [3]),
+      shelf(4, "Game shelf", "lime", [4]),
+    ];
+    putLibrary(
+      [
+        item({ id: "1", form: "movie", title: "Film", savedId: 1, collectionIds: [1] }),
+        item({ id: "2", form: "music", title: "Song", savedId: 2, collectionIds: [2] }),
+        item({ id: "3", form: "book", title: "Novel", savedId: 3, collectionIds: [3] }),
+        item({ id: "4", form: "game", title: "Game", savedId: 4, collectionIds: [4] }),
+      ],
+      collections
+    );
+    openProfile();
+    const { container } = renderProfile();
+
+    const tile = (id: number) =>
+      container.querySelector<HTMLButtonElement>(`.profile-collection[data-collection="${id}"]`)!;
+    expect(tile(1).querySelector("img")?.classList.contains("hidden")).toBe(true);
+    expect(tile(1).querySelector(".poster-placeholder rect")).not.toBeNull();
+    expect(tile(2).querySelector(".poster-placeholder circle")).not.toBeNull();
+    expect(tile(3).querySelector(".poster-placeholder path")).not.toBeNull();
+    expect(tile(4).querySelector(".poster-placeholder rect")).not.toBeNull();
+    expect(screen.queryByText("View all collections")).toBeNull();
+  });
+
+  it("opens a collection edit page from its tile", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(240);
+    putLibrary(
+      [item({ id: "1", form: "movie", title: "Film", savedId: 1, collectionIds: [2] })],
+      [shelf(2, "Late-Night Reads", "violet", [1])]
+    );
+    openProfile();
+    renderProfile();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Late-Night Reads" }));
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: 2,
+      collectionReturn: "profile",
+      profileScroll: 240,
+    });
+  });
+
+  it("offers New collection when the ready library has none", () => {
+    putLibrary([], []);
+    openProfile();
+    const { container } = renderProfile();
+
+    expect(screen.getByText("No collections yet")).toBeTruthy();
+    expect(container.querySelector("#profileCollections")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /new collection/i }));
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: null,
+      collectionReturn: "profile",
+    });
+  });
+
+  it("shows only the collections error when the library failed", () => {
+    putLibrary([], [], "error");
+    openProfile();
+    const { container } = renderProfile();
+
+    expect(container.querySelector("#profileCollectionsError")?.textContent).toBe(
+      "Could not load collections."
+    );
+    expect(container.querySelector("#profileCollections")).toBeNull();
+    expect(container.querySelector("#profileCollectionsEmpty")).toBeNull();
+    expect(screen.queryByText("No collections yet")).toBeNull();
+    expect(screen.queryByText("View all collections")).toBeNull();
+    expect(
+      [...container.querySelectorAll(".profile-stat-value")].map((node) => node.textContent)
+    ).toEqual(["—", "—", "—"]);
+  });
+
+  it("shows no collection content while the library is loading", () => {
+    putLibrary([], [], "loading");
+    openProfile();
+    const { container } = renderProfile();
+
+    expect(container.querySelector("#profileCollections")).toBeNull();
+    expect(container.querySelector("#profileCollectionsEmpty")).toBeNull();
+    expect(screen.queryByText("No collections yet")).toBeNull();
+    expect(screen.queryByText("View all collections")).toBeNull();
+    expect(
+      [...container.querySelectorAll(".profile-stat-value")].map((node) => node.textContent)
+    ).toEqual(["—", "—", "—"]);
   });
 
   it("opens the Edit Profile dialog prefilled with the personal information", () => {
@@ -501,6 +739,6 @@ describe("ProfileView", () => {
     expect(container.querySelector("#profileView")?.classList.contains("hidden")).toBe(
       true
     );
-    expect(screen.getByText("Movies Collection")).toBeTruthy();
+    expect(screen.getByText("My Entertainment Universe")).toBeTruthy();
   });
 });

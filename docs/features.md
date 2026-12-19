@@ -219,11 +219,14 @@ contract.
   (the hiatus switch and keeping music playing during hiatus). Player
   preferences and music controls persist locally. The Game hiatus card turns
   hiatus mode off, or lets music keep playing while it is on. **Profile** shows
-  the signed-up name
-  and member date from the
-  session store and ships the hand-drawn page with Edit Profile and Change
-  Password dialogs; password verification and OTP delivery are a clearly
-  labelled local mock until slice 3. `Menu` and `Library` are shell chrome.
+  the signed-up name and member date from the session store, live library
+  numbers (**Saved**, **Favorites**, **Collections**) that open My Saved, My
+  Saved filtered to favorites, and My Collections, and the newest four
+  collections (latest-member artwork, item count, stored accent) opening their
+  edit pages, with a `View all collections` link once a fifth exists and a
+  `New collection` empty state. It ships Edit Profile and Change Password
+  dialogs; password verification and OTP delivery are a clearly labelled local
+  mock until slice 3. `Menu` and `Library` are shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)

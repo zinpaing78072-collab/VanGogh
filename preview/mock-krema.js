@@ -1579,7 +1579,11 @@
     // ---------------------------------------------------------------- my lists
 
     var library = {
-        items: (fixtures.library || []).map(cloneLibraryItem),
+        items: (fixtures.library || []).map(function (item, index) {
+            var copy = cloneLibraryItem(item);
+            copy.savedId = index + 1;
+            return copy;
+        }),
         collections: (fixtures.collections || []).map(cloneCollection),
         loads: 0,
         saves: 0,
@@ -1589,8 +1593,18 @@
         memberWrites: 0,
         artQueue: null,
         artEmitted: 0,
-        artDone: true
+        artDone: true,
+        nextSavedId: (fixtures.library || []).length + 1,
+        memberAddedAt: {},
+        memberSeq: 0
     };
+
+    library.items.forEach(function (item) {
+        (item.collectionIds || []).forEach(function (collectionId) {
+            library.memberSeq += 1;
+            library.memberAddedAt[collectionId + ":" + item.savedId] = library.memberSeq;
+        });
+    });
 
     // ------------------------------------------------------------------ home
 
@@ -1870,13 +1884,24 @@
         return copy;
     }
 
-    /** Mock saved-row ids are the item's position + 1, so memberIds stay coherent. */
+    /**
+     * Shelf members are `saved` row ids, ordered by when the membership was
+     * added (`added_at ASC, id ASC`). Re-adding un-files then files again, so
+     * the row moves to the end of the shelf.
+     */
     function memberIdsOf(collectionId) {
         var ids = [];
-        library.items.forEach(function (item, index) {
-            if ((item.collectionIds || []).indexOf(collectionId) >= 0) {
-                ids.push(index + 1);
+        library.items.forEach(function (item) {
+            if ((item.collectionIds || []).indexOf(collectionId) >= 0 && item.savedId != null) {
+                ids.push(item.savedId);
             }
+        });
+        ids.sort(function (a, b) {
+            var addedA = library.memberAddedAt[collectionId + ":" + a];
+            var addedB = library.memberAddedAt[collectionId + ":" + b];
+            if (addedA == null) addedA = Number.MAX_SAFE_INTEGER;
+            if (addedB == null) addedB = Number.MAX_SAFE_INTEGER;
+            return addedA - addedB || a - b;
         });
         return ids;
     }
@@ -3285,7 +3310,24 @@
                 previous = item;
             }
         });
+        var savedId = previous && previous.savedId != null ? previous.savedId : library.nextSavedId++;
+        var beforeIds = previous ? (previous.collectionIds || []).slice() : [];
+        var afterIds = Array.isArray(args.collectionIds)
+            ? args.collectionIds.slice()
+            : beforeIds.slice();
+        beforeIds.forEach(function (collectionId) {
+            if (afterIds.indexOf(collectionId) < 0) {
+                delete library.memberAddedAt[collectionId + ":" + savedId];
+            }
+        });
+        afterIds.forEach(function (collectionId) {
+            if (beforeIds.indexOf(collectionId) < 0) {
+                library.memberSeq += 1;
+                library.memberAddedAt[collectionId + ":" + savedId] = library.memberSeq;
+            }
+        });
         var saved = {
+            savedId: savedId,
             id: String(args.id),
             form: args.form || "movie",
             title: args.title || "Untitled",
@@ -3303,9 +3345,7 @@
             savedAt: args.savedAt || new Date().toISOString(),
             // Membership is derived from `saved`, never from the card: the
             // shelves a row already belongs to survive a star toggle.
-            collectionIds: Array.isArray(args.collectionIds)
-                ? args.collectionIds.slice()
-                : (previous ? (previous.collectionIds || []).slice() : [])
+            collectionIds: afterIds
         };
         var key = libraryKeyOf(saved);
         var index = -1;
@@ -3327,7 +3367,11 @@
     function removeLibraryMock(args) {
         var key = args && args.key;
         library.items = library.items.filter(function (item) {
-            return libraryKeyOf(item) !== key;
+            if (libraryKeyOf(item) !== key) return true;
+            (item.collectionIds || []).forEach(function (collectionId) {
+                delete library.memberAddedAt[collectionId + ":" + item.savedId];
+            });
+            return false;
         });
         library.removes += 1;
         console.log("[preview] library removed: " + key);
@@ -3380,6 +3424,9 @@
         library.collections = library.collections.filter(function (collection) {
             return collection.id !== id;
         });
+        Object.keys(library.memberAddedAt).forEach(function (key) {
+            if (key.indexOf(id + ":") === 0) delete library.memberAddedAt[key];
+        });
         library.items.forEach(function (item) {
             item.collectionIds = (item.collectionIds || []).filter(function (held) {
                 return held !== id;
@@ -3402,10 +3449,14 @@
             return libraryError("key: That item is not in My Saved.");
         }
         var held = item.collectionIds || [];
+        var memberKey = id + ":" + item.savedId;
         if (member && held.indexOf(id) < 0) {
             item.collectionIds = held.concat([id]);
+            library.memberSeq += 1;
+            library.memberAddedAt[memberKey] = library.memberSeq;
         } else if (!member) {
             item.collectionIds = held.filter(function (other) { return other !== id; });
+            delete library.memberAddedAt[memberKey];
         }
         library.memberWrites += 1;
         console.log("[preview] collection member: " + key + " -> " + id + " = " + member);

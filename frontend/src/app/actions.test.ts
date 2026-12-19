@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateDomain,
   activeSession,
   backToBrowse,
   browseTitle,
   cancelProfileEdit,
+  closeCollection,
   closeMyMusic,
   closeProfile,
   closeProfilePassword,
@@ -29,7 +30,10 @@ import {
   guardCreateExit,
   markArtifactDirty,
   openArtifact,
+  openCollection,
   openDetail,
+  openFavorites,
+  openLibrary,
   openMyMusic,
   accountConfirmed,
   accountSignedOut,
@@ -54,6 +58,10 @@ import type { CreateSeedRef } from "./types";
 import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("session switching", () => {
   it("starts on Home with every session idle", () => {
@@ -787,5 +795,79 @@ describe("the concept folder", () => {
     openRootConfirm("/Users/me/Writing");
     cancelRootConfirm();
     expect(getState().create.rootConfirm).toBe("");
+  });
+});
+
+describe("collections and Profile navigation", () => {
+  function syncFrames() {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    return vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  }
+
+  it("returns a collection opened from Profile to Profile at the saved scroll", () => {
+    const scrollTo = syncFrames();
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(140);
+    activateDomain("movie");
+
+    openProfile();
+    expect(getState()).toMatchObject({
+      view: "profile",
+      profileReturn: "browse",
+      profileReturnScroll: 140,
+    });
+
+    scrollY.mockReturnValue(360);
+    openCollection(4);
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: 4,
+      collectionReturn: "profile",
+      profileScroll: 360,
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+    closeCollection();
+    expect(getState()).toMatchObject({ view: "profile", collectionId: null });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 360);
+
+    closeProfile();
+    expect(getState().view).toBe("browse");
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 140);
+  });
+
+  it("keeps My Collections as the return and scroll for a sidebar-opened shelf", () => {
+    const scrollTo = syncFrames();
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    openFavorites();
+    scrollY.mockReturnValue(520);
+
+    openCollection(2);
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: 2,
+      collectionReturn: "favorites",
+      favoritesScroll: 520,
+    });
+
+    closeCollection();
+    expect(getState()).toMatchObject({ view: "favorites", collectionId: null });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 520);
+  });
+
+  it("opens the library destinations for the Saved and Favorites stats", () => {
+    openLibrary(false);
+    expect(getState()).toMatchObject({
+      view: "lists",
+      library: { favoritesOnly: false },
+    });
+
+    openLibrary(true);
+    expect(getState()).toMatchObject({
+      view: "lists",
+      library: { favoritesOnly: true },
+    });
   });
 });

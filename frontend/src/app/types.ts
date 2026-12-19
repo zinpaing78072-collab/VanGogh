@@ -399,15 +399,18 @@ export interface AppState {
   settingsReturn: ViewKind;
   /** Which view Profile was opened over. */
   profileReturn: ViewKind;
+  /** Scroll of the view Profile covered, restored when Profile closes. */
+  profileReturnScroll: number;
   /** Where a detail was opened from, so Back returns there. */
   detailReturn: "home" | "browse" | "lists" | "favorites" | "collection" | "searchset";
   /** The collection page's shelf; null opens a new draft. */
   collectionId: number | null;
-  /** Where the collection page was opened from (Favorites). */
-  collectionReturn: "favorites";
+  /** Where the collection page was opened from (My Collections or Profile). */
+  collectionReturn: "favorites" | "profile";
   /** Page scroll to restore when a view is re-entered. */
   favoritesScroll: number;
   collectionScroll: number;
+  profileScroll: number;
   searchesScroll: number;
   searchSetScroll: number;
   profile: ProfileState;

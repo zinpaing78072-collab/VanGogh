@@ -148,11 +148,13 @@ export function initialState(): AppState {
     searchReset: 0,
     settingsReturn: "home",
     profileReturn: "home",
+    profileReturnScroll: 0,
     detailReturn: "home",
     collectionId: null,
     collectionReturn: "favorites",
     favoritesScroll: 0,
     collectionScroll: 0,
+    profileScroll: 0,
     searchesScroll: 0,
     searchSetScroll: 0,
     profile: {
