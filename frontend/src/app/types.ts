@@ -148,6 +148,8 @@ export interface ProfileState {
   email: string;
   /** Data URI of the chosen avatar, or null for the placeholder icon. */
   photo: string | null;
+  /** Data URI of the chosen cover photo, or null for the theme band. */
+  banner: string | null;
   createdAt: string;
   status: string;
   editing: boolean;
@@ -160,6 +162,7 @@ export interface ProfileFields {
   username: string;
   email: string;
   photo: string | null;
+  banner: string | null;
 }
 
 /**

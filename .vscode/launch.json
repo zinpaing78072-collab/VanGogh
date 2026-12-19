@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "name": "VanGogh",
+      "request": "launch",
+      "mainClass": "vangogh.app.VanGoghApp",
+      "vmArgs": "--enable-native-access=ALL-UNNAMED -Xmx512m",
+      "console": "integratedTerminal"
+    },
+    {
+      "type": "java",
+      "name": "VanGogh (Maven, exec:exec)",
+      "request": "launch",
+      "mainClass": "vangogh.app.VanGoghApp",
+      "vmArgs": "--enable-native-access=ALL-UNNAMED -Xmx512m",
+      "console": "integratedTerminal",
+      "preLaunchTask": "vangogh: mvn compile"
+    }
+  ]
+}

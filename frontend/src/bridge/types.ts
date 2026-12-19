@@ -311,7 +311,7 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
-  /** The collections this favorite is filed into; empty means Unfiled. */
+  /** The collections this favorite is filed into; empty means unfiled. */
   collectionIds: number[];
 }
 

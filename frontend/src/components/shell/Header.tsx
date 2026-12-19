@@ -207,26 +207,6 @@ export function Header({ domain }: HeaderProps) {
 
       <div className="quick-actions">
         <BackdropControls />
-        <button
-          type="button"
-          className="icon-btn round"
-          aria-label="Notifications"
-          aria-disabled="true"
-          title="Notifications (coming soon)"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
-            <path d="M13.7 21a2 2 0 0 1-3.4 0" />
-          </svg>
-        </button>
         <UserProfile
           id="profileBtn"
           menuId="account-popover"

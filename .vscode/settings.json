@@ -11,13 +11,13 @@
   "java.configuration.runtimes": [
     {
       "name": "JavaSE-25",
-      "path": "/Library/Java/JavaVirtualMachines/jdk-25.jdk/Contents/Home",
+      "path": "C:\\Users\\Lenovo\\tools\\jdk-25",
       "default": true
     }
   ],
   "java.jdt.ls.vmargs": "-Xmx512m -XX:+UseStringDeduplication -XX:+UseG1GC",
   "java.configuration.updateBuildConfiguration": "interactive",
-  "java.import.exclusions": ["target/**", "build/**", ".gradle/**", "dist/**", "node_modules/**"],
+  "java.import.exclusions": ["target/**", "!target/generated-sources/**", "build/**", ".gradle/**", "dist/**", "node_modules/**"],
   "java.search.exclusions": ["target/**", "build/**", ".gradle/**", "dist/**", "node_modules/**"],
   "files.watcherExclude": {
     "repos/**": true,

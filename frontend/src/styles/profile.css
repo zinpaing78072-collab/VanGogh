@@ -19,6 +19,77 @@
     margin: 0 auto;
 }
 
+/* --------------------------------------------------------- banner ambient
+ *
+ * When a banner is set, the page behind the profile is painted from that
+ * banner (ProfileAmbient + bannerAmbient.ts): a blurred low-res wash, the
+ * banner's dominant hue as a soft glow, and a crushed dark base. A fixed
+ * scrim over the layers clamps brightness so a white or sunlit banner still
+ * leaves text legible. The layer is z-index -1 — the same plane as the theme
+ * veil, but later in the DOM — so it replaces the theme backdrop only while
+ * the profile view is on screen; no banner (or no sample) means no layer and
+ * the active skin shows through. Controls and accents stay on theme tokens.
+ */
+.profile-ambient {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background-color: #05070d;
+}
+
+.profile-ambient-layer {
+    position: absolute;
+    inset: 0;
+    background-color: var(--profile-ambient-deep, #05070d);
+}
+
+.profile-ambient-layer-current {
+    animation: profile-ambient-in 420ms ease both;
+}
+
+.profile-ambient-wash {
+    position: absolute;
+    inset: -8%;
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    filter: blur(44px) saturate(1.2) brightness(0.62);
+    transform: scale(1.16);
+}
+
+.profile-ambient-glow {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 18% 4%, var(--profile-ambient-tint, transparent) 0%, transparent 56%),
+        radial-gradient(circle at 86% 34%, var(--profile-ambient-tint, transparent) 0%, transparent 52%);
+    opacity: 0.2;
+}
+
+.profile-ambient-scrim {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        rgba(4, 7, 13, 0.4) 0%,
+        rgba(4, 7, 13, 0.66) 56%,
+        rgba(4, 7, 13, 0.82) 100%
+    );
+}
+
+@keyframes profile-ambient-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .profile-ambient-layer-current {
+        animation: none;
+    }
+}
+
 /* ------------------------------------------------------- header actions */
 
 .profile-back,
@@ -76,34 +147,119 @@
 
 /* -------------------------------------------------------------------- hero */
 
+/* The full-width veiled cover: it leaves the page gutter and the 1180px column
+ * behind to run the whole width of the profile column. Its lower half is a
+ * masked backdrop blur over the same frame — no second image and no scrim
+ * colour — so the avatar and identity sit on the cover itself and every skin
+ * keeps its own tint. Before a banner is picked, the band below fills the same
+ * full-bleed shape from theme tokens. */
 .profile-hero {
     position: relative;
-    display: flex;
-    align-items: center;
-    gap: 22px;
-    padding: 26px 28px;
-    background-color: var(--panel);
-    -webkit-backdrop-filter: var(--blur-glass);
-    backdrop-filter: var(--blur-glass);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
-        0 18px 40px -28px rgba(4, 8, 18, 0.9);
+    height: 300px;
+    margin: -24px -24px 0;
+    background-color: var(--panel-deep);
     overflow: hidden;
 }
 
-/* A quiet Van Gogh star in the empty right half — decoration, not content. */
-.profile-hero::after {
-    content: "✶";
+/* The chosen frame melts into the page over its last 20px instead of stopping
+ * on a hard edge. The identity's 24px bottom padding stays above the fade. */
+.profile-hero.has-cover {
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+
+/* ------------------------------------------------------------ cover strip */
+
+.profile-cover {
     position: absolute;
-    right: 30px;
-    top: 50%;
-    transform: translateY(-50%);
-    font-size: 104px;
+    inset: 0;
+    background-color: var(--panel-deep);
+    overflow: hidden;
+}
+
+.profile-cover-media {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The blurred lower half. brightness() keeps light text legible on a bright
+ * frame, and the mask feathers the blur into the sharp cover instead of
+ * drawing a hard line across it. */
+.profile-cover-blur {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 186px;
+    -webkit-backdrop-filter: blur(22px) brightness(0.66) saturate(1.05);
+    backdrop-filter: blur(22px) brightness(0.66) saturate(1.05);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 58%);
+    mask-image: linear-gradient(to bottom, transparent, #000 58%);
+    pointer-events: none;
+}
+
+/* The theme-token fallback: flat accent tint, one accent rule, a painted curl
+ * and three stars. No gradient, so every skin repaints it and Liquid Neon
+ * needs no null-out. */
+.profile-cover-band {
+    background-color: var(--accent-a12);
+    border-bottom: 2px solid var(--accent);
+}
+
+.profile-cover-star {
+    position: absolute;
     line-height: 1;
     color: var(--accent-hover);
-    opacity: 0.08;
+    opacity: 0.35;
     pointer-events: none;
+}
+
+.profile-cover-star:nth-of-type(1) {
+    left: 8%;
+    top: 26%;
+    font-size: 34px;
+}
+
+.profile-cover-star:nth-of-type(2) {
+    left: 34%;
+    top: 58%;
+    font-size: 18px;
+    opacity: 0.22;
+}
+
+.profile-cover-star:nth-of-type(3) {
+    left: 58%;
+    top: 18%;
+    font-size: 24px;
+    opacity: 0.26;
+}
+
+.profile-cover-curl {
+    position: absolute;
+    right: -30px;
+    bottom: -46px;
+    width: 360px;
+    color: var(--accent-hover);
+    opacity: 0.28;
+    pointer-events: none;
+}
+
+.profile-cover-curl path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+}
+
+/* The identity sits on the blurred lower half of the cover — avatar and name
+ * over the frame itself rather than on a separate card. */
+.profile-hero-body {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 28px 24px;
 }
 
 .profile-avatar {
@@ -117,9 +273,9 @@
     background-color: var(--panel-inset);
     border: 1px solid var(--accent-hover-a55);
     color: var(--accent-hover);
-    box-shadow: 0 0 0 4px var(--accent-a12),
-        inset 0 1px 0 rgba(255, 255, 255, 0.10),
-        0 18px 34px -20px rgba(4, 8, 18, 0.9);
+    /* No card behind it now, so the ring comes from the photo: a light accent
+       ring plus a soft drop, both from role tokens. */
+    box-shadow: 0 0 0 2px var(--accent-hover-a55), 0 14px 30px -14px rgba(4, 8, 18, 0.95);
 }
 
 .profile-avatar svg {
@@ -152,7 +308,7 @@
     letter-spacing: -0.6px;
     line-height: 1.15;
     color: var(--text);
-    text-shadow: 0 2px 18px rgba(4, 8, 18, 0.6);
+    text-shadow: 0 2px 14px rgba(4, 8, 18, 0.85);
 }
 
 .profile-member {
@@ -170,10 +326,11 @@
     background-color: var(--panel);
     -webkit-backdrop-filter: var(--blur-glass);
     backdrop-filter: var(--blur-glass);
-    border: 1px solid var(--border);
+    border: 1px solid var(--profile-ambient-border, var(--border));
     border-radius: var(--radius);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08),
-        0 18px 40px -28px rgba(4, 8, 18, 0.9);
+        0 18px 40px -28px rgba(4, 8, 18, 0.9),
+        0 0 48px -14px var(--profile-ambient-glow, transparent);
 }
 
 .profile-universe-head {
@@ -586,8 +743,17 @@
     }
 
     .profile-hero {
-        gap: 16px;
-        padding: 20px;
+        height: 240px;
+        margin: -18px -18px 0;
+    }
+
+    .profile-cover-blur {
+        height: 150px;
+    }
+
+    .profile-hero-body {
+        gap: 14px;
+        padding: 0 20px 20px;
     }
 
     .profile-avatar {
@@ -970,6 +1136,59 @@ body.modal-open .app-shell {
 
 .pm-photo-copy .pm-btn {
     margin-top: 8px;
+}
+
+/* ------------------------------------------------------------------- cover */
+
+/* The banner row reuses the photo row's shape: a thumbnail, the rule, and the
+ * two buttons. The thumbnail is 16:9 so it matches what the hero shows. */
+.pm-cover-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    background-color: var(--panel-inset);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.pm-cover-preview {
+    flex: 0 0 148px;
+    width: 148px;
+    height: 84px;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 4px;
+    background-color: var(--accent-a12);
+    border: 1px solid var(--border);
+    color: var(--accent-hover);
+}
+
+.pm-cover-preview img,
+.pm-cover-preview video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.pm-cover-empty {
+    font-size: 26px;
+    line-height: 1;
+    opacity: 0.55;
+}
+
+.pm-cover-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+/* The shared photo rule above would double up inside the action row. */
+.pm-cover-actions .pm-btn {
+    margin-top: 0;
 }
 
 /* ------------------------------------------------------------------ fields */
@@ -1612,6 +1831,16 @@ body.modal-open .app-shell {
         align-items: flex-start;
     }
 
+    .pm-cover-row {
+        align-items: flex-start;
+    }
+
+    .pm-cover-preview {
+        flex-basis: 112px;
+        width: 112px;
+        height: 63px;
+    }
+
     .pm-mock-panel {
         padding: 8px 16px;
     }
@@ -1652,6 +1881,12 @@ body.modal-open .app-shell {
     .pm-photo-preview {
         flex-basis: 52px;
         width: 52px;
+        height: 52px;
+    }
+
+    .pm-cover-preview {
+        flex-basis: 92px;
+        width: 92px;
         height: 52px;
     }
 

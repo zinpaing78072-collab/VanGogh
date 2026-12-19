@@ -3694,8 +3694,12 @@ const TESTS = [
                 names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
                     .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
                 lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
-                unfiled: (document.querySelector('[data-lane="unfiled"] .fav-lane-empty') || {})
-                    .textContent || "",
+                unfiledLane: !!document.querySelector('[data-lane="unfiled"]'),
+                unfiledChip: !!document.querySelector('#favoritesIndex [data-jump="unfiled"]'),
+                allCount: (() => {
+                    const count = document.querySelector('#favoritesIndex [data-jump="all"] .fav-n');
+                    return count ? Number(count.textContent) : -1;
+                })(),
                 cards: [...document.querySelectorAll("#favoritesLanes .fav-card")].map(card => ({
                     id: card.dataset.id,
                     ratio: (() => {
@@ -3745,11 +3749,14 @@ const TESTS = [
                 heading: (document.getElementById("collectionTitle") || {}).textContent || "",
                 checked: [...document.querySelectorAll("#collectionMembers input:checked")]
                     .map(input => input.dataset.member),
+                rows: [...document.querySelectorAll("#collectionMembers input")]
+                    .map(input => input.dataset.member),
                 disabled: [...document.querySelectorAll("#collectionMembers input")]
                     .every(input => input.disabled),
                 hint: !!document.getElementById("collectionHint"),
                 error: (document.getElementById("collectionError") || {}).textContent || "",
                 confirm: !!document.getElementById("collectionConfirm"),
+                confirmText: (document.getElementById("collectionConfirm") || {}).textContent || "",
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
                     .classList.contains("active"),
                 search: !!document.getElementById("searchInput"),
@@ -3784,12 +3791,21 @@ const TESTS = [
                 'document.getElementById("collectionTitle").textContent === "Chrome Rain"');
             const renamed = await collection();
 
-            // Unfiling is immediate, one local write, no Save button.
+            // Unfiling is immediate, one local write, no Save button. The
+            // starred row stays in My Saved but leaves the lanes entirely.
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
             await page.waitFor(
                 '!document.querySelector(\'#collectionMembers input[data-member="movie:27205"]\').checked');
             const unfiled = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const afterUnfile = await lanes();
+            await click('[data-collection-edit="1"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
 
@@ -3880,20 +3896,20 @@ const TESTS = [
                 check("My Collections keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
-                check("every collection renders in creation order, Unfiled last",
-                    open.lanes === 5
+                check("every collection renders in creation order, with no Unfiled lane",
+                    open.lanes === 4
                         && open.names[0].indexOf("Neon Noir") === 0
                         && open.names[1].indexOf("Late-Night Reads") === 0
                         && open.names[2].indexOf("Focus Loop") === 0
                         && open.names[3].indexOf("Long Haul") === 0
-                        && open.names[4].indexOf("Unfiled") === 0,
+                        && !open.unfiledLane
+                        && open.names.every(name => name.indexOf("Unfiled") < 0),
                     open.names.join(" | ")),
-                check("every starred row is filed, so Unfiled is empty",
-                    open.unfiled.indexOf("No starred rows") !== -1, open.unfiled),
-                check("the index lists All, four collections and Unfiled",
-                    open.index.length === 6 && open.index[0] === "all"
-                        && open.index[5] === "unfiled",
-                    open.index.join(",")),
+                check("the index lists All and four collections, with no Unfiled chip",
+                    open.index.length === 5 && open.index[0] === "all"
+                        && open.index.join(",") === "all,1,2,3,4"
+                        && !open.unfiledChip && open.allCount === 5,
+                    open.index.join(",") + " / all " + open.allCount),
                 check("the lanes screen opens on the index, with no page header",
                     !open.header && open.index.length > 0, open.header),
                 check("New collection lives in the index",
@@ -3924,8 +3940,17 @@ const TESTS = [
                     renamed.heading === "Chrome Rain"
                         && renamed.blurb === "Neon and wet asphalt.",
                     renamed.heading + " / " + renamed.blurb),
-                check("unfiling a favorite writes immediately",
-                    unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("unfiling a favorite writes immediately and keeps the saved row",
+                    unfiled.checked.indexOf("movie:27205") < 0
+                        && unfiled.rows.indexOf("movie:27205") >= 0,
+                    unfiled.checked.join(",") + " / rows " + unfiled.rows.join(",")),
+                check("a starred row with no shelf disappears from the lanes",
+                    afterUnfile.open && afterUnfile.lanes === 4
+                        && !afterUnfile.unfiledLane && !afterUnfile.unfiledChip
+                        && afterUnfile.allCount === 4
+                        && !afterUnfile.cards.some(card => card.id === "movie:27205"),
+                    "lanes " + afterUnfile.lanes + " / all " + afterUnfile.allCount
+                        + " / cards " + afterUnfile.cards.map(card => card.id).join(",")),
                 check("a saved row joins a collection without being starred",
                     unstarredFiled.checked.indexOf("music:5049949") >= 0
                         && unstarredInLane,
@@ -3950,9 +3975,12 @@ const TESTS = [
                         && !created.disabled && !created.hint,
                     created.heading + " / " + created.disabled + " / " + created.hint),
                 check("delete asks inline before removing the shelf",
-                    confirming.confirm === true, confirming.confirm),
+                    confirming.confirm === true
+                        && confirming.confirmText.indexOf("stay saved in My Saved") !== -1
+                        && confirming.confirmText.indexOf("Unfiled") < 0,
+                    confirming.confirm + " / " + confirming.confirmText.trim()),
                 check("delete returns to the lanes without the shelf",
-                    afterDelete.open && afterDelete.lanes === 5
+                    afterDelete.open && afterDelete.lanes === 4
                         && afterDelete.names.every(name => name.indexOf("Test Shelf") < 0),
                     afterDelete.names.join(" | ")),
                 check("a lane card opens its detail",
@@ -4809,6 +4837,51 @@ const TESTS = [
                     member: document.querySelector(".profile-member").textContent,
                     stats: [...document.querySelectorAll(".profile-stat-value")]
                         .map(e => e.textContent).join(" / "),
+                    cover: (() => {
+                        const el = document.querySelector(".profile-cover");
+                        if (!el) {
+                            return {
+                                kind: "none", w: 0, h: 0, flush: false, wide: false,
+                                above: false, inside: false, veiled: false, video: null
+                            };
+                        }
+                        const rect = el.getBoundingClientRect();
+                        const view = document.getElementById("profileView").getBoundingClientRect();
+                        const inner = document.querySelector(".profile-inner").getBoundingClientRect();
+                        const name = document.getElementById("profileName").getBoundingClientRect();
+                        const avatar = document.getElementById("profileAvatar").getBoundingClientRect();
+                        const blur = document.querySelector(".profile-cover-blur");
+                        const img = document.getElementById("profileCoverImg");
+                        const video = document.getElementById("profileCoverVideo");
+                        const kind = video ? "video" : img ? "photo" : "band";
+                        const blurFilter = blur ? getComputedStyle(blur).backdropFilter : "";
+                        return {
+                            kind,
+                            w: Math.round(rect.width),
+                            h: Math.round(rect.height),
+                            // Full-bleed: spans the profile view box edge to edge,
+                            // wider than the inner column, with the identity in
+                            // its lower half.
+                            flush: Math.abs(rect.left - view.left) < 3
+                                && Math.abs(rect.right - view.right) < 3,
+                            wide: rect.width > inner.width,
+                            above: rect.top <= name.top,
+                            inside: avatar.top >= rect.top && avatar.bottom <= rect.bottom
+                                && name.top >= rect.top && name.bottom <= rect.bottom,
+                            veiled: kind === "band"
+                                ? el.classList.contains("profile-cover-band")
+                                    && getComputedStyle(el).borderBottomWidth === "2px"
+                                : !!blur && blurFilter !== "none" && blurFilter !== ""
+                                    && blurFilter.indexOf("blur") > -1,
+                            video: video ? {
+                                muted: video.muted,
+                                loop: video.loop,
+                                autoplay: video.autoplay,
+                                playsInline: video.playsInline,
+                                controls: video.controls
+                            } : null
+                        };
+                    })(),
                     statLabels: [...document.querySelectorAll(".profile-stat-label")]
                         .map(e => e.textContent).join(" / "),
                     collectionTitles: [...document.querySelectorAll(".profile-collection-title")]
@@ -4917,6 +4990,43 @@ const TESTS = [
             const saved = await probe();
             const toast = await page.evaluate(
                 `document.querySelector(".pm-toast.visible") ? document.querySelector(".pm-toast.visible").textContent : ""`);
+
+            // Banner round-trip: a photo replaces the band, a short clip
+            // replaces the photo and plays muted/looping without controls, and
+            // Remove brings the full-bleed theme band back.
+            const pickBanner = async (name, type, bytes) => {
+                await page.evaluate(`(() => {
+                    const input = document.getElementById("bannerInput");
+                    const dt = new DataTransfer();
+                    dt.items.add(new File([new Uint8Array(${JSON.stringify(bytes)})],
+                        ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event("change", { bubbles: true }));
+                    return true;
+                })()`);
+            };
+
+            await openEditor();
+            const bannerAccept = await page.evaluate(
+                `document.getElementById("bannerInput").accept`);
+            await pickBanner("cover.png", "image/png", [137, 80, 78, 71]);
+            await page.waitFor(`document.getElementById("editBannerImg") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const photoCover = await probe();
+
+            await openEditor();
+            await pickBanner("clip.webm", "video/webm", [26, 69, 223, 163]);
+            await page.waitFor(`document.getElementById("editBannerVideo") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const videoCover = await probe();
+
+            await openEditor();
+            await page.evaluate(`document.getElementById("removeBannerBtn").click(); true`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const bandAgain = await probe();
 
             // Escape unwinds password -> editor -> page; never both at once.
             await openEditor();
@@ -5083,6 +5193,29 @@ const TESTS = [
                 check("identity matches the sketch",
                     open.name === "John" && open.member === "Member since March 14, 2024",
                     open.name + " / " + open.member),
+                check("the cover is a full-bleed veil with the identity on it",
+                    open.cover.kind === "band" && open.cover.h >= 240
+                        && open.cover.flush && open.cover.wide && open.cover.above
+                        && open.cover.inside && open.cover.veiled,
+                    JSON.stringify(open.cover)),
+                check("a chosen photo fills the cover with a blurred veil",
+                    photoCover.cover.kind === "photo" && photoCover.cover.veiled
+                        && photoCover.cover.flush && photoCover.cover.inside,
+                    JSON.stringify(photoCover.cover)),
+                check("a chosen clip plays as a muted looping veil without controls",
+                    videoCover.cover.kind === "video" && videoCover.cover.veiled
+                        && videoCover.cover.flush && videoCover.cover.inside
+                        && videoCover.cover.video.muted && videoCover.cover.video.loop
+                        && videoCover.cover.video.autoplay && videoCover.cover.video.playsInline
+                        && videoCover.cover.video.controls === false,
+                    JSON.stringify(videoCover.cover)),
+                check("Remove restores the full-bleed theme band",
+                    bandAgain.cover.kind === "band" && bandAgain.cover.veiled
+                        && bandAgain.cover.flush && bandAgain.cover.inside,
+                    JSON.stringify(bandAgain.cover)),
+                check("the banner picker accepts photos and clips",
+                    /image\/\*/.test(bannerAccept) && /video\/\*/.test(bannerAccept),
+                    bannerAccept),
                 check("three universe numbers, in the sketch's order",
                     open.stats === "230 / 12 / 1,034"
                         && open.statLabels === "Favorite / Total Playlist / Entertainment Action",

@@ -158,7 +158,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const [filter, setFilter] = useState<TrackFilter | null>(null);
   const [drawer, setDrawer] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [notiOpen, setNotiOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -179,7 +178,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
     if (hidden) {
       setDrawer(false);
       setAddOpen(false);
-      setNotiOpen(false);
       setUserOpen(false);
     }
   }
@@ -270,16 +268,15 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      if (!drawer && !addOpen && !notiOpen && !userOpen) return;
+      if (!drawer && !addOpen && !userOpen) return;
       event.stopPropagation();
       setDrawer(false);
       setAddOpen(false);
-      setNotiOpen(false);
       setUserOpen(false);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [drawer, addOpen, notiOpen, userOpen]);
+  }, [drawer, addOpen, userOpen]);
 
   useEffect(() => {
     window.scrollTo({ top: 0 });
@@ -349,26 +346,17 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
   const closePopovers = () => {
     setAddOpen(false);
-    setNotiOpen(false);
     setUserOpen(false);
   };
 
   const toggleAdd = () => {
     setAddOpen((open) => !open);
-    setNotiOpen(false);
-    setUserOpen(false);
-  };
-
-  const toggleNoti = () => {
-    setNotiOpen((open) => !open);
-    setAddOpen(false);
     setUserOpen(false);
   };
 
   const toggleUser = () => {
     setUserOpen((open) => !open);
     setAddOpen(false);
-    setNotiOpen(false);
   };
 
   return (
@@ -464,58 +452,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                           ? `Indexed ${plural(local.tracks.length, "track")}.`
                           : "No files indexed yet.")}
                   </p>
-                </div>
-              )}
-            </div>
-
-            <div className="menu-anchor">
-              <button
-                type="button"
-                className="icon-btn noti-btn"
-                id="noti-btn"
-                aria-label="Notifications"
-                aria-haspopup="dialog"
-                aria-expanded={notiOpen}
-                title="Notifications"
-                onClick={toggleNoti}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M6.5 9a5.5 5.5 0 0 1 11 0v3.2l1.6 2.6a.8.8 0 0 1-.7 1.2H5.6a.8.8 0 0 1-.7-1.2L6.5 12.2V9Z" />
-                  <path d="M10 19a2.2 2.2 0 0 0 4 0" />
-                </svg>
-              </button>
-              {notiOpen && (
-                <div
-                  className="popover noti-popover"
-                  id="noti-popover"
-                  role="dialog"
-                  aria-label="Notifications"
-                >
-                  <header className="popover-head">
-                    <div>
-                      <h2>Notifications</h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Close notifications"
-                      onClick={() => setNotiOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </header>
-                  <div className="noti-list">
-                    <div className="noti-item is-unread">
-                      <span className="noti-dot" aria-hidden="true" />
-                      <div className="noti-main">
-                        <strong>
-                          {local.tracks.length > 0 ? "Local library indexed" : "Demo library ready"}
-                        </strong>
-                        <span>{libraryStats}</span>
-                      </div>
-                      <span className="noti-time">now</span>
-                    </div>
-                  </div>
                 </div>
               )}
             </div>
