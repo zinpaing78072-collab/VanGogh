@@ -47,7 +47,10 @@ import {
   startHomeSearch,
   startProfileEdit,
   toggleAi,
+  toggleCreateSeed,
+  clearCreateSeeds,
 } from "./actions";
+import type { CreateSeedRef } from "./types";
 import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
@@ -363,6 +366,7 @@ describe("profile round-trip", () => {
       username: " vincent ",
       email: " vincent@example.com ",
       photo: "data:image/png;base64,AA",
+      banner: "data:image/png;base64,BB",
     });
 
     const profile = getState().profile;
@@ -370,6 +374,7 @@ describe("profile round-trip", () => {
     expect(profile.username).toBe("vincent");
     expect(profile.email).toBe("vincent@example.com");
     expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.banner).toBe("data:image/png;base64,BB");
     expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
@@ -386,7 +391,13 @@ describe("profile round-trip", () => {
     }));
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: " Vincent ", username: "", email: "", photo: null });
+    saveProfileEdit({
+      name: " Vincent ",
+      username: "",
+      email: "",
+      photo: null,
+      banner: null,
+    });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user?.name).toBe("Vincent");
@@ -433,7 +444,7 @@ describe("profile round-trip", () => {
   it("leaves the account alone when no user is signed in", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null });
+    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null, banner: null });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user).toBeNull();
@@ -450,6 +461,7 @@ describe("profile round-trip", () => {
       username: "john",
       email: "john@example.com",
       photo: null,
+      banner: null,
       createdAt: "2024-03-14T09:21:00Z",
       status: "Active",
       editing: false,
@@ -567,6 +579,51 @@ describe("small transitions", () => {
   it("exposes the active session", () => {
     activateDomain("music");
     expect(activeSession()).toBe(getState().sessions.music);
+  });
+});
+
+describe("the create seed picker", () => {
+  function seed(id: string): CreateSeedRef {
+    return {
+      id,
+      title: `Seed ${id}`,
+      form: "movie",
+      year: 2020,
+      meta: "movie",
+      overview: "",
+      fields: [],
+    };
+  }
+
+  it("deselects a picked seed when its chip is clicked again", () => {
+    toggleCreateSeed(seed("movie:1"));
+    expect(getState().create.seeds.map((picked) => picked.id)).toEqual(["movie:1"]);
+
+    toggleCreateSeed(seed("movie:1"));
+    expect(getState().create.seeds).toEqual([]);
+  });
+
+  it("holds five seeds and frees a slot when one is deselected", () => {
+    for (let index = 0; index < 5; index += 1) toggleCreateSeed(seed(`movie:${index}`));
+    toggleCreateSeed(seed("movie:5"));
+    expect(getState().create.seeds).toHaveLength(5);
+    expect(getState().create.notice).toBe("Five seeds maximum.");
+
+    toggleCreateSeed(seed("movie:2"));
+    toggleCreateSeed(seed("movie:5"));
+    expect(getState().create.seeds).toHaveLength(5);
+    expect(getState().create.notice).toBe("");
+  });
+
+  it("clears every picked seed at once and forgets the limit notice", () => {
+    for (let index = 0; index < 5; index += 1) toggleCreateSeed(seed(`movie:${index}`));
+    toggleCreateSeed(seed("movie:5"));
+
+    clearCreateSeeds();
+    const create = getState().create;
+    expect(create.seeds).toEqual([]);
+    expect(create.notice).toBe("");
+    expect(create.noticeKind).toBe("");
   });
 });
 

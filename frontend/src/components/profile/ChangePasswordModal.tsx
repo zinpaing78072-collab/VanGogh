@@ -225,7 +225,7 @@ export function ChangePasswordModal() {
         currentRef.current?.focus();
         return;
       }
-      setDoneNote("Password changed. The mock account now stores the new PBKDF2 hash.");
+      setDoneNote("Your password has been changed.");
       setStepAndClear("done");
     } catch {
       setAlert({ message: "The mock backend failed. Try again." });
@@ -337,7 +337,7 @@ export function ChangePasswordModal() {
         setAlert({ message: "The verified session expired. Request a new code." });
         return;
       }
-      setDoneNote("Password reset. The mock account stores only a PBKDF2 hash.");
+      setDoneNote("Your password has been reset.");
       setStepAndClear("done");
     } catch {
       setAlert({ message: "The mock backend could not reset the password." });
@@ -364,7 +364,6 @@ export function ChangePasswordModal() {
     >
       <header className="pm-head">
         <div>
-          <p className="pm-kicker">Security</p>
           <h2 className="pm-title" id="passwordTitle">
             Change password
           </h2>
@@ -388,8 +387,6 @@ export function ChangePasswordModal() {
       <div className="pm-scroll pm-password-body">
         {step === "verify" ? (
           <section className="pm-step" data-pw-step="verify">
-            <p className="pm-lede">Confirm your current password, then choose a new one.</p>
-
             <form id="passwordForm" noValidate onSubmit={submitChange}>
               <PasswordField
                 id="currentPassword"
@@ -487,11 +484,7 @@ export function ChangePasswordModal() {
           <section className="pm-step" data-pw-step="otp">
             <span className="pm-step-badge">Email verification</span>
             <p className="pm-lede">
-              Enter the 6-digit code sent to <strong id="otpEmailMasked">{otpEmail}</strong>.
-            </p>
-            <p className="pm-fineprint">
-              If the address is registered, the code arrives shortly. It expires after 5
-              minutes.
+              Code sent to <strong id="otpEmailMasked">{otpEmail}</strong>
             </p>
 
             <form id="otpForm" noValidate onSubmit={submitOtp}>
@@ -574,10 +567,6 @@ export function ChangePasswordModal() {
         {step === "reset" ? (
           <section className="pm-step" data-pw-step="reset">
             <span className="pm-step-badge pm-step-badge-ok">Email verified</span>
-            <p className="pm-lede">
-              Choose a new password. It replaces the old one as soon as you save.
-            </p>
-
             <form id="resetPasswordForm" noValidate onSubmit={submitReset}>
               <PasswordField
                 id="resetNewPassword"
@@ -673,10 +662,6 @@ export function ChangePasswordModal() {
         <summary>Prototype test data (mock auth)</summary>
         <div className="pm-mock-body">
           <p>
-            No request leaves this page. The mock backend keeps only PBKDF2/SHA-256
-            digests and generates each OTP when it is requested.
-          </p>
-          <p>
             Mock inbox:{" "}
             <code id="mockInboxValue">{inboxCode ?? "no code requested yet"}</code>
           </p>
@@ -692,10 +677,6 @@ export function ChangePasswordModal() {
           >
             Fill current password with fixture
           </button>
-          <p className="pm-mock-warning">
-            Test data, not a stored credential: it is written straight into the masked
-            input and stops matching once the password changes.
-          </p>
         </div>
       </details>
     </ProfileModal>

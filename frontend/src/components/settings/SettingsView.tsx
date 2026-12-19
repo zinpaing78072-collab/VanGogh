@@ -113,9 +113,6 @@ function AppearanceCard() {
           <h2 className="settings-section-title" id="themeCardTitle">
             Appearance
           </h2>
-          <p className="settings-section-sub">
-            One skin for the whole app — grid, song detail and this page.
-          </p>
         </div>
       </div>
 
@@ -142,9 +139,6 @@ function AppearanceCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Saved as soon as you pick one, and remembered on the next launch.
-        </p>
       </div>
 
       <p
@@ -209,9 +203,6 @@ function BackgroundCard() {
           <h2 className="settings-section-title" id="backgroundCardTitle">
             Background
           </h2>
-          <p className="settings-section-sub">
-            Brightness and blur for the backdrop behind the cards, per skin.
-          </p>
         </div>
       </div>
 
@@ -265,10 +256,6 @@ function BackgroundCard() {
             {blur}px
           </output>
         </div>
-        <p className="settings-hint">
-          Each skin remembers its own pair. The sun button in the header edits the same two
-          sliders and follows a change here.
-        </p>
       </div>
 
       <p
@@ -293,10 +280,6 @@ function ReadingCard() {
           <h2 className="settings-section-title" id="readingCardTitle">
             Reading
           </h2>
-          <p className="settings-section-sub">
-            How a PDF opens in My Books. The reader's own settings strip shows the same
-            choices.
-          </p>
         </div>
       </div>
 
@@ -323,9 +306,6 @@ function ReadingCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Fit width and Fit page show one sheet; Long strip stacks every page in one scroll.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -351,10 +331,6 @@ function ReadingCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Theme follows the active skin, Dark inverts the sheet for night reading, and
-          Original keeps the PDF&apos;s own colours.
-        </p>
       </div>
 
       <div className="settings-toggle">
@@ -362,9 +338,6 @@ function ReadingCard() {
           <span className="settings-label" id="readerFullWidthLabel">
             Widen the PDF
           </span>
-          <p className="settings-hint">
-            The reading pane takes the whole column and drops the book&apos;s detail rail.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -392,9 +365,6 @@ function PlaybackCard() {
           <h2 className="settings-section-title" id="playbackCardTitle">
             Playback
           </h2>
-          <p className="settings-section-sub">
-            The small player that stays on screen after you leave My Music.
-          </p>
         </div>
       </div>
 
@@ -403,9 +373,6 @@ function PlaybackCard() {
           <span className="settings-label" id="miniStopLabel">
             Stop music when the small player closes
           </span>
-          <p className="settings-hint">
-            When off, closing it only hides the window and playback keeps going.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -424,9 +391,6 @@ function PlaybackCard() {
           <span className="settings-label" id="miniVizLabel">
             Show the visualizer in the small player
           </span>
-          <p className="settings-hint">
-            The same spectrum as Now playing, sized for the floating window.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -474,9 +438,6 @@ function HiatusCard() {
           <h2 className="settings-section-title" id="hiatusCardTitle">
             Game hiatus
           </h2>
-          <p className="settings-section-sub">
-            What Van Gogh does while a game from My Games is running.
-          </p>
         </div>
       </div>
 
@@ -485,11 +446,6 @@ function HiatusCard() {
           <span className="settings-label" id="hiatusEnabledLabel">
             Hide Van Gogh while a game is running
           </span>
-          <p className="settings-hint">
-            The app is replaced by one flat Now playing panel, so the game keeps the
-            CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
-            The Zzz button beside Settings parks the app by hand.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -508,10 +464,6 @@ function HiatusCard() {
           <span className="settings-label" id="hiatusMusicLabel">
             Keep music playing during hiatus
           </span>
-          <p className="settings-hint">
-            Off by default: hiatus pauses playback and stops the visualizer. Turn this on
-            to keep the song going for the whole session.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -542,7 +494,6 @@ function LlmForm() {
   const storedKeyRef = useRef(false);
   const [revealed, setRevealed] = useState(false);
   const [canReveal, setCanReveal] = useState(false);
-  const [configPath, setConfigPath] = useState("~/.van-gogh/llm.conf");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<Tone>({ text: "", tone: "" });
   const loadToken = useRef(0);
@@ -559,8 +510,6 @@ function LlmForm() {
         ? String(reply.temperature)
         : "";
     }
-    if (reply.configPath) setConfigPath(reply.configPath);
-
     setHasStoredKey(reply.hasApiKey === true);
     storedKeyRef.current = reply.hasApiKey === true;
     setRevealed(false);
@@ -657,7 +606,7 @@ function LlmForm() {
 
       paint(reply);
       setStatus({
-        text: "Saved. The next AI search uses these settings.",
+        text: "Saved.",
         tone: "ok",
       });
     } catch (error) {
@@ -675,9 +624,6 @@ function LlmForm() {
       <div className="settings-card-head">
         <div>
           <h2 className="settings-section-title">AI recommendations</h2>
-          <p className="settings-section-sub">
-            The model composes the picks; the content sources resolve them into cards.
-          </p>
         </div>
       </div>
 
@@ -703,10 +649,6 @@ function LlmForm() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Groq is the fastest free tier. Any OpenAI-compatible endpoint works —
-          a preset only fills in the base URL.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -739,10 +681,6 @@ function LlmForm() {
           spellCheck={false}
           autoComplete="off"
         />
-        <p className="settings-hint">
-          The provider's model id. Free tiers rotate often, so a stale id fails on the
-          first AI search.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -759,7 +697,6 @@ function LlmForm() {
             placeholder={hasStoredKey ? PLACEHOLDER_STORED : PLACEHOLDER_EMPTY}
             autoComplete="off"
             spellCheck={false}
-            aria-describedby="settingsKeyHint"
           />
           <button
             type="button"
@@ -774,10 +711,6 @@ function LlmForm() {
             {revealed ? "Hide" : "Show"}
           </button>
         </div>
-        <p className="settings-hint" id="settingsKeyHint">
-          Stored in <code id="settingsPath">{configPath}</code>, never in the repository.
-          Leave blank to keep the saved key.
-        </p>
       </div>
 
       <div className="settings-row">
@@ -796,7 +729,6 @@ function LlmForm() {
             ref={timeoutRef}
             defaultValue="30"
           />
-          <p className="settings-hint">10–300. Groq answers in a second or two.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTitles">
@@ -813,7 +745,6 @@ function LlmForm() {
             ref={titlesRef}
             defaultValue="10"
           />
-          <p className="settings-hint">1–50 picks, one catalog lookup each.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTemperature">
@@ -830,16 +761,7 @@ function LlmForm() {
             ref={temperatureRef}
             defaultValue="0.7"
           />
-          <p className="settings-hint">0–2. Higher invents more; 0.7 is the default.</p>
         </div>
-      </div>
-
-      <div className="settings-note">
-        <h3 className="settings-note-title">One source of truth</h3>
-        <p>
-          Saved here, read on the next AI search — no restart, and no environment
-          variable quietly overriding it.
-        </p>
       </div>
 
       <p
@@ -896,17 +818,13 @@ function AccountCard() {
           <h2 className="settings-section-title" id="accountCardTitle">
             Account
           </h2>
-          <p className="settings-section-sub">
-            The profile on this Mac. Signing out keeps your lists, favorites and
-            downloads here.
-          </p>
         </div>
       </div>
 
       <div className="settings-row">
         <div className="settings-field">
           <span className="settings-label">Signed in as</span>
-          <p className="settings-hint">
+          <p className="settings-account-line">
             <span id="accountSettingName">{user?.name ?? "—"}</span>
             {" · "}
             <span id="accountSettingEmail">{user?.email ?? "no address"}</span>
@@ -952,10 +870,6 @@ function MoviePlaybackCard() {
           <h2 className="settings-section-title" id="moviePlaybackCardTitle">
             Movie playback
           </h2>
-          <p className="settings-section-sub">
-            Defaults for every film and episode in My Movies. The player strip and arrow
-            keys share these values.
-          </p>
         </div>
       </div>
 
@@ -982,9 +896,6 @@ function MoviePlaybackCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          The « / » buttons and the left/right arrow keys skip by this step.
-        </p>
       </div>
 
       <div className="settings-toggle">
@@ -992,9 +903,6 @@ function MoviePlaybackCard() {
           <span className="settings-label" id="movieAutoNextLabel">
             Auto-play the next episode
           </span>
-          <p className="settings-hint">
-            A TV series rolls straight into the following episode when one ends.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -1028,10 +936,6 @@ function MoviePlaybackCard() {
             {volumePercent}%
           </output>
         </div>
-        <p className="settings-hint">
-          Every later film and episode opens at this level. The up/down arrow keys still
-          nudge the running player.
-        </p>
       </div>
     </section>
   );
@@ -1053,10 +957,6 @@ function MusicPlaybackCard() {
           <h2 className="settings-section-title" id="musicPlaybackCardTitle">
             Music playback
           </h2>
-          <p className="settings-section-sub">
-            The dock&apos;s volume and speed. Both stay where you leave them on the next
-            launch.
-          </p>
         </div>
       </div>
 
@@ -1084,10 +984,6 @@ function MusicPlaybackCard() {
             {volumePercent}%
           </output>
         </div>
-        <p className="settings-hint">
-          The same level as the dock&apos;s volume slider; mute stays a separate switch on
-          the dock.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -1113,10 +1009,6 @@ function MusicPlaybackCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          The dock&apos;s speed selector uses the same value, so a change there shows up
-          here too.
-        </p>
       </div>
     </section>
   );
@@ -1133,10 +1025,6 @@ function EqualizerCard() {
           <h2 className="settings-section-title" id="equalizerCardTitle">
             Equalizer
           </h2>
-          <p className="settings-section-sub">
-            Five peaking bands over the music player. Pick a preset or move one band to
-            go custom.
-          </p>
         </div>
       </div>
 
@@ -1145,10 +1033,6 @@ function EqualizerCard() {
           <span className="settings-label" id="settingEqEnabledLabel">
             Enable the equalizer
           </span>
-          <p className="settings-hint">
-            Applies to decoded Web Audio playback. Streaming formats (FLAC, WMA) play
-            outside the graph, so band changes may not be audible there.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -1245,9 +1129,6 @@ function VisualizerCard() {
           <h2 className="settings-section-title" id="visualizerCardTitle">
             Visualizer
           </h2>
-          <p className="settings-section-sub">
-            What Now playing opens with, and whether the HUD sits over the stage.
-          </p>
         </div>
       </div>
 
@@ -1275,9 +1156,6 @@ function VisualizerCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          V on the Now playing stage cycles the modes too, and the last one sticks.
-        </p>
       </div>
 
       <div className="settings-toggle">
@@ -1285,9 +1163,6 @@ function VisualizerCard() {
           <span className="settings-label" id="visualizerHudLabel">
             Show the HUD on Now playing
           </span>
-          <p className="settings-hint">
-            The energy bar and bass/mid/treble readout in the corner of the stage.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -1310,7 +1185,7 @@ function MusicLibraryCard() {
 
   const clear = async () => {
     if (
-      !window.confirm("Remove every track from the local index? Files on disk are untouched.")
+      !window.confirm("Remove every track from the local index?")
     ) {
       return;
     }
@@ -1329,13 +1204,6 @@ function MusicLibraryCard() {
           <h2 className="settings-section-title" id="musicLibraryCardTitle">
             Music library
           </h2>
-          <p className="settings-section-sub">
-            {count > 0
-              ? `${count} track${count === 1 ? "" : "s"} indexed in local_song.`
-              : "No files indexed yet: the bundled demo rows stand in."}{" "}
-            Scanned folders are indexed once; picked files stay where they are, so the app
-            never keeps a second copy.
-          </p>
         </div>
       </div>
 
@@ -1422,10 +1290,6 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
           <h1 className="settings-title" id="settingsTitle">
             Settings
           </h1>
-          <p className="settings-subtitle">
-            How Van Gogh looks, plays films, music and books, steps aside for games, and
-            turns a search into recommendations.
-          </p>
         </header>
 
         <div

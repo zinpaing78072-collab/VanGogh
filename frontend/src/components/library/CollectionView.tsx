@@ -160,25 +160,16 @@ export function CollectionView({ hidden }: CollectionViewProps) {
       {missing ? (
         <div className="lib-empty" id="collectionMissing">
           <strong>This collection is gone</strong>
-          It was deleted somewhere else. Back to My Collections to pick another one.
         </div>
       ) : null}
 
       {!missing ? (
         <>
-          <p className="fav-eyebrow">
-            Library // My Collections // {stored ? stored.name : "New collection"}
-          </p>
           <div className="fav-head">
             <div>
               <h1 className="fav-title" id="collectionTitle">
                 {stored ? stored.name : "New collection"}
               </h1>
-              <p className="fav-lede">
-                {stored
-                  ? "Rename it, repaint it, or choose which saved items belong to it."
-                  : "Name it, then tick the saved items that belong to it."}
-              </p>
             </div>
           </div>
 
@@ -287,7 +278,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
 
             {collectionId === null ? (
               <p className="coll-hint" id="collectionHint">
-                Save the collection first, then the checkboxes appear.
+                Save first to add items.
               </p>
             ) : null}
 
@@ -328,7 +319,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
             </ul>
 
             {queue.length === 0 ? (
-              <p className="coll-hint">No saved items yet — save something first.</p>
+              <p className="coll-hint">No saved items yet.</p>
             ) : null}
           </section>
 
@@ -347,8 +338,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ) : (
                 <div className="coll-confirm" id="collectionConfirm">
                   <p>
-                    Delete <strong>{stored.name}</strong>? Your saved items stay saved and
-                    go back to Unfiled.
+                    Delete <strong>{stored.name}</strong>? Your saved items stay saved in My
+                    Saved.
                   </p>
                   <div className="coll-confirm-actions">
                     <button type="button" className="coll-delete" onClick={() => void remove()}>

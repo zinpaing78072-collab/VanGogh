@@ -167,7 +167,6 @@ export function SaveSearchButton({ scope }: SaveSearchButtonProps) {
         >
           <div className="pm-head">
             <div>
-              <p className="pm-kicker">Library // My Searches</p>
               <h2 className="pm-title" id="saveSearchTitle">
                 Save this search
               </h2>
@@ -203,9 +202,8 @@ export function SaveSearchButton({ scope }: SaveSearchButtonProps) {
                 />
               </label>
               <p className="pm-hint" id="saveSearchScope">
-                This freezes <strong>{scopeLabel(snapshot.scope)}</strong>,{" "}
-                {snapshot.cards} {snapshot.cards === 1 ? "card" : "cards"} and their
-                artwork. Opening it later will not fetch.
+                <strong>{scopeLabel(snapshot.scope)}</strong> · {snapshot.cards}{" "}
+                {snapshot.cards === 1 ? "card" : "cards"}
               </p>
               {mode === "replace" ? (
                 <p className="pm-error" id="saveSearchWarning">

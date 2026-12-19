@@ -834,10 +834,9 @@
     border-radius: 14px;
 }
 
-/* The rail is exactly as tall as the video, measured in the detail: the head
- * and hint stay put and only the list scrolls, so a forty-episode folder never
- * makes the page taller than the frame it watches. The title box extends below
- * the video without stretching the rail. */
+/* The rail fills the whole watch column, measured in the detail: the head and
+ * hint stay put and only the list scrolls, so a forty-episode folder never
+ * makes the page taller than the frame it watches. */
 @media (min-width: 981px) {
     .mm-episode-rail {
         height: var(--mm-rail-height, auto);
@@ -912,10 +911,52 @@
     list-style: none;
 }
 
+.mm-episode-row {
+    display: flex;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 0;
+    border-radius: var(--radius);
+}
+
+.mm-episode-grip {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 12px;
+    color: var(--text-muted);
+    opacity: 0.65;
+    cursor: grab;
+}
+
+.mm-episode-grip svg {
+    width: 8px;
+    height: 14px;
+}
+
+.mm-episode-row:active .mm-episode-grip {
+    cursor: grabbing;
+}
+
+.mm-episode-row.is-dragging {
+    opacity: 0.45;
+}
+
+.mm-episode-row.drop-before {
+    box-shadow: 0 -2px 0 0 var(--accent);
+}
+
+.mm-episode-row.drop-after {
+    box-shadow: 0 2px 0 0 var(--accent);
+}
+
 .mm-episode {
     display: grid;
+    flex: 1 1 auto;
     grid-template-columns: 26px minmax(0, 1fr);
     gap: 10px;
+    min-width: 0;
     width: 100%;
     padding: 8px 9px;
     text-align: left;
@@ -925,6 +966,34 @@
     border: 1px solid transparent;
     border-radius: var(--radius);
     cursor: pointer;
+}
+
+.mm-episode-remove {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 30px;
+    padding: 0;
+    color: var(--text-muted);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+.mm-episode-remove svg {
+    width: 14px;
+    height: 14px;
+}
+
+.mm-episode-remove:hover:not(:disabled) {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.mm-episode-remove:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
 }
 
 .mm-episode:hover:not(:disabled) {

@@ -756,12 +756,6 @@ export function PdfReader({
             />{" "}
             Widen the PDF
           </label>
-
-          <p className="mb-reader-setting-note">
-            Long strip stacks every page in one scroll. Arrow keys turn pages. Theme
-            follows the active skin, Dark inverts the sheet for night reading, and Original
-            shows the PDF&apos;s own colours. These choices are remembered for the next book.
-          </p>
         </div>
       ) : null}
 

@@ -9,10 +9,10 @@ status: current
 # My Collections — collections over My Saved
 
 My Collections is its own destination, not a filter on My Saved. Saved rows are filed
-into named **collections**; one row may hang in several collections, and
-**Unfiled** means "starred but in none of them". The star is an independent
-flag: a shelf holds a save, not a favorite, so an unstarred My Saved row can be
-filed too. The screen comes from
+into named **collections**; one row may hang in several collections. The star is an
+independent flag: a shelf holds a save, not a favorite, so an unstarred My Saved row
+can be filed too. Only filed rows appear on My Collections: a starred row that
+belongs to no shelf stays in My Saved until it is filed. The screen comes from
 `docs/prototypes/favorites/v2-constellation.html`, rebuilt as real page state and
 real SQLite rows.
 
@@ -45,7 +45,9 @@ Two tables join a saved row to the shelves that hold it
 - **Nothing changes on `saved` or `item`.** Membership is over a saved row, not
   over the star: un-starring keeps the row in its collections, while removing
   the bookmark (which drops the `saved` row) cascades the memberships away.
-  Deleting a collection leaves the `saved` rows alone.
+  Deleting a collection leaves the `saved` rows alone; members that end up in
+  no shelf remain in My Saved and disappear from My Collections until filed
+  again.
 - `accent` stores a **theme role name** (`pink`, `violet`, `cyan`, `lime`), never
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
@@ -63,18 +65,20 @@ library, only on an empty queue, and only once.
 ## Page
 
 - `components/library/FavoritesView.tsx` — the lanes screen. `My Collections` in the
-  sidebar opens it. A lane shows every filed member (starred or not); Unfiled
-  stays the starred rows that belong to no shelf, so a plain save lives in My
-  Saved. Lanes render in creation order with Unfiled last; each collection lane
-  has an Edit button and the index carries the `+ New collection` entry. Lanes
-  stay read-only: no per-card filing controls, no drag-and-drop, no filters or
-  search there.
+  sidebar opens it. Only filed rows appear: a lane shows every member of its
+  collection (starred or not), while a starred row that belongs to no shelf
+  stays in My Saved. Lanes render in creation order, each with an Edit button,
+  and the index carries `All collections` (counted over filed rows) plus the
+  `+ New collection` entry. With no collections at all, the screen shows the
+  "No collections yet" empty state with `New collection` and `Go to My Saved`,
+  whether or not starred rows exist. Lanes stay read-only: no per-card filing
+  controls, no drag-and-drop, no filters or search there.
 - `components/library/CollectionView.tsx` — one shelf's page. Name, colour and
   description save behind one explicit button; a brand-new draft has to be named
   and saved before the membership checklist unlocks. The checklist lists the
   whole queue, not just the starred rows. Each tick writes immediately
   (optimistic, like the star), the checklist searches saved items, and Delete asks
-  inline, promising that items stay saved and return to Unfiled.
+  inline, promising that items stay saved in My Saved.
 - Navigation retraces: My Collections → collection page → item detail. Back/Escape
   restores the scroll of the page it returns to. The My Collections sidebar entry stays
   lit on a collection page; switching form still leaves the last page on the first
@@ -130,8 +134,10 @@ is how the page knows an item's shelves without walking the join itself.
 `CollectionRepositoryTest` (many-to-many, duplicate names, cascades, user scope),
 `LibraryServiceTest` (filing a starred or unstarred save, un-star keeps
 memberships, seed-once, delete keeps items), `DatabaseTest` (bootstrap and seed,
-pragmas, pre-Flyway file baselined at V1), and
-`node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
-draft lock, delete confirmation, filing an unstarred save, the right-click card
-menu on the grid and on a Home rail, the detail Collections action in all four
-forms, both detail round-trips).
+pragmas, pre-Flyway file baselined at V1), `FavoritesView.test.tsx` (no Unfiled
+lane or index chip, starred rows hidden until filed, empty state with no
+collections), and `node preview/check.js` (lanes, index jump, rename/recolour,
+duplicate inline, draft lock, delete confirmation, filing an unstarred save,
+unfiling hides a starred row from the lanes while keeping it saved, the
+right-click card menu on the grid and on a Home rail, the detail Collections
+action in all four forms, both detail round-trips).

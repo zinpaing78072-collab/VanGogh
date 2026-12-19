@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="en" data-skin="starry">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>VanGogh — Profile banner prototypes</title>
+
+<!-- The real sheets. Nothing here is a mock-up of the styles: these are the
+     shipped tokens and the shipped .profile-* rules, so a variant that looks
+     wrong here looks wrong in the app. -->
+<link rel="stylesheet" href="../../frontend/src/styles/base.css" />
+<link rel="stylesheet" href="../../frontend/src/styles/profile.css" />
+<link rel="stylesheet" id="skin" href="../../frontend/public/theme-starry.css" />
+
+<style>
+/* Theme sheets point .sky at a sibling png that only exists in the shipped
+   resources dir, so re-point the three backdrops here. */
+.sky { background-image: url("../../src/main/resources/movie-page/starry.png"); }
+html[data-skin="liquidneon"] .sky { background-image: url("../../src/main/resources/movie-page/liquidneon.png"); }
+html[data-skin="darkplatinum"] .sky { background-image: url("../../src/main/resources/movie-page/darkplatinum.jpeg"); }
+
+:root { --proto-w: 1180px; }
+
+/* ---------------------------------------------------------- page chrome */
+
+.proto-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    padding: 11px 18px;
+    background-color: var(--panel-firm-a88);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    border-bottom: 1px solid var(--border);
+}
+
+.proto-bar h1 {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+}
+
+.proto-bar .proto-group { display: flex; gap: 6px; margin-left: auto; }
+.proto-bar .proto-group + .proto-group { margin-left: 0; }
+
+.proto-bar button {
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--text-muted);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.proto-bar button:hover { color: var(--text); border-color: var(--accent); }
+
+.proto-bar button[aria-pressed="true"] {
+    background-color: var(--accent);
+    border-color: transparent;
+    color: var(--accent-ink);
+}
+
+.proto-intro {
+    max-width: 1180px;
+    margin: 14px 0 0;
+    padding: 11px 16px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-soft);
+    background-color: var(--panel-firm-a76);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.proto-intro-wrap { padding: 0 18px; display: flex; justify-content: center; }
+
+.proto-intro strong { color: var(--text); }
+
+.stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 26px;
+    padding: 18px 18px 70px;
+}
+
+/* The frame is the viewport: a firm plate so the sky shows around it and the
+   copy stays readable. */
+.proto-frame {
+    width: var(--proto-w);
+    max-width: 100%;
+    padding: 12px 14px 16px;
+    background-color: var(--panel-firm-a76);
+    -webkit-backdrop-filter: var(--blur-glass);
+    backdrop-filter: var(--blur-glass);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+}
+
+.proto-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 0 2px 10px; }
+
+.proto-num {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.18em;
+    color: var(--accent-hover);
+}
+
+.proto-name { font-size: 15px; font-weight: 700; color: var(--text); }
+
+.proto-desc { flex: 1 1 340px; font-size: 12px; line-height: 1.55; color: var(--text-soft); }
+
+.proto-desc em { color: var(--text-muted); }
+
+/* .profile-view keeps its real padding and the variant CSS bleeds out of it
+   where it has to. */
+.proto-frame .profile-view {
+    max-width: none;
+    padding: 20px;
+    background-color: rgba(6, 11, 20, 0.30);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.proto-frame .profile-hero { position: relative; }
+.proto-frame .profile-universe { margin-top: 14px; }
+
+/* ============================================================ variant 01
+   Photo inside the identity card. The avatar straddles the band's lower edge
+   and takes a solid ring so it reads as a separate plate. No scrim needed:
+   the copy sits below the band, on the card's own glass. */
+
+.pv[data-v="1"] .profile-hero,
+.pv[data-v="6"] .profile-hero { display: block; padding: 0; }
+.pv[data-v="1"] .profile-hero::after,
+.pv[data-v="6"] .profile-hero::after { display: none; }
+
+.pv-banner { position: relative; height: 176px; background-color: var(--panel-deep); overflow: hidden; }
+.pv-banner img,
+.pv-banner video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pv-banner img { filter: saturate(1.06) brightness(0.92); }
+.pv-banner::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 2px;
+    background-color: var(--accent);
+    opacity: 0.7;
+}
+
+.pv[data-v="3"] .pv-body,
+.pv[data-v="4"] .pv-body {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 0 28px 22px;
+    margin-top: -36px;
+    position: relative;
+    z-index: 1;
+}
+
+/* A strip at the top of the card: the copy starts below it and only the
+   avatar hangs back over the edge, so the name never sits on the accent rule.
+   This is the geometry the shipped profile uses. */
+.pv[data-v="1"] .pv-body,
+.pv[data-v="5"] .pv-body,
+.pv[data-v="6"] .pv-body {
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+    padding: 12px 28px 22px;
+    position: relative;
+    z-index: 1;
+}
+
+.pv[data-v="1"] .profile-avatar,
+.pv[data-v="5"] .profile-avatar,
+.pv[data-v="6"] .profile-avatar {
+    flex: 0 0 92px;
+    width: 92px;
+    height: 92px;
+    margin-top: -58px;
+    box-shadow: 0 0 0 5px var(--panel-deep), 0 0 0 6px var(--accent-hover-a42);
+}
+
+.pv[data-v="4"] .profile-avatar {
+    flex: 0 0 92px;
+    width: 92px;
+    height: 92px;
+    box-shadow: 0 0 0 6px var(--panel-deep), 0 0 0 7px var(--accent-hover-a42);
+}
+
+/* ============================================================ variant 02
+   Full-bleed band above the cards, identity card overlapping it. The page's
+   24px padding is escaped with negative margins, so the image reaches the
+   viewport edge on both sides while every card stays inside the column. */
+
+.pv[data-v="2"] .pv-band {
+    position: relative;
+    height: 214px;
+    margin: -20px -20px 0;
+    background-color: var(--panel-deep);
+    overflow: hidden;
+}
+.pv[data-v="2"] .pv-band img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(1.06) brightness(0.86); }
+.pv[data-v="2"] .pv-band::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--panel-firm-a45);  /* flat tint, not a gradient */
+}
+.pv[data-v="2"] .profile-hero { margin-top: -50px; z-index: 2; background-color: var(--panel-firm-a70); }
+.pv[data-v="2"] .profile-hero::after { opacity: 0.05; }
+
+/* ============================================================ variant 03
+   The banner as the page's own backdrop: one image behind the whole profile,
+   dimmed to a whisper, every card still the normal glass. Identity card keeps
+   its current shape — this variant adds no new block at all. */
+
+.pv[data-v="3"] .profile-view { isolation: isolate; }
+.pv-page-bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background-image: url("../../src/main/resources/movie-page/starry.png");
+    background-size: cover;
+    background-position: center;
+    opacity: 0.85;
+}
+.pv-page-bg::after { content: ""; position: absolute; inset: 0; background-color: rgba(6, 11, 20, 0.52); }
+html[data-skin="liquidneon"] .pv-page-bg { background-image: url("../../src/main/resources/movie-page/liquidneon.png"); }
+html[data-skin="darkplatinum"] .pv-page-bg { background-image: url("../../src/main/resources/movie-page/darkplatinum.jpeg"); }
+
+/* ============================================================ variant 04
+   The universe collage: four cells cut from the four collections, no upload,
+   no new state. Each cell carries its collection hue as a 2px top edge. */
+
+.pv[data-v="4"] .profile-hero { display: block; padding: 0; }
+.pv[data-v="4"] .profile-hero::after { display: none; }
+
+.pv-collage {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 2px;
+    height: 178px;
+    background-color: var(--border);
+}
+.pv-collage figure { position: relative; margin: 0; overflow: hidden; background-color: var(--panel-deep); }
+.pv-collage img { display: block; width: 100%; height: 100%; object-fit: cover; filter: saturate(0.95) brightness(0.62); }
+.pv-collage figcaption {
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    padding: 6px 9px 7px;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--label-soft);
+    background-color: var(--panel-firm-a70);
+    border-bottom: 2px solid var(--pv-cell);
+}
+
+/* ============================================================ variant 05
+   Skin-native band: no image, no upload, no persistence. Flat accent tint,
+   one accent rule, a painted curl and three star glyphs — all role tokens, so
+   every skin repaints it and Liquid Neon never meets a gradient. */
+
+.pv[data-v="5"] .profile-hero { display: block; padding: 0; }
+.pv[data-v="5"] .profile-hero::after { display: none; }
+
+.pv-skin-band {
+    position: relative;
+    height: 176px;
+    overflow: hidden;
+    background-color: var(--accent-a12);
+    border-bottom: 2px solid var(--accent);
+}
+.pv-skin-band .pv-curl { position: absolute; right: -30px; bottom: -46px; width: 360px; color: var(--accent-hover); opacity: 0.28; }
+.pv-skin-band .pv-curl path { fill: none; stroke: currentColor; stroke-width: 2; }
+.pv-skin-band .pv-star { position: absolute; color: var(--accent-hover); opacity: 0.35; line-height: 1; }
+.pv-skin-band .pv-star:nth-of-type(1) { left: 8%;  top: 26%; font-size: 34px; }
+.pv-skin-band .pv-star:nth-of-type(2) { left: 34%; top: 58%; font-size: 18px; opacity: 0.22; }
+.pv-skin-band .pv-star:nth-of-type(3) { left: 58%; top: 18%; font-size: 24px; opacity: 0.26; }
+
+/* ============================================================ variant 06
+   The same strip, played instead of painted. A short muted loop, autoplay +
+   loop + playsinline, no controls; prefers-reduced-motion pauses it onto the
+   poster frame. Nothing about the layout changes from 01 — only the media. */
+
+.pv-live {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    z-index: 2;
+    padding: 3px 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background-color: var(--panel-firm-a70);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--label-soft);
+    pointer-events: none;
+}
+
+/* ============================================================ variant 07
+   The TikTok/X proportions: the cover leaves the card and the page gutter
+   behind and runs the whole width of the profile column, and its lower half is
+   blurred so the avatar and the name sit on the photo itself. The blur is a
+   masked backdrop-filter over the same frame — no second image, no scrim
+   colour, so every skin keeps its own tint and Liquid Neon has nothing to
+   null out. The clip from 06 drops in unchanged: swap <video> for <img>. */
+
+.pv-veil {
+    position: relative;
+    height: 300px;
+    margin: -20px -20px 0;
+    overflow: hidden;
+    background-color: var(--panel-deep);
+    /* The last few pixels melt into the page instead of ending on a hard rule. */
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+
+.pv-veil-media {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* The blurred lower half. brightness() keeps white text legible on a bright
+   frame, and the mask feathers the blur into the sharp photo instead of
+   drawing a hard edge across it. */
+.pv-veil-blur {
+    position: absolute;
+    inset: auto 0 0 0;
+    height: 186px;
+    -webkit-backdrop-filter: blur(22px) brightness(0.66) saturate(1.05);
+    backdrop-filter: blur(22px) brightness(0.66) saturate(1.05);
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 58%);
+    mask-image: linear-gradient(to bottom, transparent, #000 58%);
+    pointer-events: none;
+}
+
+.pv-veil-body {
+    position: absolute;
+    inset: auto 0 0 0;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 28px 24px;
+}
+
+/* No card behind it now, so the ring has to come from the photo: a light
+   accent ring plus a soft drop, both from role tokens. */
+.pv-veil-body .profile-avatar {
+    flex: 0 0 92px;
+    width: 92px;
+    height: 92px;
+    box-shadow: 0 0 0 2px var(--accent-hover-a55), 0 14px 30px -14px rgba(4, 8, 18, 0.95);
+}
+
+.pv-veil-body .profile-name,
+.pv-veil-body .profile-member {
+    text-shadow: 0 2px 14px rgba(4, 8, 18, 0.85);
+}
+
+/* ------------------------------------------------------------- responsive */
+
+@media (max-width: 900px) {
+    :root { --proto-w: 100%; }
+    .pv-banner { height: 132px; }
+    .pv[data-v="2"] .pv-band { height: 168px; }
+    .pv-collage { height: 132px; }
+    .pv-skin-band { height: 132px; }
+    .pv-veil { height: 240px; margin: -20px -20px 0; }
+    .pv-veil-blur { height: 150px; }
+    .pv-veil-body { gap: 14px; padding: 0 20px 20px; }
+    .pv-veil-body .profile-avatar { flex-basis: 72px; width: 72px; height: 72px; }
+    .pv[data-v="1"] .pv-body,
+    .pv[data-v="5"] .pv-body,
+    .pv[data-v="6"] .pv-body { padding: 10px 20px 18px; }
+    .pv[data-v="1"] .profile-avatar,
+    .pv[data-v="5"] .profile-avatar,
+    .pv[data-v="6"] .profile-avatar {
+        flex-basis: 72px;
+        width: 72px;
+        height: 72px;
+        margin-top: -46px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .proto-bar button { transition: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="sky"></div>
+<div class="veil"></div>
+
+<header class="proto-bar">
+    <h1>Profile banner — 7 directions</h1>
+    <div class="proto-group" role="group" aria-label="Skin">
+        <button type="button" data-skin-pick="starry" aria-pressed="true">Starry Night</button>
+        <button type="button" data-skin-pick="liquidneon" aria-pressed="false">Liquid Neon</button>
+        <button type="button" data-skin-pick="darkplatinum" aria-pressed="false">Dark Platinum</button>
+    </div>
+    <div class="proto-group" role="group" aria-label="Width">
+        <button type="button" data-width="1180" aria-pressed="true">Wide</button>
+        <button type="button" data-width="720" aria-pressed="false">Narrow</button>
+    </div>
+</header>
+
+<p class="proto-intro-wrap"><span class="proto-intro">
+    Real <code>base.css</code> + <code>profile.css</code> + theme sheet, real
+    24px page padding, real avatar size and stat tiles. Only the banner block is
+    new. <strong>Nothing here is hooked to a backend</strong> — the photo is a
+    local path standing in for a data URI. Check each direction in all three
+    skins before picking: Liquid Neon is the one that punishes shadows and
+    gradients. <code>#skin=</code> <code>#w=720</code> <code>#v=3</code> deep-link
+    one combination.
+</span></p>
+
+<main class="stage" id="stage"></main>
+
+<script>
+const SKIN_HREF = {
+  starry: "../../frontend/public/theme-starry.css",
+  liquidneon: "../../frontend/public/theme-liquidneon.css",
+  darkplatinum: "../../frontend/public/theme-darkplatinum.css"
+};
+
+/* `#skin=liquidneon`, `#w=720`, `#v=3` — deep links for a screenshot or a
+   review that only wants one direction. */
+const params = new URLSearchParams(location.hash.replace(/^#/, ""));
+const only = params.get("v");
+
+const SVG = (body) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+
+const ICON = {
+  user: SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>'),
+  heart: SVG('<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.8 8.6 8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>'),
+  playlist: SVG('<path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/>'),
+  activity: SVG('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'),
+  film: SVG('<rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 8h5M2 16h5M17 8h5M17 16h5"/>'),
+  music: SVG('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
+  tv: SVG('<rect x="2" y="7" width="20" height="14" rx="2"/><path d="m17 2-5 5-5-5"/>'),
+  book: SVG('<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>')
+};
+
+const POSTERS = "../../src/main/resources/movie-page/posters/";
+const BACKDROP = "../../src/main/resources/movie-page/liquidneon.png";
+const AVATAR = "../../src/main/resources/movie-page/starry.png";
+
+const avatar = () => `<div class="profile-avatar has-photo" aria-hidden="true"><img src="${AVATAR}" alt="" /></div>`;
+
+const identity = (name = "John", since = "Member since March 14, 2024") => `
+  <div class="profile-identity">
+    <h1 class="profile-name">${name}</h1>
+    <p class="profile-member">${since}</p>
+  </div>`;
+
+const STATS = [
+  { icon: "heart", value: "230", label: "Favorite" },
+  { icon: "playlist", value: "12", label: "Total Playlist" },
+  { icon: "activity", value: "1,034", label: "Entertainment Action" }
+];
+
+const universe = () => `
+  <section class="profile-universe">
+    <header class="profile-universe-head">
+      <h2 class="profile-section-title">My Entertainment Universe</h2>
+      <p class="profile-section-sub">The stories, songs and worlds you keep close.</p>
+    </header>
+    <ul class="profile-stats">
+      ${STATS.map((s) => `
+        <li class="profile-stat">
+          <span class="profile-stat-icon" aria-hidden="true">${ICON[s.icon]}</span>
+          <span class="profile-stat-copy">
+            <span class="profile-stat-value">${s.value}</span>
+            <span class="profile-stat-label">${s.label}</span>
+          </span>
+        </li>`).join("")}
+    </ul>
+  </section>`;
+
+const VARIANTS = [
+  {
+    id: 1,
+    name: "Hero cover",
+    desc: "Photo inside the identity card; the avatar straddles the band and takes a solid dark ring. Copy stays on the card's glass, so no scrim at all. Nearest to TikTok/X.",
+    cost: "new state field (banner data URI) + one control in Edit Profile; no theme change",
+    hero: () => `
+      <header class="profile-hero">
+        <div class="pv-banner"><img src="${BACKDROP}" alt="" /></div>
+        <div class="pv-body">
+          ${avatar()}
+          ${identity()}
+        </div>
+      </header>`
+  },
+  {
+    id: 2,
+    name: "Full-bleed band",
+    desc: "Edge-to-edge image above the cards, escaped from the 24px page padding; the identity card overlaps its bottom edge. The only direction where the banner is the page's top, not a card.",
+    cost: "negative margins in profile.css; hero card must stay above the band (z-index + overlap), still no theme change",
+    hero: () => `
+      <div class="pv-band"><img src="${BACKDROP}" alt="" /></div>
+      <header class="profile-hero">
+        ${avatar()}
+        ${identity()}
+      </header>`
+  },
+  {
+    id: 3,
+    name: "Page backdrop",
+    desc: "One image behind the whole profile, dimmed to a whisper with a flat tint; every card stays exactly as it is today. Cheapest direction by far — it adds no new block.",
+    cost: "one absolutely-positioned layer + a tint; the glass panels may still read muddy over a busy photo",
+    hero: () => `
+      <div class="pv-page-bg" aria-hidden="true"></div>
+      <header class="profile-hero">
+        ${avatar()}
+        ${identity()}
+      </header>`
+  },
+  {
+    id: 4,
+    name: "Universe collage",
+    desc: "Four cells cut from the four collections — movies, music, TV, books — each with its collection hue on a 2px edge. No upload, no persistence, and it says what the profile is about.",
+    cost: "needs real collection art later; introduces the four --collection-* hues the profile page does not use yet",
+    hero: () => `
+      <header class="profile-hero">
+        <div class="pv-collage">
+          <figure style="--pv-cell: var(--collection-pink)">
+            <img src="${POSTERS}inception.jpg" alt="" /><figcaption>Movies</figcaption>
+          </figure>
+          <figure style="--pv-cell: var(--collection-violet)">
+            <img src="${POSTERS}interstellar.jpg" alt="" /><figcaption>Music</figcaption>
+          </figure>
+          <figure style="--pv-cell: var(--collection-cyan)">
+            <img src="${POSTERS}godfather.jpg" alt="" /><figcaption>TV Shows</figcaption>
+          </figure>
+          <figure style="--pv-cell: var(--collection-lime)">
+            <img src="${POSTERS}shawshank.jpg" alt="" /><figcaption>Books</figcaption>
+          </figure>
+        </div>
+        <div class="pv-body">
+          ${avatar()}
+          ${identity()}
+        </div>
+      </header>`
+  },
+  {
+    id: 5,
+    name: "Skin-native band",
+    desc: "No image at all: a flat accent tint, one accent rule, a painted curl and three star glyphs. Every skin repaints it from its own tokens, so it never needs a null-out — and nothing to upload.",
+    cost: "zero state, zero upload, zero theme exceptions; furthest from the cover-photo idea",
+    hero: () => `
+      <header class="profile-hero">
+        <div class="pv-skin-band">
+          <span class="pv-star" aria-hidden="true">✶</span>
+          <span class="pv-star" aria-hidden="true">✶</span>
+          <span class="pv-star" aria-hidden="true">✶</span>
+          <svg class="pv-curl" viewBox="0 0 200 120" aria-hidden="true">
+            <path d="M-10 96c34-46 62-46 78-20s44 22 58-14 34-40 74-30" />
+            <path d="M-10 118c38-40 70-36 84-8s46 18 62-16 32-30 74-22" />
+          </svg>
+        </div>
+        <div class="pv-body">
+          ${avatar()}
+          ${identity()}
+        </div>
+      </header>`
+  },
+  {
+    id: 6,
+    name: "Video cover",
+    desc: "The same strip, played instead of painted: a short muted loop (autoplay + loop + playsinline, no controls), paused onto its poster frame under prefers-reduced-motion. This is what a user-picked clip would look like — layout identical to 01.",
+    cost: "a file, not a 2 MB data URI: the session store needs a Blob URL (or a path) plus a poster frame; everywhere else the rules of 01 apply",
+    hero: () => `
+      <header class="profile-hero">
+        <div class="pv-banner">
+          <video class="pv-video" autoplay muted loop playsinline preload="metadata"
+                 poster="${BACKDROP}" src="banner-loop.webm"></video>
+          <span class="pv-live">loop &middot; muted</span>
+        </div>
+        <div class="pv-body">
+          ${avatar()}
+          ${identity()}
+        </div>
+      </header>`
+  },
+  {
+    id: 7,
+    name: "Full-width veiled cover",
+    desc: "TikTok/X proportions: the cover leaves the card and the page gutter behind and runs the full width of the profile column, and its lower half is blurred so the avatar and name sit on the photo itself instead of on a separate card. The blur is a masked backdrop-filter over the same frame — no second image, no scrim colour. Deep-link <code>#v=7</code> for the photo, <code>#v=7&amp;media=video</code> for the clip from 06.",
+    cost: "the hero gives up its card chrome (border, radius, glass) and the strip has to break out of both the 24px gutter and the 1180px column; one static backdrop-filter, no theme exception",
+    hero: () => `
+      <figure class="pv-veil">
+        ${
+          params.get("media") === "video"
+            ? `<video class="pv-veil-media" autoplay muted loop playsinline preload="metadata"
+                      poster="${BACKDROP}" src="banner-loop.webm"></video>`
+            : `<img class="pv-veil-media" src="${BACKDROP}" alt="" />`
+        }
+        <div class="pv-veil-blur" aria-hidden="true"></div>
+        <figcaption class="pv-veil-body">
+          ${avatar()}
+          ${identity()}
+        </figcaption>
+      </figure>`
+  }
+];
+
+document.getElementById("stage").innerHTML = VARIANTS
+  .filter((v) => !only || String(v.id) === only)
+  .map((v) => `
+  <article class="proto-frame">
+    <div class="proto-head">
+      <span class="proto-num">${String(v.id).padStart(2, "0")}</span>
+      <h2 class="proto-name">${v.name}</h2>
+      <p class="proto-desc">${v.desc} <em>Cost: ${v.cost}.</em></p>
+    </div>
+    <section class="profile-view pv" data-v="${v.id}" id="profileView">
+      <div class="profile-inner">
+        ${v.hero()}
+        ${universe()}
+      </div>
+    </section>
+  </article>
+`).join("");
+
+/* ------------------------------------------------------- skin + width chips
+   `?skin=liquidneon` and `?w=720` preselect, which is also how a screenshot or
+   a link can point at one combination. */
+
+function applySkin(skin) {
+  document.documentElement.dataset.skin = skin;
+  document.getElementById("skin").href = SKIN_HREF[skin];
+  document.querySelectorAll("[data-skin-pick]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.skinPick === skin))
+  );
+}
+
+function applyWidth(width) {
+  const px = width === "720" ? "720" : "1180";
+  document.documentElement.style.setProperty("--proto-w", px + "px");
+  document.querySelectorAll("[data-width]").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.width === px))
+  );
+}
+
+document.querySelectorAll("[data-skin-pick]").forEach((btn) => {
+  btn.addEventListener("click", () => applySkin(btn.dataset.skinPick));
+});
+
+document.querySelectorAll("[data-width]").forEach((btn) => {
+  btn.addEventListener("click", () => applyWidth(btn.dataset.width));
+});
+
+applySkin(SKIN_HREF[params.get("skin")] ? params.get("skin") : "starry");
+applyWidth(params.get("w") || "1180");
+
+/* A video cover is decoration with a motion budget: no sound, no controls, and
+   under prefers-reduced-motion it holds still on its poster. */
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function settleVideos() {
+  document.querySelectorAll("video.pv-video, video.pv-veil-media").forEach((video) => {
+    if (reduceMotion.matches) {
+      video.removeAttribute("autoplay");
+      video.pause();
+    } else {
+      const played = video.play();
+      if (played && typeof played.catch === "function") played.catch(() => {});
+    }
+  });
+}
+
+reduceMotion.addEventListener?.("change", settleVideos);
+settleVideos();
+</script>
+</body>
+</html>

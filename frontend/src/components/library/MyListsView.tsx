@@ -376,7 +376,6 @@ export function MyListsView({ hidden }: MyListsViewProps) {
       {library.status !== "error" && visible.length === 0 ? (
         <div className="lib-empty" id="libraryEmpty">
           <strong>Nothing in this status</strong>
-          Pick another status from the dropdown, or save a card from any content form.
         </div>
       ) : null}
     </main>

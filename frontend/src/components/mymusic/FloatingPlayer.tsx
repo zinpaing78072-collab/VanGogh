@@ -184,7 +184,6 @@ export function FloatingPlayer() {
         >
           <GripIcon />
         </button>
-        <span className="mini-label">NOW PLAYING</span>
         <div className="mini-head-actions">
           <button
             type="button"

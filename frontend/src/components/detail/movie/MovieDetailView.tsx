@@ -186,7 +186,6 @@ function BackRow() {
       >
         <span aria-hidden="true">←</span> Back
       </button>
-      <span className="movie-source-note">Data and artwork from TMDB</span>
     </div>
   );
 }
@@ -217,7 +216,6 @@ function LoadingMarkup({ movie }: { movie: Partial<Movie> }) {
         </div>
         <div className="movie-tile t-ident">
           <div className="movie-kicker">
-            <span>Film</span>
             {movie.year ? <span className="chip">{String(movie.year)}</span> : null}
           </div>
           <h1 className="movie-title">{movie.title || "Untitled"}</h1>
@@ -226,7 +224,6 @@ function LoadingMarkup({ movie }: { movie: Partial<Movie> }) {
         <div className="movie-tile t-facts">
           <div className="movie-panel-head">
             <h2>Details</h2>
-            <span className="movie-panel-sub">TMDB</span>
           </div>
           <div className="movie-skeleton">
             <SkeletonLines count={6} step={8} start={78} />
@@ -235,7 +232,6 @@ function LoadingMarkup({ movie }: { movie: Partial<Movie> }) {
         <section className="movie-tile t-story">
           <div className="movie-panel-head">
             <h2>Synopsis</h2>
-            <span className="movie-panel-sub">TMDB overview</span>
           </div>
           <div className="movie-skeleton">
             <SkeletonLines count={4} step={9} start={94} />
@@ -281,7 +277,6 @@ function Identity({ detail }: { detail: MovieDetail }) {
   return (
     <>
       <div className="movie-kicker">
-        <span>Film</span>
         {chips.map((value) => (
           <span key={String(value)} className="chip">
             {String(value)}
@@ -301,7 +296,7 @@ function Identity({ detail }: { detail: MovieDetail }) {
             <span className="max">/10</span>
           </span>
           {formatVotes(detail.voteCount) ? (
-            <span className="movie-votes">{formatVotes(detail.voteCount)} votes · TMDB</span>
+            <span className="movie-votes">{formatVotes(detail.voteCount)} votes</span>
           ) : null}
         </div>
       ) : null}
@@ -397,7 +392,6 @@ function FactsTile({ detail }: { detail: MovieDetail }) {
     <div className="movie-tile t-facts">
       <div className="movie-panel-head">
         <h2>Details</h2>
-        <span className="movie-panel-sub">TMDB</span>
       </div>
       <dl className="movie-facts">
         {(detail.facts || []).map((fact, index) => (
@@ -416,10 +410,9 @@ function StoryTile({ detail }: { detail: MovieDetail }) {
     <section className="movie-tile t-story" aria-labelledby="movieStoryHeading">
       <div className="movie-panel-head">
         <h2 id="movieStoryHeading">Synopsis</h2>
-        <span className="movie-panel-sub">TMDB overview</span>
       </div>
       <p className="movie-lede">
-        {detail.overview || "TMDB has no overview for this film yet."}
+        {detail.overview || "No overview available."}
       </p>
       {(detail.keywords || []).length ? (
         <ul className="movie-keywords" aria-label="TMDB keywords">
@@ -439,7 +432,6 @@ function CastTile({ detail, art }: { detail: MovieDetail; art: Record<string, st
     <section className="movie-tile t-cast" aria-labelledby="movieCastHeading">
       <div className="movie-panel-head">
         <h2 id="movieCastHeading">Cast &amp; crew</h2>
-        <span className="movie-panel-sub">{cast.length} from TMDB</span>
       </div>
       <div className="movie-cast-grid">
         {cast.map((credit, index) => (
@@ -473,7 +465,6 @@ function GalleryTile({ detail, art }: { detail: MovieDetail; art: Record<string,
     <section className="movie-tile t-gallery" aria-labelledby="movieArtHeading">
       <div className="movie-panel-head">
         <h2 id="movieArtHeading">Artwork</h2>
-        <span className="movie-panel-sub">{stills.length} stills</span>
       </div>
       <div className="movie-gallery">
         {stills.map((still, index) => (
@@ -547,7 +538,6 @@ function SimilarTile({ detail, art }: { detail: MovieDetail; art: Record<string,
     <section className="movie-tile t-sim" aria-labelledby="movieSimHeading">
       <div className="movie-panel-head">
         <h2 id="movieSimHeading">More like this</h2>
-        <span className="movie-panel-sub">{similar.length} films</span>
       </div>
       <div className="movie-sim-row">
         {similar.map((entry, index) => (

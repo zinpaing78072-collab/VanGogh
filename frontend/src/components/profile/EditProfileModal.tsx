@@ -5,6 +5,9 @@ import {
   displayNameProblem,
   emailProblem,
   formatMemberDate,
+  isVideoBanner,
+  readBannerFile,
+  readImageFile,
   usernameProblem,
 } from "../../lib/profile";
 import { mockAuth } from "../../lib/mockAuth";
@@ -44,7 +47,9 @@ export function EditProfileModal({
   const usernameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<string | null>(profile.photo);
+  const [banner, setBanner] = useState<string | null>(profile.banner);
   const [errors, setErrors] = useState<FieldErrors>({});
 
   useEffect(() => {
@@ -62,22 +67,16 @@ export function EditProfileModal({
     photoInputRef.current?.click();
   }
 
+  function chooseBanner(): void {
+    bannerInputRef.current?.click();
+  }
+
   function readPhoto(file: File | undefined): void {
-    if (!file) return;
-    if (!/^image\//.test(file.type)) {
-      notify("Choose an image file.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      notify("The image must be under 2 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setPhoto(reader.result);
-    };
-    reader.onerror = () => notify("That image could not be read.");
-    reader.readAsDataURL(file);
+    readImageFile(file, notify, setPhoto);
+  }
+
+  function readBanner(file: File | undefined): void {
+    readBannerFile(file, notify, setBanner);
   }
 
   function save(): void {
@@ -104,7 +103,7 @@ export function EditProfileModal({
       return;
     }
 
-    const fields = { name, username, email, photo };
+    const fields = { name, username, email, photo, banner };
     saveProfileEdit(fields);
     mockAuth.updateProfile(fields);
     notify("Profile updated in this session.");
@@ -124,7 +123,6 @@ export function EditProfileModal({
     >
       <header className="pm-head">
         <div>
-          <p className="pm-kicker">Account</p>
           <h2 className="pm-title" id="editProfileTitle">
             Edit Profile
           </h2>
@@ -147,7 +145,6 @@ export function EditProfileModal({
               <h3 className="pm-section-title" id="personalTitle">
                 Personal information
               </h3>
-              <span className="pm-section-note">Shown on your profile</span>
             </div>
 
             <div className="pm-photo-row">
@@ -160,9 +157,6 @@ export function EditProfileModal({
               </div>
               <div className="pm-photo-copy">
                 <p className="pm-photo-title">Profile photo</p>
-                <p className="pm-photo-hint">
-                  JPG or PNG, up to 2 MB. Previewed in this session only.
-                </p>
                 <button
                   type="button"
                   className="pm-btn pm-btn-ghost pm-btn-sm"
@@ -179,6 +173,67 @@ export function EditProfileModal({
                   hidden
                   onChange={(event) => {
                     readPhoto(event.currentTarget.files?.[0]);
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="pm-cover-row">
+              <div className={cn("pm-cover-preview", banner && "has-cover")}>
+                {banner ? (
+                  isVideoBanner(banner) ? (
+                    <video
+                      id="editBannerVideo"
+                      src={banner}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-label="Cover preview"
+                    />
+                  ) : (
+                    <img id="editBannerImg" src={banner} alt="Cover preview" />
+                  )
+                ) : (
+                  <span className="pm-cover-empty" aria-hidden="true">
+                    ✶
+                  </span>
+                )}
+              </div>
+              <div className="pm-photo-copy">
+                <p className="pm-photo-title">Cover banner</p>
+                <p className="pm-photo-hint">
+                  An image up to 2 MB, or a short clip up to 8 MB. Sits across
+                  the top of your profile. Previewed in this session only.
+                </p>
+                <div className="pm-cover-actions">
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-ghost pm-btn-sm"
+                    id="changeBannerBtn"
+                    onClick={chooseBanner}
+                  >
+                    Change banner
+                  </button>
+                  {banner ? (
+                    <button
+                      type="button"
+                      className="pm-btn pm-btn-ghost pm-btn-sm"
+                      id="removeBannerBtn"
+                      onClick={() => setBanner(null)}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                <input
+                  ref={bannerInputRef}
+                  id="bannerInput"
+                  type="file"
+                  accept="image/*,video/*"
+                  hidden
+                  onChange={(event) => {
+                    readBanner(event.currentTarget.files?.[0]);
                     event.currentTarget.value = "";
                   }}
                 />
@@ -249,13 +304,10 @@ export function EditProfileModal({
                   maxLength={120}
                   autoComplete="email"
                   defaultValue={profile.email}
-                  aria-describedby="editEmailHint editEmailError"
+                  aria-describedby="editEmailError"
                   aria-invalid={errors.email ? true : undefined}
                   onInput={() => clearError("email")}
                 />
-                <span className="pm-hint" id="editEmailHint">
-                  Used for sign-in and account recovery.
-                </span>
                 <span className="pm-error" id="editEmailError">
                   {errors.email ?? ""}
                 </span>
@@ -286,9 +338,6 @@ export function EditProfileModal({
                 Change password
               </button>
             </div>
-            <p className="pm-security-note" id="securityNote">
-              Passwords are never shown. Verification runs against the local mock.
-            </p>
           </section>
 
           <section className="pm-section" aria-labelledby="accountTitle">
@@ -328,7 +377,6 @@ export function EditProfileModal({
       </div>
 
       <footer className="pm-foot">
-        <p className="pm-footnote">Demo &middot; saved to this session only.</p>
         <div className="pm-actions">
           <button type="button" className="pm-btn pm-btn-ghost" data-close="edit" onClick={onCancel}>
             Cancel

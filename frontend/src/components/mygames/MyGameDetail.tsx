@@ -84,17 +84,14 @@ const TRASH = (
 function Stat({
   label,
   value,
-  sub,
 }: {
   label: string;
   value: string;
-  sub: string;
 }) {
   return (
     <div className="mg-stat">
       <span className="mg-stat-label">{label}</span>
       <strong className="mg-stat-value">{value}</strong>
-      <span className="mg-stat-sub">{sub}</span>
     </div>
   );
 }
@@ -248,7 +245,6 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
         >
           <span aria-hidden="true">←</span> My Games
         </button>
-        <span className="mg-detail-source">Local install · nothing is copied</span>
       </div>
 
       <div className="mg-bento">
@@ -269,7 +265,6 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
         </div>
 
         <div className="mg-tile mg-tile-ident mg-hero-copy">
-          <p className="mg-kicker">In My Games</p>
           <h1 className="mg-detail-title" id="mgDetailTitle">
             {game.title}
           </h1>
@@ -345,51 +340,28 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
               {TRASH}
             </button>
           </div>
-
-          {!ready ? <p className="mg-play-hint">{STATE_HINTS[game.state]}</p> : null}
-          {!game.running && anotherRunning && ready ? (
-            <p className="mg-play-hint">
-              Another game is playing. Stop it before starting this one.
-            </p>
-          ) : null}
         </div>
 
         <section className="mg-tile mg-tile-facts" aria-label="Playtime and library">
           <header className="mg-panel-head">
             <h2>Library</h2>
-            <span>At a glance</span>
           </header>
           <div className="mg-stats">
-            <Stat
-              label="Total playtime"
-              value={playtimeLabel(game.playtimeSeconds)}
-              sub={
-                game.playtimeSeconds > 0
-                  ? "Tracked on this machine"
-                  : "Start the game to begin tracking"
-              }
-            />
+            <Stat label="Total playtime" value={playtimeLabel(game.playtimeSeconds)} />
             <Stat
               label="Last played"
               value={game.lastPlayedAt ? dateLabel(game.lastPlayedAt) : "Never"}
-              sub={playedLabel(game.lastPlayedAt)}
             />
-            <Stat
-              label="Added to My Games"
-              value={dateLabel(game.addedAt)}
-              sub="Referenced in place"
-            />
+            <Stat label="Added to My Games" value={dateLabel(game.addedAt)} />
           </div>
         </section>
 
         <section className="mg-tile mg-tile-install" aria-labelledby="mgInstallHeading">
           <header className="mg-panel-head">
             <h2 id="mgInstallHeading">Install</h2>
-            <span>On this machine</span>
           </header>
           <p className={cn("mg-detail-state", `state-${game.state}`)}>
             {STATE_LABELS[game.state]}
-            <span>{STATE_HINTS[game.state]}</span>
           </p>
           <dl className="mg-paths">
             <div>
@@ -444,11 +416,6 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
                 Browse…
               </button>
             </div>
-            <p className="mg-launch-hint">
-              {game.folder
-                ? `${pickerFiles.length} launch file${pickerFiles.length === 1 ? "" : "s"} found. Play starts the selected one.`
-                : "Link the install folder to list the game's launch files."}
-            </p>
           </div>
 
           <div
@@ -489,11 +456,6 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
                     ? "Release to add this launch file"
                     : "Drop a game shortcut here"}
               </strong>
-              <span>
-                {game.folder
-                  ? "A .lnk, .exe or other launch file is added to the list above."
-                  : "Link a folder first, then drop a shortcut or game file."}
-              </span>
             </span>
           </div>
         </section>
@@ -501,7 +463,6 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
         <section className="mg-tile mg-tile-playtime" aria-labelledby="mgPlaytimeHeading">
           <header className="mg-panel-head">
             <h2 id="mgPlaytimeHeading">Playtime</h2>
-            <span>Library counter</span>
           </header>
           <dl className="mg-paths">
             <div>
@@ -512,22 +473,9 @@ export function MyGameDetail({ game }: { game: LocalGame }) {
               <dt>Last session</dt>
               <dd>{playedLabel(game.lastPlayedAt)}</dd>
             </div>
-            <div>
-              <dt>Tracking</dt>
-              <dd>
-                {game.running
-                  ? "A session is running now; the total keeps climbing until it exits."
-                  : "Time is counted while a game launched from My Games is running."}
-              </dd>
-            </div>
           </dl>
         </section>
       </div>
-
-      <p className="mg-note">
-        My Games references the install in place. Removing a row never deletes or moves the
-        folder, and playtime stays with the row.
-      </p>
     </article>
   );
 }

@@ -1598,7 +1598,7 @@ html[data-hiatus="true"] .app-shell * {
 }
 
 @media (max-width: 430px) {
-    /* Profile mode: fold the Edit label to its pencil so Back, Edit, bell and
+    /* Profile mode: fold the Edit label to its pencil so Back, Edit and
        avatar keep their place on one row. */
     .profile-bar .profile-back,
     .profile-bar .profile-edit {

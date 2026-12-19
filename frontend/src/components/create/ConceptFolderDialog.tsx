@@ -35,10 +35,7 @@ export function ConceptFolderDialog() {
       >
         <h2 id="cgRootTitle">Use “{folderName(path)}” for concepts?</h2>
         <p className="cg-modal-path">{path}</p>
-        <p>
-          Projects in this folder are listed instead. Files in your current folder stay
-          where they are — nothing is moved or deleted.
-        </p>
+        <p>Projects in this folder are listed instead. Existing files stay where they are.</p>
         <div className="cg-modal-actions">
           <button type="button" className="cg-btn" onClick={cancelRootConfirm}>
             <CreateIcon name="arrowLeft" /> Cancel
