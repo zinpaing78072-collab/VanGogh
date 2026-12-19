@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveProfileEdit } from "../../app/actions";
+import { profileSaved } from "../../app/actions";
 import type { ProfileState } from "../../app/types";
+import { saveProfile } from "../../bridge/account";
 import {
   displayNameProblem,
   emailProblem,
@@ -10,7 +11,7 @@ import {
   readImageFile,
   usernameProblem,
 } from "../../lib/profile";
-import { mockAuth } from "../../lib/mockAuth";
+import { messageOf } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { Icon } from "./icons";
 import { ProfileModal } from "./ProfileModal";
@@ -51,6 +52,9 @@ export function EditProfileModal({
   const [photo, setPhoto] = useState<string | null>(profile.photo);
   const [banner, setBanner] = useState<string | null>(profile.banner);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [saving, setSaving] = useState(false);
+  /** The backend's refusal stays here: the stored profile is not touched. */
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -58,6 +62,7 @@ export function EditProfileModal({
   }, []);
 
   function clearError(field: keyof FieldErrors): void {
+    setFormError(null);
     setErrors((current) =>
       current[field] === undefined ? current : { ...current, [field]: undefined }
     );
@@ -72,14 +77,17 @@ export function EditProfileModal({
   }
 
   function readPhoto(file: File | undefined): void {
+    setFormError(null);
     readImageFile(file, notify, setPhoto);
   }
 
   function readBanner(file: File | undefined): void {
+    setFormError(null);
     readBannerFile(file, notify, setBanner);
   }
 
-  function save(): void {
+  async function save(): Promise<void> {
+    if (saving) return;
     const name = nameRef.current?.value.trim() ?? "";
     const username = usernameRef.current?.value.trim() ?? "";
     const email = emailRef.current?.value.trim() ?? "";
@@ -89,6 +97,7 @@ export function EditProfileModal({
       email: emailProblem(email) ?? undefined,
     };
     setErrors(next);
+    setFormError(null);
 
     if (next.name) {
       nameRef.current?.focus();
@@ -103,15 +112,24 @@ export function EditProfileModal({
       return;
     }
 
-    const fields = { name, username, email, photo, banner };
-    saveProfileEdit(fields);
-    mockAuth.updateProfile(fields);
-    notify("Profile updated in this session.");
+    setSaving(true);
+    try {
+      const reply = await saveProfile(name, username, email, photo, banner);
+      if (reply.status === "ok" && reply.account) {
+        profileSaved(reply.account);
+        notify("Profile updated.");
+        return;
+      }
+      setFormError(reply.error || "Could not save profile.");
+    } catch (error) {
+      setFormError("Could not reach the account service: " + messageOf(error));
+    }
+    setSaving(false);
   }
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    save();
+    void save();
   }
 
   return (
@@ -119,7 +137,7 @@ export function EditProfileModal({
       titleId="editProfileTitle"
       dialogId="editProfileDialog"
       behind={behind}
-      onClose={onCancel}
+      onClose={saving ? () => undefined : onCancel}
     >
       <header className="pm-head">
         <div>
@@ -132,6 +150,7 @@ export function EditProfileModal({
           className="pm-close"
           data-close="edit"
           aria-label="Close edit profile"
+          disabled={saving}
           onClick={onCancel}
         >
           <Icon name="close" />
@@ -161,6 +180,7 @@ export function EditProfileModal({
                   type="button"
                   className="pm-btn pm-btn-ghost pm-btn-sm"
                   id="changePhotoBtn"
+                  disabled={saving}
                   onClick={choosePhoto}
                 >
                   Change photo
@@ -171,6 +191,7 @@ export function EditProfileModal({
                   type="file"
                   accept="image/*"
                   hidden
+                  disabled={saving}
                   onChange={(event) => {
                     readPhoto(event.currentTarget.files?.[0]);
                     event.currentTarget.value = "";
@@ -204,13 +225,14 @@ export function EditProfileModal({
                 <p className="pm-photo-title">Cover banner</p>
                 <p className="pm-photo-hint">
                   An image up to 2 MB, or a short clip up to 8 MB. Sits across
-                  the top of your profile. Previewed in this session only.
+                  the top of your profile.
                 </p>
                 <div className="pm-cover-actions">
                   <button
                     type="button"
                     className="pm-btn pm-btn-ghost pm-btn-sm"
                     id="changeBannerBtn"
+                    disabled={saving}
                     onClick={chooseBanner}
                   >
                     Change banner
@@ -220,7 +242,11 @@ export function EditProfileModal({
                       type="button"
                       className="pm-btn pm-btn-ghost pm-btn-sm"
                       id="removeBannerBtn"
-                      onClick={() => setBanner(null)}
+                      disabled={saving}
+                      onClick={() => {
+                        setFormError(null);
+                        setBanner(null);
+                      }}
                     >
                       Remove
                     </button>
@@ -232,6 +258,7 @@ export function EditProfileModal({
                   type="file"
                   accept="image/*,video/*"
                   hidden
+                  disabled={saving}
                   onChange={(event) => {
                     readBanner(event.currentTarget.files?.[0]);
                     event.currentTarget.value = "";
@@ -254,6 +281,7 @@ export function EditProfileModal({
                   maxLength={48}
                   autoComplete="name"
                   defaultValue={profile.name}
+                  disabled={saving}
                   aria-describedby="editDisplayNameError"
                   aria-invalid={errors.name ? true : undefined}
                   onInput={() => clearError("name")}
@@ -281,6 +309,7 @@ export function EditProfileModal({
                     autoComplete="username"
                     spellCheck={false}
                     defaultValue={profile.username}
+                    disabled={saving}
                     aria-describedby="editUsernameError"
                     aria-invalid={errors.username ? true : undefined}
                     onInput={() => clearError("username")}
@@ -304,6 +333,7 @@ export function EditProfileModal({
                   maxLength={120}
                   autoComplete="email"
                   defaultValue={profile.email}
+                  disabled={saving}
                   aria-describedby="editEmailError"
                   aria-invalid={errors.email ? true : undefined}
                   onInput={() => clearError("email")}
@@ -333,6 +363,7 @@ export function EditProfileModal({
                 type="button"
                 className="pm-btn pm-btn-outline"
                 id="changePasswordBtn"
+                disabled={saving}
                 onClick={onOpenPassword}
               >
                 Change password
@@ -377,17 +408,28 @@ export function EditProfileModal({
       </div>
 
       <footer className="pm-foot">
+        <span className="pm-error" id="editProfileError" role="alert">
+          {formError ?? ""}
+        </span>
         <div className="pm-actions">
-          <button type="button" className="pm-btn pm-btn-ghost" data-close="edit" onClick={onCancel}>
+          <button
+            type="button"
+            className="pm-btn pm-btn-ghost"
+            data-close="edit"
+            disabled={saving}
+            onClick={onCancel}
+          >
             Cancel
           </button>
           <button
             type="button"
             className="pm-btn pm-btn-primary"
             id="saveProfileBtn"
-            onClick={save}
+            disabled={saving}
+            aria-busy={saving || undefined}
+            onClick={() => void save()}
           >
-            Save changes
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       </footer>

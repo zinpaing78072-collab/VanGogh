@@ -415,6 +415,11 @@ export interface AccountView {
   email: string;
   /** Epoch seconds (the database's `created_at`), Java's `long`. */
   createdAt: number;
+  username: string | null;
+  /** Data URI for the stored avatar, or null for the placeholder icon. */
+  photo: string | null;
+  /** Data URI for the stored cover photo/video, or null for the theme band. */
+  banner: string | null;
 }
 
 /**
@@ -1224,6 +1229,16 @@ export interface CommandMap {
   requestSignIn: { args: { email: string; password: string }; reply: number };
   pollSignIn: { args: { generation: number }; reply: AccountReply };
   requestSignOut: { args: Record<string, never>; reply: AccountReply };
+  saveProfile: {
+    args: {
+      name: string;
+      username: string;
+      email: string;
+      photo: string | null;
+      banner: string | null;
+    };
+    reply: AccountReply;
+  };
   // my searches
   loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
   saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };

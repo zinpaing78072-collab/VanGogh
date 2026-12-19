@@ -16,6 +16,9 @@ const ACCOUNT = {
   name: "Vincent van Gogh",
   email: "vincent@example.com",
   createdAt: 1710408060,
+  username: "vincent.van.gogh",
+  photo: null,
+  banner: null,
 };
 
 function reply(

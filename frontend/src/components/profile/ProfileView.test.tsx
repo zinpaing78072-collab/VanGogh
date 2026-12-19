@@ -11,22 +11,58 @@ vi.mock("../../hooks/useLibrary", () => ({
   useLibraryArt: vi.fn(),
 }));
 
+const saveCalls: Array<{ command: string; args: Record<string, unknown> }> = [];
+
 beforeEach(() => {
   resetStore();
+  saveCalls.length = 0;
   // The page under the profile: these cases assert a round-trip to the grid.
-  setState((state) => ({ ...state, view: "browse" }));
+  setState((state) => ({
+    ...state,
+    view: "browse",
+    profile: {
+      ...state.profile,
+      name: "John",
+      username: "john",
+      email: "john@example.com",
+      createdAt: "2024-03-14T09:21:00Z",
+    },
+  }));
   mockAuth.reset();
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     callback(0);
     return 1;
   });
+  window.krema = {
+    invoke: async (command: string, raw?: unknown) => {
+      const args = (raw ?? {}) as Record<string, unknown>;
+      saveCalls.push({ command, args });
+      if (command !== "saveProfile") throw new Error("unmocked command: " + command);
+      const createdAt = 1710408060;
+      return {
+        status: "ok",
+        error: null,
+        account: {
+          id: 1,
+          name: String(args.name ?? ""),
+          email: String(args.email ?? "").toLowerCase(),
+          createdAt,
+          username: String(args.username ?? ""),
+          photo: (args.photo as string | null) ?? null,
+          banner: (args.banner as string | null) ?? null,
+        },
+        notice: null,
+      };
+    },
+  };
 });
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  delete window.krema;
 });
 
 function openEditor() {
@@ -450,7 +486,7 @@ describe("ProfileView", () => {
     expect(document.body.classList.contains("modal-open")).toBe(true);
   });
 
-  it("saves the trimmed identity and closes the dialog", () => {
+  it("saves the trimmed identity through the backend and closes the dialog", async () => {
     openProfile();
     renderProfile();
     openEditor();
@@ -462,21 +498,83 @@ describe("ProfileView", () => {
       target: { value: "vincent" },
     });
     fireEvent.change(screen.getByLabelText("Email address"), {
-      target: { value: "vincent@example.com" },
+      target: { value: "Vincent@Example.com" },
     });
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(saveCalls).toEqual([
+      {
+        command: "saveProfile",
+        args: {
+          name: "Vincent",
+          username: "vincent",
+          email: "Vincent@Example.com",
+          photo: null,
+          banner: null,
+        },
+      },
+    ]);
     expect(getState().profile).toMatchObject({
       name: "Vincent",
       username: "vincent",
       email: "vincent@example.com",
       editing: false,
+      banner: null,
     });
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Vincent");
     expect(screen.getByText("Member since March 14, 2024")).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Profile updated in this session.")).toBeTruthy();
+    expect(screen.getByText("Profile updated.")).toBeTruthy();
+    expect(screen.queryByText("Profile updated in this session.")).toBeNull();
     expect(document.body.classList.contains("modal-open")).toBe(false);
+  });
+
+  it("shows a backend refusal inside the editor and keeps the stored identity", async () => {
+    vi.spyOn(window.krema!, "invoke").mockResolvedValue({
+      status: "error",
+      error: "username: use 3-24 letters, numbers, dots or underscores",
+      account: null,
+      notice: null,
+    });
+    openProfile();
+    renderProfile();
+    openEditor();
+
+    fireEvent.change(screen.getByLabelText("Display name"), {
+      target: { value: "Vincent" },
+    });
+    fireEvent.change(screen.getByLabelText("Username"), {
+      target: { value: "vincent" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "username: use 3-24 letters, numbers, dots or underscores"
+    );
+    expect(screen.getByRole("dialog", { name: "Edit Profile" })).toBeTruthy();
+    expect(getState().profile.name).toBe("John");
+    expect(getState().profile.editing).toBe(true);
+    expect(screen.getByRole("button", { name: /save changes/i })).toHaveProperty(
+      "disabled",
+      false
+    );
+    expect(screen.queryByText("Profile updated.")).toBeNull();
+  });
+
+  it("keeps the editor open and reports a bridge failure", async () => {
+    vi.spyOn(window.krema!, "invoke").mockRejectedValue(new Error("socket closed"));
+    openProfile();
+    renderProfile();
+    openEditor();
+
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "Could not reach the account service: socket closed"
+    );
+    expect(screen.getByRole("dialog", { name: "Edit Profile" })).toBeTruthy();
+    expect(getState().profile.editing).toBe(true);
   });
 
   it("previews a chosen banner clip in the editor", () => {
@@ -496,7 +594,7 @@ describe("ProfileView", () => {
     expect(document.getElementById("editBannerImg")).toBeNull();
   });
 
-  it("removes the banner from the editor and falls back to the band", () => {
+  it("removes the banner from the editor and falls back to the band", async () => {
     openProfile();
     setState((state) => ({
       ...state,
@@ -508,6 +606,8 @@ describe("ProfileView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
+    await waitFor(() => expect(getState().profile.editing).toBe(false));
+    expect(saveCalls[0]?.args.banner).toBeNull();
     expect(getState().profile.banner).toBeNull();
     expect(document.querySelector("#profileCoverImg")).toBeNull();
     expect(document.querySelector(".profile-cover-band")).not.toBeNull();
@@ -533,8 +633,23 @@ describe("ProfileView", () => {
     expect(screen.getByText("Use 3–24 letters, numbers, dots or underscores.")).toBeTruthy();
     expect(screen.getByText("Enter a valid email address.")).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Edit Profile" })).toBeTruthy();
+    expect(saveCalls).toEqual([]);
     expect(getState().profile.name).toBe("John");
     expect(getState().profile.editing).toBe(true);
+  });
+
+  it("rejects a display name over 48 characters before calling the backend", () => {
+    openProfile();
+    renderProfile();
+    openEditor();
+
+    fireEvent.change(screen.getByLabelText("Display name"), {
+      target: { value: "x".repeat(49) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    expect(screen.getByText("Use at most 48 characters.")).toBeTruthy();
+    expect(saveCalls).toEqual([]);
   });
 
   it("cancels an edit and keeps the stored identity", () => {

@@ -41,9 +41,9 @@ import {
   openProfilePassword,
   openProjects,
   openSettings,
+  profileSaved,
   rememberView,
   resetSearches,
-  saveProfileEdit,
   saveScroll,
   setBrowseArtwork,
   setDetailArt,
@@ -366,13 +366,15 @@ describe("profile round-trip", () => {
     expect(getState().view).toBe("browse");
   });
 
-  it("saves the trimmed identity and keeps the read-only facts", () => {
+  it("stores the canonical account row returned by saveProfile and closes the editor", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({
-      name: "  Vincent  ",
-      username: " vincent ",
-      email: " vincent@example.com ",
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      username: "vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
       photo: "data:image/png;base64,AA",
       banner: "data:image/png;base64,BB",
     });
@@ -383,32 +385,43 @@ describe("profile round-trip", () => {
     expect(profile.email).toBe("vincent@example.com");
     expect(profile.photo).toBe("data:image/png;base64,AA");
     expect(profile.banner).toBe("data:image/png;base64,BB");
-    expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
   });
 
-  it("also moves the signed-in account name the profile header paints", () => {
+  it("also moves the signed-in account row the pill paints", () => {
     setState((state) => ({
       ...state,
       account: {
         ...state.account,
         status: "signed-in",
-        user: { id: 1, name: "John", email: "john@example.com", createdAt: 1710408060 },
+        user: {
+          id: 1,
+          name: "John",
+          email: "john@example.com",
+          createdAt: 1710408060,
+          username: "john",
+          photo: null,
+          banner: null,
+        },
       },
     }));
     openProfile();
     startProfileEdit();
-    saveProfileEdit({
-      name: " Vincent ",
-      username: "",
-      email: "",
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+      username: "vincent",
       photo: null,
       banner: null,
     });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user?.name).toBe("Vincent");
+    expect(getState().account.user?.username).toBe("vincent");
   });
 
   it("aligns the editable sketch with the account that just confirmed", () => {
@@ -417,11 +430,17 @@ describe("profile round-trip", () => {
       name: "Vincent",
       email: "vincent@example.com",
       createdAt: 1710408060,
+      username: "vincent",
+      photo: "data:image/png;base64,AA",
+      banner: "data:image/jpeg;base64,BB",
     });
 
     const profile = getState().profile;
     expect(profile.name).toBe("Vincent");
+    expect(profile.username).toBe("vincent");
     expect(profile.email).toBe("vincent@example.com");
+    expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.banner).toBe("data:image/jpeg;base64,BB");
     expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
     expect(getState().account.status).toBe("signed-in");
   });
@@ -449,16 +468,34 @@ describe("profile round-trip", () => {
     expect(getState().account.busy).toBe(false);
   });
 
-  it("leaves the account alone when no user is signed in", () => {
+  it("leaves a signed-out account alone when the saved row lands", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null, banner: null });
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+      username: "vincent",
+      photo: null,
+      banner: null,
+    });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user).toBeNull();
   });
 
   it("cancels without touching the stored identity", () => {
+    setState((state) => ({
+      ...state,
+      profile: {
+        ...state.profile,
+        name: "John",
+        username: "john",
+        email: "john@example.com",
+        createdAt: "2024-03-14T09:21:00Z",
+      },
+    }));
     openProfile();
     startProfileEdit();
     openProfilePassword();

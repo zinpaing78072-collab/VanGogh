@@ -64,7 +64,6 @@ function placeholderFor(form: LibraryItem["form"]) {
  */
 export function ProfileView({ hidden }: { hidden: boolean }) {
   const profile = useStore((state) => state.profile);
-  const accountUser = useStore((state) => state.account.user);
   const library = useStore((state) => state.library);
   const view = useStore((state) => state.view);
   const open = view === "profile";
@@ -255,13 +254,10 @@ export function ProfileView({ hidden }: { hidden: boolean }) {
             </div>
             <div className="profile-identity">
               <h1 className="profile-name" id="profileName">
-                {accountUser?.name ?? profile.name}
+                {profile.name}
               </h1>
               <p className="profile-member" id="profileMember">
-                Member since{" "}
-                {accountUser && Number.isFinite(accountUser.createdAt)
-                  ? formatMemberDate(new Date(accountUser.createdAt * 1000).toISOString())
-                  : formatMemberDate(profile.createdAt)}
+                Member since {formatMemberDate(profile.createdAt)}
               </p>
             </div>
           </div>

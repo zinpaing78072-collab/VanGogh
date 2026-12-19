@@ -21,7 +21,6 @@ import type {
   LocalBook,
   LocalGame,
   LocalMovie,
-  ProfileFields,
   ProfileState,
   QueryKind,
   SavedSearch,
@@ -1044,32 +1043,21 @@ export function cancelProfileEdit(): void {
 }
 
 /**
- * Save the edited identity. The dialog validates first, so the action stores
- * the values as given; blank optional fields keep their stored value.
+ * The profile editor's `saveProfile` succeeded: store the canonical account
+ * row the backend returned, close the dialog, and keep the signed-in pill in
+ * sync. Errors never reach here, so a refused edit leaves the old profile.
  */
-export function saveProfileEdit(fields: ProfileFields): void {
-  setState((state) => {
-    if (!state.profile.editing) return state;
-    const name = fields.name.trim() || state.profile.name;
-    return {
-      ...state,
-      profile: {
-        ...state.profile,
-        name,
-        username: fields.username.trim() || state.profile.username,
-        email: fields.email.trim() || state.profile.email,
-        photo: fields.photo,
-        banner: fields.banner,
-        editing: false,
-      },
-      // The signed-in identity is what the profile header paints, so a rename
-      // has to reach the account user too. Slice 3 replaces this session-scoped
-      // patch with a real rename command; until then the edit lives in memory.
-      account: state.account.user
-        ? { ...state.account, user: { ...state.account.user, name } }
-        : state.account,
-    };
-  });
+export function profileSaved(account: AccountView): void {
+  setState((state) => ({
+    ...state,
+    profile: {
+      ...profileFromAccount(state.profile, account),
+      editing: false,
+    },
+    account: state.account.user
+      ? { ...state.account, user: account }
+      : state.account,
+  }));
 }
 
 /** The Change Password dialog stacks over the still-open editor. */
@@ -1519,17 +1507,18 @@ export function openCreate(options?: {
 }
 
 /**
- * The signed-in account is the identity the profile page edits, so the sketch's
- * name, email and start date move with it. Without this the header paints the
- * account while Edit Profile prefills the old fixture, and a save would write
- * the fixture name back over the account. The username and photo stay the
- * sketch's until slice 3 wires real profile commands.
+ * The signed-in account row is the source of truth for the profile page, so
+ * the identity, username, media and start date all follow the stored row.
+ * `signedIn` runs this on launch/sign-in and `profileSaved` on a save reply.
  */
 function profileFromAccount(profile: ProfileState, account: AccountView): ProfileState {
   return {
     ...profile,
     name: account.name || profile.name,
+    username: account.username || profile.username,
     email: account.email || profile.email,
+    photo: account.photo,
+    banner: account.banner,
     createdAt: Number.isFinite(account.createdAt)
       ? new Date(account.createdAt * 1000).toISOString()
       : profile.createdAt,

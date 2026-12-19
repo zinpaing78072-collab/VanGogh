@@ -208,7 +208,9 @@ contract.
   password, confirmed by a six-digit code mailed over SMTP. A code lasts
   ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
   five per hour. A relaunch resumes the stored session; Settings → Account signs
-  out, and the gate then asks for the email and password. See `docs/account.md`.
+  out, and the gate then asks for the email and password. Edit Profile saves the
+  name, username, email, photo and cover banner to the account row; see
+  `docs/account.md`.
 - **Settings** is split into five tabs: **General** (Appearance - `theme.conf`,
   Background brightness and blur per skin (the same pair as the header's sun
   control), AI recommendations - `~/.van-gogh/llm.conf`, Account), **Movie**
@@ -219,14 +221,16 @@ contract.
   (the hiatus switch and keeping music playing during hiatus). Player
   preferences and music controls persist locally. The Game hiatus card turns
   hiatus mode off, or lets music keep playing while it is on. **Profile** shows
-  the signed-up name and member date from the session store, live library
-  numbers (**Saved**, **Favorites**, **Collections**) that open My Saved, My
-  Saved filtered to favorites, and My Collections, and the newest four
-  collections (latest-member artwork, item count, stored accent) opening their
-  edit pages, with a `View all collections` link once a fifth exists and a
-  `New collection` empty state. It ships Edit Profile and Change Password
-  dialogs; password verification and OTP delivery are a clearly labelled local
-  mock until slice 3. `Menu` and `Library` are shell chrome.
+  the signed-in account's name, username, photo, banner and member date from
+  the stored account, live library numbers (**Saved**, **Favorites**,
+  **Collections**) that open My Saved, My Saved filtered to favorites, and My
+  Collections, and the newest four collections (latest-member artwork, item
+  count, stored accent) opening their edit pages, with a
+  `View all collections` link once a fifth exists and a `New collection` empty
+  state. Edit Profile writes name, username, email, photo and cover banner to
+  the account row with server-side validation and in-dialog errors; Change
+  Password's verification and OTP delivery remain a clearly labelled local mock
+  until slice 3. `Menu` and `Library` are shell chrome.
 
 **Operational gotchas**: the queue lives in `~/.van-gogh/vangogh.db`. TMDB
 posters depend on the `wsrv.nl` proxy failover (`~/.van-gogh/poster-proxy.conf`)
@@ -252,7 +256,7 @@ Course presentation is the goal; these are decisions, not options:
   ride on real tables later.
 
 **Accounts:** slice 2 ships first-run signup and the stored session, and slice 3
-has started with sign-in and sign-out; still slice 3: change-password, editing
-the email in the profile editor, and the ask-on-launch `autoResume` setting;
-slice 4 adds password reset. **Backlog:**
+has started with sign-in, sign-out and profile editing; still slice 3:
+change-password and the ask-on-launch `autoResume` setting; slice 4 adds
+password reset. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

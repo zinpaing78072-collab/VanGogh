@@ -135,34 +135,26 @@ export interface Sessions {
 export type AnySession = Sessions[DomainKey];
 
 /**
- * The profile page is presentation-level for now: the identity is session
- * state, and the numbers/collections are fixtures. Keeping it in the store
- * lets Escape and the header button drive the two dialogs.
+ * The profile page's editable identity, mirrored from the signed-in account
+ * row (`AccountView`) on launch, sign-in and a successful `saveProfile`. The
+ * numbers and collections read the live library slice elsewhere in the store;
+ * this slice holds what the two dialogs edit.
  *
- * `createdAt` is the registration timestamp (`created_at` from the backend
- * later). It is never replaced with the current date.
+ * `createdAt` is the registration timestamp (`created_at` from the backend). It
+ * is never replaced with the current date.
  */
 export interface ProfileState {
   name: string;
   username: string;
   email: string;
-  /** Data URI of the chosen avatar, or null for the placeholder icon. */
+  /** Data URI of the stored avatar, or null for the placeholder icon. */
   photo: string | null;
-  /** Data URI of the chosen cover photo, or null for the theme band. */
+  /** Data URI of the stored cover photo/clip, or null for the theme band. */
   banner: string | null;
   createdAt: string;
   status: string;
   editing: boolean;
   passwordOpen: boolean;
-}
-
-/** The fields the Edit Profile dialog writes back. */
-export interface ProfileFields {
-  name: string;
-  username: string;
-  email: string;
-  photo: string | null;
-  banner: string | null;
 }
 
 /**

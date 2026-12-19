@@ -158,12 +158,13 @@ export function initialState(): AppState {
     searchesScroll: 0,
     searchSetScroll: 0,
     profile: {
-      name: "John",
-      username: "john",
-      email: "john@example.com",
+      // Neutral until `loadAccount` (or dev bypass) fills the signed-in row.
+      name: "",
+      username: "",
+      email: "",
       photo: null,
       banner: null,
-      createdAt: "2024-03-14T09:21:00Z",
+      createdAt: "",
       status: "Active",
       editing: false,
       passwordOpen: false,

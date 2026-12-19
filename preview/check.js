@@ -983,6 +983,7 @@ const TESTS = [
             await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
             const edit = JSON.parse(await page.evaluate(`JSON.stringify({
                 name: document.getElementById("editDisplayName").value,
+                username: document.getElementById("editUsername").value,
                 email: document.getElementById("editEmail").value,
                 createdAt: document.getElementById("accountCreatedAt").textContent.trim()
             })`));
@@ -1006,10 +1007,12 @@ const TESTS = [
                         && signedIn.member.indexOf("March 14, 2024") < 0,
                     signedIn.member),
                 check("Edit Profile prefills the account the header paints",
-                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                    edit.name === SIGN_UP_NAME && edit.username === "vincent"
+                        && edit.email === "vincent@example.com"
                         && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
                         && edit.createdAt.indexOf("March 14, 2024") < 0,
-                    edit.name + " / " + edit.email + " / " + edit.createdAt),
+                    edit.name + " / " + edit.username + " / " + edit.email
+                        + " / " + edit.createdAt),
                 check("two confirms settled: the guess refused, the code accepted",
                     signedIn.stats.accountConfirms === 2
                         && signedIn.stats.accountStatus === "ok",
@@ -5035,6 +5038,14 @@ const TESTS = [
             await page.waitFor(`document.getElementById("editProfileDialog") === null`);
             const videoCover = await probe();
 
+            // The saved identity and cover are stored in the mock account, so
+            // closing Profile and opening it again paints the same cover.
+            await page.evaluate(`document.getElementById("profileBack").click(); true`);
+            await page.waitFor(`document.getElementById("profileView").classList.contains("hidden")`);
+            await openProfile();
+            await page.waitFor(`document.querySelector("#profileCoverVideo") !== null`);
+            const reopenedVideo = await probe();
+
             await openEditor();
             await page.evaluate(`document.getElementById("removeBannerBtn").click(); true`);
             await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
@@ -5251,6 +5262,8 @@ const TESTS = [
                 visible: !document.getElementById("favoritesView").classList.contains("hidden"),
                 lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length
             })`));
+            const profileSaves = await page.evaluate(
+                `window.__preview.stats().accountProfileSaves`);
 
             return [
                 check("the header avatar opens the profile",
@@ -5289,6 +5302,12 @@ const TESTS = [
                         && videoCover.cover.video.autoplay && videoCover.cover.video.playsInline
                         && videoCover.cover.video.controls === false,
                     JSON.stringify(videoCover.cover)),
+                check("the saved identity and cover survive closing and reopening Profile",
+                    reopenedVideo.name === "Vincent"
+                        && reopenedVideo.cover.kind === "video"
+                        && reopenedVideo.cover.video.loop
+                        && reopenedVideo.cover.video.controls === false,
+                    reopenedVideo.name + " / " + reopenedVideo.cover.kind),
                 check("Remove restores the full-bleed theme band",
                     bandAgain.cover.kind === "band" && bandAgain.cover.veiled
                         && bandAgain.cover.flush && bandAgain.cover.inside,
@@ -5327,8 +5346,10 @@ const TESTS = [
                 check("Save updates the identity without leaving the page",
                     saved.name === "Vincent" && saved.member === "Member since March 14, 2024"
                         && !saved.editDialog && !saved.modalOpen && saved.editExpanded === "false"
-                        && toast === "Profile updated in this session.",
+                        && toast === "Profile updated.",
                     saved.name + " / " + toast),
+                check("each profile save went through the backend command",
+                    profileSaves === 4, profileSaves + " saveProfile calls"),
                 check("Escape closes the editor but stays on the profile",
                     !afterFirstEscape.editDialog && afterFirstEscape.visible
                         && !afterFirstEscape.modalOpen,
@@ -5364,7 +5385,7 @@ const TESTS = [
                     strength.label + " / " + strength.met + " rules / "
                         + strength.segments + " segments"),
                 check("the masked OTP flow starts a cooldown and a 5-minute expiry",
-                    otpStep.email === "v•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
+                    otpStep.email === "j•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
                         && /^Expires in \d{2}:\d{2}$/.test(otpStep.expiry)
                         && otpStep.resendDisabled && /Resend in \d+s/.test(otpStep.resend),
                     otpStep.email + " / " + otpStep.expiry + " / " + otpStep.resend),
@@ -5411,6 +5432,40 @@ const TESTS = [
                 check("the password dialog fits a 380px viewport",
                     narrowModal.fits,
                     narrowModal.width + "px in " + narrowModal.viewport + "px")
+            ];
+        }
+    },
+    {
+        name: "profile: a backend refusal stays in the editor",
+        path: "/movie-page/index.html?scenario=profileerror",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("account-popover") !== null`);
+            await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
+            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileError").textContent.length > 0`);
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("editProfileError").textContent,
+                dialogOpen: document.getElementById("editProfileDialog") !== null,
+                profileName: document.getElementById("profileName").textContent,
+                toast: document.querySelector(".pm-toast.visible")
+                    ? document.querySelector(".pm-toast.visible").textContent : "",
+                saves: window.__preview.stats().accountProfileSaves
+            })`));
+
+            return [
+                check("the backend refusal is shown inside the open editor",
+                    refused.error === "name: use at most 48 characters"
+                        && refused.dialogOpen && refused.saves === 1,
+                    refused.error + " / open " + refused.dialogOpen
+                        + " / saves " + refused.saves),
+                check("a refused save keeps the stored profile and shows no toast",
+                    refused.profileName === "John" && refused.toast === "",
+                    refused.profileName + " / toast " + refused.toast)
             ];
         }
     },

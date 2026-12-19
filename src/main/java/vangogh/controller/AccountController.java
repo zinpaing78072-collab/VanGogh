@@ -127,6 +127,18 @@ public class AccountController {
                 done -> new AccountReply("signed-out", null, null, null));
     }
 
+    /**
+     * Saves the profile editor's identity and media. One SQLite update with no
+     * network or hashing, so it answers on the UI thread like the launch read.
+     */
+    @KremaCommand
+    public AccountReply saveProfile(String name, String username, String email,
+                                    String photo, String banner) {
+        return service.saveProfile(name, username, email, photo, banner).fold(
+                error -> new AccountReply("error", FetchError.uiMessage(error), null, null),
+                user -> new AccountReply("ok", null, view(user), null));
+    }
+
     /** Drains the signup slot; "pending" means the worker has not parked yet. */
     @KremaCommand
     public AccountReply pollSignUp(int generation) {
@@ -183,7 +195,8 @@ public class AccountController {
     }
 
     private static AccountView view(User user) {
-        return new AccountView(user.id(), user.name(), user.email(), user.createdAt());
+        return new AccountView(user.id(), user.name(), user.email(), user.createdAt(),
+                user.username(), user.photo(), user.banner());
     }
 
     /** One parked answer; the reply is built from it on the UI thread. */
