@@ -1,4 +1,4 @@
-import { beginNewCreateProject, openCreate, openProject } from "../../app/actions";
+import { beginNewCreateProject, openProject } from "../../app/actions";
 import { useStore } from "../../app/store";
 import {
   pickConceptFolder,
@@ -59,6 +59,16 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
             Use the default
           </button>
         ) : null}
+        {projects.length > 0 ? (
+          <button
+            type="button"
+            className="cg-btn primary cg-rootbar-action"
+            onClick={beginNewCreateProject}
+            title="Names a project; the first creation makes the folder."
+          >
+            <CreateIcon name="plus" /> New project
+          </button>
+        ) : null}
       </div>
 
       {create.rootError ? (
@@ -91,17 +101,6 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
         </div>
       ) : null}
 
-      {projects.length > 0 ? (
-        <div className="cg-page-tools">
-          <button type="button" className="cg-btn primary" onClick={beginNewCreateProject}>
-            <CreateIcon name="plus" /> New project
-          </button>
-          <span className="cg-hint">
-            Names a project; the first creation makes the folder.
-          </span>
-        </div>
-      ) : null}
-
       {projects.length === 0 && !missing && !failed ? (
         <div className="cg-empty cg-empty-projects">
           <span className="cg-empty-icon">
@@ -109,11 +108,13 @@ export function ProjectsView({ hidden }: { hidden: boolean }) {
           </span>
           <h2>No projects yet.</h2>
           <p>Concepts you create land in {folder}.</p>
-          <button type="button" className="cg-btn primary" onClick={beginNewCreateProject}>
+          <button
+            type="button"
+            className="cg-btn primary"
+            onClick={beginNewCreateProject}
+            title="Names a project; the first creation makes the folder."
+          >
             <CreateIcon name="spark" /> Start a creation
-          </button>
-          <button type="button" className="cg-link" onClick={() => openCreate()}>
-            Or open Create with the run sheet
           </button>
         </div>
       ) : null}

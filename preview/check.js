@@ -1458,6 +1458,8 @@ const TESTS = [
             const open = JSON.parse(await page.evaluate(`JSON.stringify({
                 detail: !document.getElementById("movieView").classList.contains("hidden"),
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                active: (document.querySelector("#sidebarNav .nav-item.active") || {dataset: {}}).dataset.domain || "",
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 form: window.__preview.stats().movieDetailGeneration
             })`));
 
@@ -1467,6 +1469,7 @@ const TESTS = [
 
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 scroll: window.scrollY,
                 cards: document.querySelectorAll(
                     "#homeView .home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length
@@ -1474,8 +1477,11 @@ const TESTS = [
 
             return [
                 check("the card opens the form's own detail", open.detail && !open.home, open.detail + " / " + open.home),
+                check("a Home detail highlights its form in the sidebar",
+                    open.active === "movie" && !open.homeActive,
+                    open.active + (open.homeActive ? " + Home" : "")),
                 check("the detail is a real movie detail request", open.form > 0, open.form),
-                check("Escape returns to Home", back.home, back.home),
+                check("Escape returns to Home", back.home && back.homeActive, back.home + " / " + back.homeActive),
                 check("Home keeps the scroll it had", Math.abs(back.scroll - 420) < 4, back.scroll),
                 check("the rows are still there", back.cards === 24, back.cards)
             ];
@@ -5221,14 +5227,14 @@ const TESTS = [
             // the browse grid's, not the Home rail's.
             await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
             await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
-            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 8', 8000);
+            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 10', 8000);
             const during = await page.dom();
 
             await page.settle(30000);
             const after = await page.dom();
 
             return [
-                check("8 skeletons while the fetch is pending", during.skeletons === 8, during.skeletons),
+                check("10 skeletons while the fetch is pending", during.skeletons === 10, during.skeletons),
                 check("no real cards before the reply", during.cards === 0, during.cards),
                 check("skeletons are replaced by 6 cards", after.cards === 6 && after.skeletons === 0,
                     after.cards + " cards, " + after.skeletons + " skeletons")

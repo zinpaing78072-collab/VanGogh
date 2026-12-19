@@ -1697,8 +1697,18 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  margin: -6px 0 18px;
+  gap: 8px 12px;
+  margin: 0 0 18px;
+}
+
+.cg-rootbar .cg-link {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.cg-rootbar .cg-btn {
+  margin-left: auto;
+  padding: 7px 12px;
 }
 
 .cg-root-btn {
@@ -2074,6 +2084,9 @@
 /* ------------------------------------------------------------------ empty */
 
 .cg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   max-width: 580px;
   margin: 64px auto;
   padding: 44px 34px;
