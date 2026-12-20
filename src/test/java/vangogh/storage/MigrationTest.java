@@ -33,7 +33,7 @@ class MigrationTest {
     private static final List<String> DOMAIN_TABLES = List.of(
             "user", "item", "saved", "search", "search_item",
             "collection", "collection_item", "local_song", "local_artist",
-            "local_album", "local_genre", "local_folder", "local_author",
+            "local_album", "local_folder", "local_author",
             "local_game", "local_game_launch", "local_book", "local_movie",
             "local_movie_episode", "local_movie_poster", "password_reset",
             "session", "create_root");
@@ -134,7 +134,6 @@ class MigrationTest {
             assertEquals("Artist", one.artist());
             assertEquals("Album", one.album());
             assertEquals("Artist", one.albumArtist());
-            assertEquals("Rock", one.genre());
             assertEquals(1999, one.year());
             assertEquals(1000, one.durationMs());
             assertEquals(1, one.trackNo());
@@ -149,7 +148,6 @@ class MigrationTest {
             assertEquals(4, count(migrated, "local_song"));
             assertEquals(2, count(migrated, "local_artist"));
             assertEquals(2, count(migrated, "local_album"));
-            assertEquals(2, count(migrated, "local_genre"));
             assertEquals(2, count(migrated, "local_folder"));
         }
     }

@@ -3275,7 +3275,7 @@ const TESTS = [
                     opened.view && opened.browseHidden && opened.navActive && opened.formActive === 0,
                     opened.view + " / " + opened.browseHidden + " / " + opened.formActive),
                 check("the music page replaces the app header instead of stacking two bars",
-                    opened.topbar && !opened.appHeader && opened.navItems === 7,
+                    opened.topbar && !opened.appHeader && opened.navItems === 4,
                     opened.topbar + " / header " + opened.appHeader + " / " + opened.navItems),
                 check("the top-bar wordmark waits for the sidebar to collapse",
                     opened.brand === false && narrow.brand === true,

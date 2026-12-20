@@ -89,7 +89,7 @@ song detail's "Find in local and play" action.
 
 | Layer | File | Job |
 |---|---|---|
-| Index | `src/main/java/vangogh/storage/LocalSongRepository` | `local_song` rows joined to the per-user lookup tables: list, idempotent `addAll`, batched `saveTags` reusing artist/album/genre/folder rows, remove, clear |
+| Index | `src/main/java/vangogh/storage/LocalSongRepository` | `local_song` rows joined to the per-user lookup tables: list, idempotent `addAll`, batched `saveTags` reusing artist/album/folder rows, remove, clear |
 | Server | `src/main/java/vangogh/localmusic/LocalMediaServer` | random-port `127.0.0.1` HTTP server; per-launch token, path allowlist, Range/206 |
 | Service | `src/main/java/vangogh/localmusic/LocalMusicService` | recursive scan, picker add, remove/clear, allowlist, stream prefix |
 | Controller | `src/main/java/vangogh/controller/LocalMusicController` | `@KremaCommand` surface; async folder scan only |
@@ -197,11 +197,13 @@ clock tick re-renders the dock, not fifty rows.
   thread. Only the folder walk is asynchronous, because the Krema rule
   (`engine.eval` is dropped off the UI thread) forbids the reverse.
 - `local_song` schema changes go through a new migration; V1 creates the
-  table, V3 adds the tag columns, and V13 normalizes repeated tag text into
-  per-user `local_artist`, `local_album`, `local_genre` and `local_folder`
-  lookup rows referenced by foreign keys. `tags_read_at` is the cache marker
-  — 0 means the page must read the file, and a null lookup column means the
-  file has no such tag.
+  table, V3 adds the tag columns, V13 normalizes repeated tag text into
+  per-user `local_artist`, `local_album` and `local_folder` lookup rows
+  referenced by foreign keys, and V15 drops `local_genre` with the page's
+  genre lane. The page browses albums only. `local_folder` is not My
+  Music's table alone: V14 made My Books share it, so it stays.
+  `tags_read_at` is the cache marker — 0 means the page must read the file,
+  and a null lookup column means the file has no such tag.
 - The demo library is a fallback, never a second library: it appears only
   when the index is empty.
 
@@ -554,4 +556,5 @@ detail and then the grid.
 - `src/main/resources/db/migration/V12__local_movie_poster_url.sql` — stores poster URL/MIME instead of image bytes
 - `src/main/resources/db/migration/V13__local_song_normalize.sql` — per-user artist/album/genre/folder lookup tables for local songs
 - `src/main/resources/db/migration/V14__local_book_normalize.sql` — per-user author lookup and shared folder reference for local books
+- `src/main/resources/db/migration/V15__local_song_drop_genre.sql` — drops `local_song.genre_id` and `local_genre`
 - `repos/krema/krema/krema-core/` — vendored, read-only `KremaCommand`/`EventEmitter`
