@@ -14,6 +14,7 @@ package vangogh.controller;
 public record AccountReply(String status, String error, AccountView account, String notice) {
 
     /** The page-facing user shape. No secret is part of it. */
-    public record AccountView(long id, String name, String email, long createdAt) {
+    public record AccountView(long id, String name, String email, long createdAt,
+                              String username, String photo, String banner) {
     }
 }

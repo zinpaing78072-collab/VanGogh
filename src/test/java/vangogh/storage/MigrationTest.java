@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import vangogh.storage.model.LocalBook;
 import vangogh.storage.model.LocalSong;
+import vangogh.storage.model.User;
 
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -223,6 +224,30 @@ class MigrationTest {
         }
     }
 
+    @Test
+    void v15BackfillsUsernameForAClaimedLegacyRow() throws Exception {
+        Path legacyFile = temp.resolve("legacy-v14.db");
+        Flyway.configure()
+                .dataSource("jdbc:sqlite:" + legacyFile, null, null)
+                .locations("classpath:db/migration")
+                .target("14")
+                .load()
+                .migrate();
+        try (Connection raw = DriverManager.getConnection("jdbc:sqlite:" + legacyFile);
+             Statement statement = raw.createStatement()) {
+            statement.execute(
+                    "insert into \"user\" (id, name, email, password_hash, created_at)"
+                            + " values (1, 'Person', 'person@example.com', 'hash', 1)");
+        }
+
+        try (Database migrated = Database.open(legacyFile)) {
+            User user = new UserRepository(migrated).local().get();
+            assertEquals("user1", user.username(), "a claimed row gets a stable fallback handle");
+            assertNull(user.photo());
+            assertNull(user.banner());
+        }
+    }
+
     // ------------------------------------------------------------- schema dump
 
     private static Map<String, List<Column>> schema(Path file) throws Exception {
@@ -270,8 +295,8 @@ class MigrationTest {
 
     private static void assertUserColumnsEndWithTheAccountColumns(List<Column> user, String side) {
         List<String> names = user.stream().map(Column::name).toList();
-        assertEquals(List.of("email", "password_hash"),
-                names.subList(names.size() - 2, names.size()),
+        assertEquals(List.of("email", "password_hash", "username", "photo", "banner"),
+                names.subList(names.size() - 5, names.size()),
                 side + " user columns: " + names);
     }
 

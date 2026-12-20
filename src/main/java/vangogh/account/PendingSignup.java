@@ -8,7 +8,8 @@ package vangogh.account;
  * <p>{@code issuedAt} is the epoch second of the newest send, so the resend
  * cooldown measures from the last mail rather than the first request.
  */
-public record PendingSignup(String email, String name, String passwordHash, long issuedAt) {
+public record PendingSignup(String email, String name, String passwordHash,
+                            String username, long issuedAt) {
 
     /**
      * Redacts the hash: a record's generated {@code toString} would otherwise
@@ -17,6 +18,7 @@ public record PendingSignup(String email, String name, String passwordHash, long
     @Override
     public String toString() {
         return "PendingSignup[email=" + email + ", name=" + name
+                + ", username=" + username
                 + ", passwordHash=<redacted>, issuedAt=" + issuedAt + "]";
     }
 }

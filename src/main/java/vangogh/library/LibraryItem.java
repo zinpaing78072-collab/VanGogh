@@ -27,7 +27,8 @@ public record LibraryItem(
         int progress,
         String note,
         String savedAt,
-        java.util.List<Long> collectionIds) {
+        java.util.List<Long> collectionIds,
+        long savedId) {
 
     public static final String WANT = "want";
     public static final String PROGRESS = "progress";
@@ -39,7 +40,17 @@ public record LibraryItem(
             String rating, String artUrl, String overview, boolean watchlist, boolean favorite,
             String status, int progress, String note, String savedAt) {
         this(id, form, title, creator, year, meta, rating, artUrl, overview, watchlist, favorite,
-                status, progress, note, savedAt, java.util.List.of());
+                status, progress, note, savedAt, java.util.List.of(), 0L);
+    }
+
+    /** The shape before the saved-row id was exposed: callers cannot name it yet. */
+    public LibraryItem(
+            String id, String form, String title, String creator, int year, String meta,
+            String rating, String artUrl, String overview, boolean watchlist, boolean favorite,
+            String status, int progress, String note, String savedAt,
+            java.util.List<Long> collectionIds) {
+        this(id, form, title, creator, year, meta, rating, artUrl, overview, watchlist, favorite,
+                status, progress, note, savedAt, collectionIds, 0L);
     }
 
     public LibraryItem {

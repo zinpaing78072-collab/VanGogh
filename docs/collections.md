@@ -83,10 +83,16 @@ library, only on an empty queue, and only once.
   restores the scroll of the page it returns to. The My Collections sidebar entry stays
   lit on a collection page; switching form still leaves the last page on the first
   click.
+- Profile links into the same shelves: its Collections stat opens My Collections,
+  and its newest-four tiles open each collection's edit page with
+  `collectionReturn = "profile"`. From there Back/Escape returns to Profile at
+  Profile's previous scroll and the Back button reads `Profile`; a shelf opened
+  through My Collections keeps `My Collections` as its Back label.
 - `detailReturn` grew `"favorites"` and `"collection"`; `collectionReturn` is
-  where Escape goes from a collection page (My Collections). `openFavorites`,
-  `openCollection`, `closeCollection` and `focusCollection` live in
-  `app/actions.ts`.
+  where Escape goes from a collection page (`"favorites"` or `"profile"`).
+  `openFavorites`, `openCollection`, `closeCollection` and `focusCollection` live
+  in `app/actions.ts`; `LibraryItem.savedId` exposes the `saved` row id so
+  Profile can match `Collection.memberIds` (add order) to its latest member.
 - `styles/library.css` has the two screens (`.fav-*`, `.coll-*`) using role
   tokens only. Cards keep their natural shape: 2:3 posters, square covers, and a
   `display: flex; flex-direction: column; align-items: stretch` card so WebKit
@@ -127,7 +133,8 @@ right-click, so any card the reader can see opens the menu.
 | `setCollectionMember` | `{ collectionId, key, member }` | whole page |
 
 `LibraryReply` gained `collections`; `LibraryItem` gained `collectionIds`, which
-is how the page knows an item's shelves without walking the join itself.
+is how the page knows an item's shelves without walking the join itself, plus
+`savedId`, the `saved` row id `Collection.memberIds` refers to.
 
 ## Tests
 
