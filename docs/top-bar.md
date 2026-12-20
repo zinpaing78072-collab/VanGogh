@@ -42,7 +42,7 @@ The clusters:
 |---|---|---|
 | Search | `.search-bar` | `#searchInput`, `#aiToggle`, `#surpriseBtn`, `#searchBtn` |
 | Profile | `.profile-bar` | `#profileBack`, `#editProfile` — `display: none` until `profile-mode` |
-| Quick actions | `.quick-actions` | `#backdropBtn` (`BackdropControls`), notifications, `#profileBtn` |
+| Quick actions | `.quick-actions` | `#backdropBtn` (`BackdropControls`), `#profileBtn` |
 
 The input is uncontrolled so the preview harness can set and submit in one task.
 On Home a submit fills the four rails and a blank submit restores the cached set;
@@ -54,7 +54,7 @@ carries the brand.
 
 | View | What stands in for the header | Search box | Quick actions |
 |---|---|---|---|
-| `mymusic` | `.topbar` — brand only once the rail collapses, `.topnav` library tabs, `.topbar-actions` (add music, notification popover, account menu with Settings and Clear local library) | no | no; its own icons only |
+| `mymusic` | `.topbar` — brand only once the rail collapses, `.topnav` library tabs, `.topbar-actions` (add music, account menu with Settings and Clear local library) | no | no; its own icons only |
 | `mygames`, `mybooks` | `.library-bar` (`LibraryNavBar`) — lane tabs with counts, add popover, notes, account menu; stays above an open item | no | no |
 
 ## Present on every screen
@@ -67,10 +67,10 @@ carries the brand.
 
 ## What that means today
 
-- The backdrop sun, notifications and Profile exist everywhere except My Music,
+- The backdrop sun and Profile exist everywhere except My Music,
   My Games and My Books, which carry their own top bars.
-- Notifications exist twice with different status: an inert bell in the shared
-  header, a working popover in My Music's top bar.
+- There is no notifications surface anywhere: the shared header, the library
+  bar and My Music's top bar carry only their own actions and the account menu.
 - The shared header's box is the only app-wide query and the only route to
   Home's four-rail search; from a library page it takes the active form's
   `browse` view. My Music's own `type="search"` field filters its local library;

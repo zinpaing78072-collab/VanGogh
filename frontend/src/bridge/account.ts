@@ -56,3 +56,17 @@ export function requestSignOut(): Promise<AccountReply> {
 export function pollSignUp(generation: number): Promise<AccountReply> {
   return invoke("pollSignUp", { generation });
 }
+
+/**
+ * Saves the profile editor's identity and media. One SQLite update on the Java
+ * side (no network or hashing), so it answers synchronously with ok/error.
+ */
+export function saveProfile(
+  name: string,
+  username: string,
+  email: string,
+  photo: string | null,
+  banner: string | null
+): Promise<AccountReply> {
+  return invoke("saveProfile", { name, username, email, photo, banner });
+}

@@ -12,7 +12,9 @@ export type IconName =
   | "eye-off"
   | "calendar"
   | "shield"
-  | "check";
+  | "check"
+  | "bookmark"
+  | "plus";
 
 const ICONS: Record<IconName, ReactNode> = {
   back: (
@@ -104,6 +106,13 @@ const ICONS: Record<IconName, ReactNode> = {
     </>
   ),
   check: <path d="m20 6-11 11-5-5" />,
+  bookmark: <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />,
+  plus: (
+    <>
+      <path d="M12 5v14" />
+      <path d="M5 12h14" />
+    </>
+  ),
 };
 
 export function Icon({ name }: { name: IconName }) {

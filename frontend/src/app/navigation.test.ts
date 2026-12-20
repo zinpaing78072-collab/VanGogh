@@ -108,7 +108,7 @@ describe("domain switching", () => {
     expect(calls.map((call) => call.command)).not.toContain("requestBooks");
   });
 
-  it("leaves My Lists when the button for the covered form is clicked", () => {
+  it("leaves My Saved when the button for the covered form is clicked", () => {
     setState((state) => ({ ...state, view: "lists" }));
     seedSettled("movie");
 

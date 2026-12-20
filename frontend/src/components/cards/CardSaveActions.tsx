@@ -113,11 +113,11 @@ export function CardSaveActions({
         data-card-save={`${form}:${id}`}
         aria-pressed={saved.watchlist}
         tabIndex={decorative ? -1 : undefined}
-        title={saved.watchlist ? "Remove from My Lists" : "Save to My Lists"}
+        title={saved.watchlist ? "Remove from My Saved" : "Save"}
         aria-label={
           saved.watchlist
-            ? `Remove ${title} from My Lists`
-            : `Save ${title} to My Lists`
+            ? `Remove ${title} from My Saved`
+            : `Save ${title}`
         }
         onClick={saved.toggleWatchlist}
       >

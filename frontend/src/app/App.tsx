@@ -93,7 +93,6 @@ export function App() {
 function Shell() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
-  const detailReturn = useStore((state) => state.detailReturn);
   const searchesCount = useStore((state) => state.searches.entries.length);
   const { collapsed, toggle } = useNarrowSidebar();
   const hiatusActive = useHiatusActive();
@@ -179,7 +178,7 @@ function Shell() {
           onToggle={toggle}
           activeDomain={domain}
           view={view}
-          homeActive={view === "home" || (view === "detail" && detailReturn === "home")}
+          homeActive={view === "home"}
           onHome={() => guardCreateExit(navHome)}
           onSelect={(key) => guardCreateExit(() => navDomain(key))}
           onSettings={() => guardCreateExit(openSettings)}

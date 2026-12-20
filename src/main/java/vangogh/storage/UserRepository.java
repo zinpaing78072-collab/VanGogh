@@ -48,11 +48,12 @@ public final class UserRepository {
     }
 
     /**
-     * Claims the seeded row with {@code email}, {@code name} and
-     * {@code passwordHash}. The one profile per machine means a row that is
+     * Claims the seeded row with {@code email}, {@code name}, {@code passwordHash}
+     * and {@code username}. The one profile per machine means a row that is
      * already claimed can only be a duplicate: {@code Auth EMAIL_TAKEN}.
      */
-    public Either<FetchError, User> signUp(String email, String name, String passwordHash) {
+    public Either<FetchError, User> signUp(String email, String name, String passwordHash,
+                                           String username) {
         Option<String> normalised = normalise(email);
         if (normalised.isEmpty()) {
             return Either.left(new FetchError.BadInput("email", "email is blank"));
@@ -60,10 +61,13 @@ public final class UserRepository {
         if (name == null || name.isBlank()) {
             return Either.left(new FetchError.BadInput("name", "name is blank"));
         }
+        if (username == null || username.isBlank()) {
+            return Either.left(new FetchError.BadInput("username", "username is blank"));
+        }
         if (passwordHash == null || passwordHash.isBlank()) {
             return Either.left(new FetchError.BadInput("password", "password hash is blank"));
         }
-        return claim(normalised.get(), name, passwordHash);
+        return claim(normalised.get(), name, passwordHash, username.strip());
     }
 
     /** The stored hash for a normalised email; {@code none()} when unclaimed or unknown. */
@@ -88,6 +92,36 @@ public final class UserRepository {
         return Database.attempt("user.setDisplayName", () -> database.write(context -> {
             requireUpdate(context.update(USER)
                     .set(USER.NAME, name)
+                    .where(USER.ID.eq((int) id))
+                    .execute(), id);
+            return requireUser(context, id);
+        }));
+    }
+
+    /**
+     * Rewrites the editable profile fields. The account service validates the
+     * values with the page's rules before calling; the repository still refuses
+     * blank required fields so a direct caller cannot erase the identity.
+     */
+    public Either<FetchError, User> updateProfile(long id, String name, String username,
+                                                  String email, String photo, String banner) {
+        Option<String> normalised = normalise(email);
+        if (name == null || name.isBlank()) {
+            return Either.left(new FetchError.BadInput("name", "name is blank"));
+        }
+        if (username == null || username.isBlank()) {
+            return Either.left(new FetchError.BadInput("username", "username is blank"));
+        }
+        if (normalised.isEmpty()) {
+            return Either.left(new FetchError.BadInput("email", "email is blank"));
+        }
+        return Database.attempt("user.updateProfile", () -> database.write(context -> {
+            requireUpdate(context.update(USER)
+                    .set(USER.NAME, name)
+                    .set(USER.USERNAME, username)
+                    .set(USER.EMAIL, normalised.get())
+                    .set(USER.PHOTO, photo)
+                    .set(USER.BANNER, banner)
                     .where(USER.ID.eq((int) id))
                     .execute(), id);
             return requireUser(context, id);
@@ -123,13 +157,15 @@ public final class UserRepository {
 
     // --------------------------------------------------------------- helpers
 
-    private Either<FetchError, User> claim(String email, String name, String passwordHash) {
+    private Either<FetchError, User> claim(String email, String name, String passwordHash,
+                                           String username) {
         Either<FetchError, Option<User>> claimed = Database.attempt(
                 "user.signUp", () -> database.write(context -> {
                     int changed = context.update(USER)
                             .set(USER.EMAIL, email)
                             .set(USER.PASSWORD_HASH, passwordHash)
                             .set(USER.NAME, name)
+                            .set(USER.USERNAME, username)
                             .where(USER.ID.eq((int) Database.LOCAL_USER_ID))
                             .and(USER.EMAIL.isNull())
                             .execute();
@@ -152,7 +188,8 @@ public final class UserRepository {
     }
 
     private static Option<User> userWhere(DSLContext context, Condition condition) {
-        return Option.of(context.select(USER.ID, USER.NAME, USER.EMAIL, USER.CREATED_AT)
+        return Option.of(context.select(USER.ID, USER.NAME, USER.EMAIL, USER.CREATED_AT,
+                        USER.USERNAME, USER.PHOTO, USER.BANNER)
                         .from(USER)
                         .where(condition)
                         .fetchOne())
@@ -175,6 +212,9 @@ public final class UserRepository {
                 row.get(USER.ID),
                 row.get(USER.NAME),
                 row.get(USER.EMAIL),
-                row.get(USER.CREATED_AT));
+                row.get(USER.CREATED_AT),
+                row.get(USER.USERNAME),
+                row.get(USER.PHOTO),
+                row.get(USER.BANNER));
     }
 }

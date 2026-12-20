@@ -132,7 +132,6 @@
 .cg-page-tools {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 20px;
 }
 
 .cg-doc-title {
@@ -259,9 +258,19 @@
 /* ------------------------------------------------------------------- seeds */
 
 .cg-seedgrid {
+  --cg-seed-row: 60px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  grid-auto-rows: var(--cg-seed-row);
   gap: 8px;
+}
+
+/* The saved-works picker shows six rows before it scrolls in place; the
+   concept-seed list above holds at most five cards and never scrolls. */
+.cg-seedgrid.is-scroll {
+  max-height: calc(6 * var(--cg-seed-row) + 5 * 8px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .cg-seed-extra { margin-bottom: 14px; }
@@ -362,7 +371,7 @@
   height: 18px;
   flex: 0 0 auto;
   border: 1px solid var(--border-strong);
-  border-radius: 50%;
+  border-radius: 4px;
   color: var(--accent-ink);
   transition: background-color 0.16s ease, border-color 0.16s ease;
 }
@@ -587,10 +596,21 @@
 
 /* -------------------------------------------------------------- templates */
 
+.cg-template-panel {
+  container-type: inline-size;
+  container-name: cg-templates;
+}
+
+/* One column until three fit, so Storyline and Conflict always share a row
+   instead of leaving Conflict alone on a second-row overflow. */
 .cg-templates {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(252px, 1fr));
+  grid-template-columns: 1fr;
   gap: 8px;
+}
+
+@container cg-templates (min-width: 600px) {
+  .cg-templates { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 .cg-template {
@@ -609,8 +629,6 @@
   transition: border-color 0.16s ease, background-color 0.16s ease,
     box-shadow 0.16s ease;
 }
-
-.cg-template:last-child { grid-column: 1 / -1; }
 
 .cg-template:hover {
   border-color: var(--border-strong);
@@ -884,9 +902,16 @@
 
 /* -------------------------------------------------------------- run sheet */
 
-.cg-rail {
+.cg-rail-col {
   position: sticky;
   top: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cg-rail {
   padding: 20px;
   background-color: var(--panel);
   border: 1px solid var(--border);
@@ -900,6 +925,11 @@
   align-items: baseline;
   gap: 10px;
   margin-bottom: 14px;
+}
+
+.cg-rail-clear {
+  margin-left: auto;
+  font-size: 11px;
 }
 
 .cg-rail-head h2 {
@@ -1129,9 +1159,9 @@
 
 /* ---------------------------------------------------------------- artifact */
 
-.cg-artifact-page {
-  max-width: 1180px;
-}
+/* The artifact page fills the same content width as the Create workspace;
+   the margin is the .cg-page padding, so the top row and the document edges
+   line up. */
 
 .cg-crumb {
   display: flex;
@@ -1164,8 +1194,9 @@
 
 .cg-doc {
   position: relative;
-  max-width: 860px;
-  margin: 0 auto;
+  width: 100%;
+  container-type: inline-size;
+  container-name: cg-doc;
   padding: 46px 54px 40px;
   background-color: var(--panel-deep);
   background-image: linear-gradient(165deg,
@@ -1509,6 +1540,10 @@
   column-gap: 34px;
 }
 
+@container cg-doc (min-width: 900px) {
+  .cg-fieldgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 .cg-field {
   min-width: 0;
   padding: 13px 0 14px;
@@ -1556,6 +1591,7 @@
 }
 
 .cg-prose p {
+  max-width: 72ch;
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: 4px;
@@ -1697,8 +1733,18 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
-  margin: -6px 0 18px;
+  gap: 8px 12px;
+  margin: 0 0 18px;
+}
+
+.cg-rootbar .cg-link {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.cg-rootbar .cg-btn {
+  margin-left: auto;
+  padding: 7px 12px;
 }
 
 .cg-root-btn {
@@ -2074,6 +2120,9 @@
 /* ------------------------------------------------------------------ empty */
 
 .cg-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   max-width: 580px;
   margin: 64px auto;
   padding: 44px 34px;
@@ -2255,13 +2304,16 @@
 
 @media (max-width: 1040px) {
   .cg-workspace { grid-template-columns: minmax(0, 1fr); }
-  .cg-rail { position: static; }
+  .cg-rail-col { position: static; }
 }
 
 @media (max-width: 768px) {
   .cg-page { padding: 22px 16px 130px; }
   .cg-seedgrid { grid-template-columns: 1fr; }
-  .cg-fieldgrid,
+  .cg-fieldgrid {
+    grid-template-columns: 1fr;
+    padding: 28px 22px 26px;
+  }
   .cg-doc { padding: 28px 22px 26px; }
   .cg-doc::before { display: none; }
   .cg-adjust-row { flex-direction: column; }
@@ -2276,8 +2328,6 @@
   .cg-notice > svg { display: none; }
   .cg-notice p { flex: 1 1 calc(100% - 30px); }
   .cg-notice .cg-link { order: 3; margin-left: 0; }
-  .cg-templates { grid-template-columns: 1fr; }
-  .cg-template:last-child { grid-column: auto; }
   .cg-doc-actions .cg-btn { flex: 1 1 100%; }
 }
 
@@ -2336,6 +2386,7 @@
 }
 
 .cg-prose-input {
+  max-width: 72ch;
   margin: 0 -4px;
   padding: 2px 4px;
   border-radius: 4px;

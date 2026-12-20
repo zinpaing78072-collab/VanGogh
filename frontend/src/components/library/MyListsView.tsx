@@ -280,7 +280,7 @@ function QueueCard({ item, index, artwork }: QueueCardProps) {
           className="lib-icon-btn"
           data-q-remove={itemKey(item)}
           title="Remove"
-          aria-label={`Remove ${item.title} from My Lists`}
+          aria-label={`Remove ${item.title} from My Saved`}
           onClick={(event) => {
             event.stopPropagation();
             void removeLibraryEntry(item);
@@ -357,7 +357,7 @@ export function MyListsView({ hidden }: MyListsViewProps) {
 
       {library.status === "error" ? (
         <div className="lib-empty" id="libraryEmpty">
-          <strong>Could not load My Lists</strong>
+          <strong>Could not load My Saved</strong>
           {library.error || "The library database is unavailable."}
         </div>
       ) : null}
@@ -376,7 +376,6 @@ export function MyListsView({ hidden }: MyListsViewProps) {
       {library.status !== "error" && visible.length === 0 ? (
         <div className="lib-empty" id="libraryEmpty">
           <strong>Nothing in this status</strong>
-          Pick another status from the dropdown, or save a card from any content form.
         </div>
       ) : null}
     </main>

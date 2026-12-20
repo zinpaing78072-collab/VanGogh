@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   confirmationProblem,
   countdown,
@@ -7,8 +7,10 @@ import {
   formatMemberDate,
   isValidEmail,
   isValidUsername,
+  isVideoBanner,
   maskEmail,
   newPasswordProblem,
+  readBannerFile,
   reviewPassword,
   usernameProblem,
 } from "./profile";
@@ -72,5 +74,19 @@ describe("profile helpers", () => {
     expect(countdown(299_000)).toBe("04:59");
     expect(countdown(300_000)).toBe("05:00");
     expect(countdown(-1)).toBe("00:00");
+  });
+
+  it("tells a cover clip from a cover photo by its data URI", () => {
+    expect(isVideoBanner("data:video/webm;base64,AA")).toBe(true);
+    expect(isVideoBanner("data:image/png;base64,AA")).toBe(false);
+    expect(isVideoBanner(null)).toBe(false);
+  });
+
+  it("rejects a cover file that is neither an image nor a video", () => {
+    const notify = vi.fn();
+    const onLoad = vi.fn();
+    readBannerFile(new File(["x"], "notes.txt", { type: "text/plain" }), notify, onLoad);
+    expect(notify).toHaveBeenCalledWith("Choose an image or video file.");
+    expect(onLoad).not.toHaveBeenCalled();
   });
 });

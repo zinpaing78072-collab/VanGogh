@@ -210,7 +210,7 @@ clock tick re-renders the dock, not fifty rows.
 ## My Games - local installs
 
 My Games is the second local destination and the fifth Library entry. It is not
-a `DomainIpc` row and it is not My Lists or Favorites: the IGDB game form stays
+a `DomainIpc` row and it is not My Saved or My Collections: the IGDB game form stays
 the remote catalogue, while My Games indexes the installs already on the
 machine. A row is metadata plus two absolute path references, so nothing is
 copied and uninstalling from the page is impossible.
@@ -278,7 +278,7 @@ copied and uninstalling from the page is impossible.
   keeps the rows and reports one line.
 - `local_game` schema changes go through a new migration; V4 creates the table,
   V5 adds `playtime_seconds`, and V6 adds `local_game_launch`.
-- My Games and My Lists are separate memberships: the pill adds only to My
+- My Games and My Saved are separate memberships: the pill adds only to My
   Games, and neither library mirrors the other.
 
 ### Where the page lives
@@ -365,7 +365,7 @@ PDF.
   folders into per-user `local_author` and shared `local_folder` lookup rows
   referenced by foreign keys. (V7 is Create's `create_root`, so the
   My Books table lands beside it rather than sharing the number.)
-- My Books and My Lists are separate memberships: the pill adds only to My
+- My Books and My Saved are separate memberships: the pill adds only to My
   Books, and neither library mirrors the other.
 
 ### Where the page lives

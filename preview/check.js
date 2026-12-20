@@ -983,6 +983,7 @@ const TESTS = [
             await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
             const edit = JSON.parse(await page.evaluate(`JSON.stringify({
                 name: document.getElementById("editDisplayName").value,
+                username: document.getElementById("editUsername").value,
                 email: document.getElementById("editEmail").value,
                 createdAt: document.getElementById("accountCreatedAt").textContent.trim()
             })`));
@@ -1006,10 +1007,12 @@ const TESTS = [
                         && signedIn.member.indexOf("March 14, 2024") < 0,
                     signedIn.member),
                 check("Edit Profile prefills the account the header paints",
-                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                    edit.name === SIGN_UP_NAME && edit.username === "vincent"
+                        && edit.email === "vincent@example.com"
                         && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
                         && edit.createdAt.indexOf("March 14, 2024") < 0,
-                    edit.name + " / " + edit.email + " / " + edit.createdAt),
+                    edit.name + " / " + edit.username + " / " + edit.email
+                        + " / " + edit.createdAt),
                 check("two confirms settled: the guess refused, the code accepted",
                     signedIn.stats.accountConfirms === 2
                         && signedIn.stats.accountStatus === "ok",
@@ -1458,6 +1461,8 @@ const TESTS = [
             const open = JSON.parse(await page.evaluate(`JSON.stringify({
                 detail: !document.getElementById("movieView").classList.contains("hidden"),
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                active: (document.querySelector("#sidebarNav .nav-item.active") || {dataset: {}}).dataset.domain || "",
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 form: window.__preview.stats().movieDetailGeneration
             })`));
 
@@ -1467,6 +1472,7 @@ const TESTS = [
 
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 scroll: window.scrollY,
                 cards: document.querySelectorAll(
                     "#homeView .home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length
@@ -1474,8 +1480,11 @@ const TESTS = [
 
             return [
                 check("the card opens the form's own detail", open.detail && !open.home, open.detail + " / " + open.home),
+                check("a Home detail highlights its form in the sidebar",
+                    open.active === "movie" && !open.homeActive,
+                    open.active + (open.homeActive ? " + Home" : "")),
                 check("the detail is a real movie detail request", open.form > 0, open.form),
-                check("Escape returns to Home", back.home, back.home),
+                check("Escape returns to Home", back.home && back.homeActive, back.home + " / " + back.homeActive),
                 check("Home keeps the scroll it had", Math.abs(back.scroll - 420) < 4, back.scroll),
                 check("the rows are still there", back.cards === 24, back.cards)
             ];
@@ -1563,7 +1572,7 @@ const TESTS = [
             await openLists();
             const queuedStar = await queueState();
 
-            // The bookmark now removes the row from My Lists.
+            // The bookmark now removes the row from My Saved.
             await backToGrid();
             const removeHit = await clickAt(page, '#movieGrid .movie-card[data-movie-id="157336"] [data-card-save]');
             await page.waitFor("window.__preview.stats().libraryRemoves >= 1");
@@ -1594,13 +1603,13 @@ const TESTS = [
                 check("the bookmark saves the card in place",
                     saved.savePressed === "true" && !saved.detailOpen,
                     saved.savePressed + " / detail " + saved.detailOpen),
-                check("a grid save lands in My Lists with the card's title",
+                check("a grid save lands in My Saved with the card's title",
                     queued.inQueue && queued.title === "Interstellar",
                     queued.inQueue + " / " + queued.title),
                 check("the star flags the saved card",
                     starred.favPressed === "true" && !starred.detailOpen,
                     starred.favPressed + " / detail " + starred.detailOpen),
-                check("My Lists paints the starred row as a favorite",
+                check("My Saved paints the starred row as a favorite",
                     queuedStar.inQueue && queuedStar.favorite, queuedStar.favorite),
                 check("clicking the bookmark again removes the row",
                     removed.savePressed === "false" && !afterRemove.inQueue
@@ -1671,7 +1680,7 @@ const TESTS = [
             await page.waitFor('!document.getElementById("cardMenu")');
             const closed = await menu();
 
-            // The new row is in My Lists and not starred.
+            // The new row is in My Saved and not starred.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="lists"]').click(); true`);
             await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
             const row = JSON.parse(await page.evaluate(`JSON.stringify((() => {
@@ -1696,7 +1705,7 @@ const TESTS = [
             const created = await menu();
             const createdShelf = created.pairs.find((pair) => pair.name === "Weekend Rewatch");
 
-            // Both shelves are in Favorites and hold the card.
+            // Both shelves are in My Collections and hold the card.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="favorites"]').click(); true`);
             await page.waitFor('!document.getElementById("favoritesView").classList.contains("hidden")');
             const lanes = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -1714,7 +1723,7 @@ const TESTS = [
                 check("ticking a shelf saves an unstarred card first",
                     afterFile.savePressed === "true" && afterFile.favPressed === "false",
                     afterFile.savePressed + " / " + afterFile.favPressed),
-                check("the card is in My Lists but not starred",
+                check("the card is in My Saved but not starred",
                     row.inQueue && !row.favorite, row.inQueue + " / " + row.favorite),
                 check("the menu paints the shelf as ticked",
                     filed.checked.indexOf("1") >= 0, filed.checked.join(",")),
@@ -1726,7 +1735,7 @@ const TESTS = [
                     !!createdShelf && createdShelf.pressed === "true"
                         && created.checked.indexOf(createdShelf.id) >= 0 && !created.error,
                     createdShelf ? createdShelf.pressed + " / " + created.checked.join(",") : "missing"),
-                check("Favorites shows the card under the ticked and created shelves",
+                check("My Collections shows the card under the ticked and created shelves",
                     lanes.neon && lanes.created, lanes.neon + " / " + lanes.created)
             ];
         }
@@ -1943,8 +1952,8 @@ const TESTS = [
 
             await page.settle();
 
-            // The app header is shared by Home, the four forms, My Lists and
-            // Favorites; My Music keeps its own top bar with the same pill.
+            // The app header is shared by Home, the four forms, My Saved and
+            // My Collections; My Music keeps its own top bar with the same pill.
             await page.evaluate(`document.querySelector('#sidebarNav [data-nav="home"]').click(); true`);
             await page.waitFor(`!document.getElementById("homeView").classList.contains("hidden")`);
             await probe(".app-header .avatar-btn", "home");
@@ -2318,7 +2327,7 @@ const TESTS = [
                     - document.getElementById("songView").clientWidth)
             })`));
 
-            // Rumours is not seeded in My Lists, so the Collections action starts
+            // Rumours is not seeded in My Saved, so the Collections action starts
             // unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#songView");
 
@@ -2707,7 +2716,7 @@ const TESTS = [
                 disabled: document.querySelector('#bookView [data-action="my-books"]').disabled
             })`));
 
-            // The Lord of the Rings is not seeded in My Lists, so the Collections
+            // The Lord of the Rings is not seeded in My Saved, so the Collections
             // action starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#bookView");
 
@@ -2872,7 +2881,7 @@ const TESTS = [
                     - document.getElementById("gameView").clientWidth)
             })`));
 
-            // Minecraft is not seeded in My Lists, so the Collections action
+            // Minecraft is not seeded in My Saved, so the Collections action
             // starts unlit and its menu paints every shelf unticked.
             const menu = await collectionMenuOn(page, "#gameView");
 
@@ -3546,7 +3555,7 @@ const TESTS = [
             const movies = await view();
             await click('#listsView [data-queue-form="all"]');
 
-            // Favorites only is the sidebar Favorites entry's filter too.
+            // Favorites only is the sidebar My Collections entry's filter too.
             await click("#libraryFavoritesOnly");
             const favorites = await view();
             await click("#libraryFavoritesOnly");
@@ -3580,7 +3589,7 @@ const TESTS = [
             const narrow = await view();
             await page.resize(1280);
 
-            // Favorites is its own destination: the entry leaves My Lists.
+            // My Collections is its own destination: the entry leaves My Saved.
             await click('#sidebarNav [data-nav="favorites"]');
             const viaFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
                 favorites: !document.getElementById("favoritesView").classList.contains("hidden"),
@@ -3589,7 +3598,7 @@ const TESTS = [
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]').classList.contains("active")
             })`));
 
-            // The form the user came from must leave My Lists on the first
+            // The form the user came from must leave My Saved on the first
             // click, not be swallowed as an "already here" no-op.
             await click('#sidebarNav [data-domain="movie"]');
             await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
@@ -3600,10 +3609,10 @@ const TESTS = [
             const movieCard = open.cards.filter(card => card.form === "Movies")[0];
 
             return [
-                check("My Lists opens from the sidebar and hides the grid",
+                check("My Saved opens from the sidebar and hides the grid",
                     open.open && open.browseHidden && open.listsActive && open.formActive === 0,
                     open.open + " / " + open.browseHidden + " / " + open.formActive),
-                check("My Lists keeps the search box but not AI or Surprise",
+                check("My Saved keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
@@ -3660,12 +3669,12 @@ const TESTS = [
                 check("Escape returns to the queue, not the grid",
                     back.open && !back.detailOpen && back.listsActive,
                     back.open + " / " + back.detailOpen),
-                check("the Favorites entry is its own destination",
+                check("the My Collections entry is its own destination",
                     viaFavorites.favorites && !viaFavorites.lists
                         && viaFavorites.active && !viaFavorites.listsActive,
                     viaFavorites.favorites + " / " + viaFavorites.lists
                         + " / " + viaFavorites.active),
-                check("the covered form's own button leaves My Lists on the first click",
+                check("the covered form's own button leaves My Saved on the first click",
                     !backToForm.open && !backToForm.browseHidden && backToForm.formActive === 1,
                     backToForm.open + " / " + backToForm.browseHidden + " / " + backToForm.formActive),
                 check("the queue never overflows horizontally", open.overflow === 0, open.overflow)
@@ -3694,8 +3703,12 @@ const TESTS = [
                 names: [...document.querySelectorAll("#favoritesLanes [data-lane] .fav-lane-title")]
                     .map(node => node.textContent.replace(/\\s+/g, " ").trim()),
                 lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length,
-                unfiled: (document.querySelector('[data-lane="unfiled"] .fav-lane-empty') || {})
-                    .textContent || "",
+                unfiledLane: !!document.querySelector('[data-lane="unfiled"]'),
+                unfiledChip: !!document.querySelector('#favoritesIndex [data-jump="unfiled"]'),
+                allCount: (() => {
+                    const count = document.querySelector('#favoritesIndex [data-jump="all"] .fav-n');
+                    return count ? Number(count.textContent) : -1;
+                })(),
                 cards: [...document.querySelectorAll("#favoritesLanes .fav-card")].map(card => ({
                     id: card.dataset.id,
                     ratio: (() => {
@@ -3745,11 +3758,14 @@ const TESTS = [
                 heading: (document.getElementById("collectionTitle") || {}).textContent || "",
                 checked: [...document.querySelectorAll("#collectionMembers input:checked")]
                     .map(input => input.dataset.member),
+                rows: [...document.querySelectorAll("#collectionMembers input")]
+                    .map(input => input.dataset.member),
                 disabled: [...document.querySelectorAll("#collectionMembers input")]
                     .every(input => input.disabled),
                 hint: !!document.getElementById("collectionHint"),
                 error: (document.getElementById("collectionError") || {}).textContent || "",
                 confirm: !!document.getElementById("collectionConfirm"),
+                confirmText: (document.getElementById("collectionConfirm") || {}).textContent || "",
                 favoritesActive: document.querySelector('#sidebarNav [data-nav="favorites"]')
                     .classList.contains("active"),
                 search: !!document.getElementById("searchInput"),
@@ -3784,12 +3800,21 @@ const TESTS = [
                 'document.getElementById("collectionTitle").textContent === "Chrome Rain"');
             const renamed = await collection();
 
-            // Unfiling is immediate, one local write, no Save button.
+            // Unfiling is immediate, one local write, no Save button. The
+            // starred row stays in My Saved but leaves the lanes entirely.
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 1");
             await page.waitFor(
                 '!document.querySelector(\'#collectionMembers input[data-member="movie:27205"]\').checked');
             const unfiled = await collection();
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const afterUnfile = await lanes();
+            await click('[data-collection-edit="1"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
             await click('#collectionMembers input[data-member="movie:27205"]');
             await page.waitFor("window.__preview.stats().collectionMemberWrites >= 2");
 
@@ -3854,7 +3879,7 @@ const TESTS = [
                 '!document.getElementById("favoritesView").classList.contains("hidden")');
             const afterDelete = await lanes();
 
-            // --- a card opens its detail; Escape returns to Favorites
+            // --- a card opens its detail; Escape returns to My Collections
             await click('#favoritesLanes .fav-card[data-id="movie:27205"]');
             await page.waitFor("window.__preview.stats().movieDetailStatus === \"done\"");
             await page.waitFor(
@@ -3874,26 +3899,26 @@ const TESTS = [
             const musicCard = open.cards.find(card => card.id === "music:8434253");
 
             return [
-                check("the sidebar Favorites entry opens the lanes screen",
+                check("the sidebar My Collections entry opens the lanes screen",
                     open.open && !open.lists && open.favoritesActive && !open.listsActive,
                     open.open + " / " + open.lists),
-                check("Favorites keeps the search box but not AI or Surprise",
+                check("My Collections keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
-                check("every collection renders in creation order, Unfiled last",
-                    open.lanes === 5
+                check("every collection renders in creation order, with no Unfiled lane",
+                    open.lanes === 4
                         && open.names[0].indexOf("Neon Noir") === 0
                         && open.names[1].indexOf("Late-Night Reads") === 0
                         && open.names[2].indexOf("Focus Loop") === 0
                         && open.names[3].indexOf("Long Haul") === 0
-                        && open.names[4].indexOf("Unfiled") === 0,
+                        && !open.unfiledLane
+                        && open.names.every(name => name.indexOf("Unfiled") < 0),
                     open.names.join(" | ")),
-                check("every starred row is filed, so Unfiled is empty",
-                    open.unfiled.indexOf("No starred rows") !== -1, open.unfiled),
-                check("the index lists All, four collections and Unfiled",
-                    open.index.length === 6 && open.index[0] === "all"
-                        && open.index[5] === "unfiled",
-                    open.index.join(",")),
+                check("the index lists All and four collections, with no Unfiled chip",
+                    open.index.length === 5 && open.index[0] === "all"
+                        && open.index.join(",") === "all,1,2,3,4"
+                        && !open.unfiledChip && open.allCount === 5,
+                    open.index.join(",") + " / all " + open.allCount),
                 check("the lanes screen opens on the index, with no page header",
                     !open.header && open.index.length > 0, open.header),
                 check("New collection lives in the index",
@@ -3917,15 +3942,24 @@ const TESTS = [
                     editing.open && !editing.detailOpen && editing.name === "Neon Noir"
                         && editing.favoritesActive,
                     editing.open + " / " + editing.name),
-                check("a collection keeps My Lists' bar, without AI or Surprise",
+                check("a collection keeps the My Saved bar, without AI or Surprise",
                     editing.search && !editing.ai && !editing.surprise,
                     editing.search + " / AI " + editing.ai + " / Surprise " + editing.surprise),
                 check("Save renames the shelf and recolours it",
                     renamed.heading === "Chrome Rain"
                         && renamed.blurb === "Neon and wet asphalt.",
                     renamed.heading + " / " + renamed.blurb),
-                check("unfiling a favorite writes immediately",
-                    unfiled.checked.indexOf("movie:27205") < 0, unfiled.checked.join(",")),
+                check("unfiling a favorite writes immediately and keeps the saved row",
+                    unfiled.checked.indexOf("movie:27205") < 0
+                        && unfiled.rows.indexOf("movie:27205") >= 0,
+                    unfiled.checked.join(",") + " / rows " + unfiled.rows.join(",")),
+                check("a starred row with no shelf disappears from the lanes",
+                    afterUnfile.open && afterUnfile.lanes === 4
+                        && !afterUnfile.unfiledLane && !afterUnfile.unfiledChip
+                        && afterUnfile.allCount === 4
+                        && !afterUnfile.cards.some(card => card.id === "movie:27205"),
+                    "lanes " + afterUnfile.lanes + " / all " + afterUnfile.allCount
+                        + " / cards " + afterUnfile.cards.map(card => card.id).join(",")),
                 check("a saved row joins a collection without being starred",
                     unstarredFiled.checked.indexOf("music:5049949") >= 0
                         && unstarredInLane,
@@ -3950,16 +3984,19 @@ const TESTS = [
                         && !created.disabled && !created.hint,
                     created.heading + " / " + created.disabled + " / " + created.hint),
                 check("delete asks inline before removing the shelf",
-                    confirming.confirm === true, confirming.confirm),
+                    confirming.confirm === true
+                        && confirming.confirmText.indexOf("stay saved in My Saved") !== -1
+                        && confirming.confirmText.indexOf("Unfiled") < 0,
+                    confirming.confirm + " / " + confirming.confirmText.trim()),
                 check("delete returns to the lanes without the shelf",
-                    afterDelete.open && afterDelete.lanes === 5
+                    afterDelete.open && afterDelete.lanes === 4
                         && afterDelete.names.every(name => name.indexOf("Test Shelf") < 0),
                     afterDelete.names.join(" | ")),
                 check("a lane card opens its detail",
                     !fromCard.open && !cardDetail.movieHidden
                         && cardDetail.title.trim() === "Inception",
                     fromCard.open + " / " + cardDetail.movieHidden + " / " + cardDetail.title),
-                check("Escape from a detail returns to Favorites",
+                check("Escape from a detail returns to My Collections",
                     backToFavorites.open && !backToFavorites.detailOpen,
                     backToFavorites.open + " / " + backToFavorites.detailOpen)
             ];
@@ -4145,13 +4182,13 @@ const TESTS = [
 
             const [first, second] = list.rows;
             return [
-                check("the sidebar keeps My Searches right under Favorites",
+                check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
                 check("the sidebar shows the saved-search count",
                     nav.count === "2", nav.count),
                 check("Home carries the Save this search control", homeSave === true, homeSave),
-                check("My Searches carries My Lists' bar, without AI or Surprise",
+                check("My Searches carries the My Saved bar, without AI or Surprise",
                     list.open && list.header && !list.ai && !list.surprise
                         && !list.newSearch && list.navActive,
                     list.open + " / bar " + list.header + " / AI " + list.ai
@@ -4329,7 +4366,6 @@ const TESTS = [
                 keyValue: document.getElementById("settingsApiKey").value,
                 keyPlaceholder: document.getElementById("settingsApiKey").placeholder,
                 revealDisabled: document.getElementById("settingsReveal").disabled,
-                path: document.getElementById("settingsPath").textContent,
                 preset: [...document.querySelectorAll(".provider-chip[data-provider]")]
                     .filter(b => b.getAttribute("aria-pressed") === "true")
                     .map(b => b.dataset.provider).join(","),
@@ -4429,10 +4465,9 @@ const TESTS = [
                         && open.baseUrl === "https://api.groq.com/openai/v1"
                         && open.model === "llama-3.3-70b-versatile"
                         && open.timeout === "30" && open.titles === "10"
-                        && open.temperature === "0.7"
-                        && open.path === "~/.van-gogh/llm.conf",
+                        && open.temperature === "0.7",
                     open.baseUrl + " / " + open.model + " / " + open.timeout + " / "
-                        + open.titles + " / " + open.temperature + " / " + open.path),
+                        + open.titles + " / " + open.temperature),
                 check("no stored key: empty field, nothing to reveal",
                     open.keyValue === "" && open.keyType === "password"
                         && open.revealDisabled === true
@@ -4811,18 +4846,74 @@ const TESTS = [
                     member: document.querySelector(".profile-member").textContent,
                     stats: [...document.querySelectorAll(".profile-stat-value")]
                         .map(e => e.textContent).join(" / "),
+                    cover: (() => {
+                        const el = document.querySelector(".profile-cover");
+                        if (!el) {
+                            return {
+                                kind: "none", w: 0, h: 0, flush: false, wide: false,
+                                above: false, inside: false, veiled: false, video: null
+                            };
+                        }
+                        const rect = el.getBoundingClientRect();
+                        const view = document.getElementById("profileView").getBoundingClientRect();
+                        const inner = document.querySelector(".profile-inner").getBoundingClientRect();
+                        const name = document.getElementById("profileName").getBoundingClientRect();
+                        const avatar = document.getElementById("profileAvatar").getBoundingClientRect();
+                        const blur = document.querySelector(".profile-cover-blur");
+                        const img = document.getElementById("profileCoverImg");
+                        const video = document.getElementById("profileCoverVideo");
+                        const kind = video ? "video" : img ? "photo" : "band";
+                        const blurFilter = blur ? getComputedStyle(blur).backdropFilter : "";
+                        return {
+                            kind,
+                            w: Math.round(rect.width),
+                            h: Math.round(rect.height),
+                            // Full-bleed: spans the profile view box edge to edge,
+                            // wider than the inner column, with the identity in
+                            // its lower half.
+                            flush: Math.abs(rect.left - view.left) < 3
+                                && Math.abs(rect.right - view.right) < 3,
+                            wide: rect.width > inner.width,
+                            above: rect.top <= name.top,
+                            inside: avatar.top >= rect.top && avatar.bottom <= rect.bottom
+                                && name.top >= rect.top && name.bottom <= rect.bottom,
+                            veiled: kind === "band"
+                                ? el.classList.contains("profile-cover-band")
+                                    && getComputedStyle(el).borderBottomWidth === "2px"
+                                : !!blur && blurFilter !== "none" && blurFilter !== ""
+                                    && blurFilter.indexOf("blur") > -1,
+                            video: video ? {
+                                muted: video.muted,
+                                loop: video.loop,
+                                autoplay: video.autoplay,
+                                playsInline: video.playsInline,
+                                controls: video.controls
+                            } : null
+                        };
+                    })(),
                     statLabels: [...document.querySelectorAll(".profile-stat-label")]
                         .map(e => e.textContent).join(" / "),
                     collectionTitles: [...document.querySelectorAll(".profile-collection-title")]
                         .map(e => e.textContent).join(" / "),
                     collectionCounts: [...document.querySelectorAll(".profile-collection-count")]
                         .map(e => e.textContent).join(" / "),
+                    collectionAccents: [...document.querySelectorAll("#profileCollections .profile-collection")]
+                        .map(e => e.dataset.accent).join(" / "),
+                    collectionLatest: [...document.querySelectorAll("#profileCollections .profile-collection-art img")]
+                        .map(e => e.alt).join(" / "),
+                    collectionArt: [...document.querySelectorAll("#profileCollections .profile-collection-art")]
+                        .map(e => {
+                            const img = e.querySelector("img");
+                            return img && !img.classList.contains("hidden") ? "image" : "placeholder";
+                        }).join(" / "),
+                    collectionButtons: document.querySelectorAll("#profileCollections .profile-collection")
+                        .length,
+                    statButtons: document.querySelectorAll(".profile-stat-btn").length,
+                    viewAll: document.getElementById("profileViewAllCollections") !== null,
                     collectionColumns: grid
                         ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length : 0,
                     statColumns: stats
                         ? getComputedStyle(stats).gridTemplateColumns.trim().split(/\\s+/).length : 0,
-                    links: document.querySelectorAll(".profile-collection-link").length,
-                    disabledLinks: document.querySelectorAll(".profile-collection-link:disabled").length,
                     overflow: Math.max(0,
                         document.documentElement.scrollWidth - document.documentElement.clientWidth),
                     scrollY: window.scrollY,
@@ -4890,6 +4981,8 @@ const TESTS = [
             // start at its own top and the form buttons must go quiet.
             await page.evaluate(`window.scrollTo(0, 220); true`);
             await openProfile();
+            await page.waitFor(
+                `document.querySelectorAll("#profileCollections .profile-collection-art img:not(.hidden)").length === 4`);
             const open = await probe();
 
             // The dialog is prefilled from the store, blurred behind, and the
@@ -4907,7 +5000,6 @@ const TESTS = [
                     focused: document.activeElement === document.getElementById("editDisplayName"),
                     bodyClass: document.body.classList.contains("modal-open"),
                     blurred: shell.filter !== "none" && shell.filter !== "",
-                    kicker: document.querySelector("#editProfileDialog .pm-kicker").textContent,
                     readOnly: document.querySelector("#editProfileDialog .pm-readonly-badge").textContent
                 };
             })())`));
@@ -4920,6 +5012,51 @@ const TESTS = [
             const saved = await probe();
             const toast = await page.evaluate(
                 `document.querySelector(".pm-toast.visible") ? document.querySelector(".pm-toast.visible").textContent : ""`);
+
+            // Banner round-trip: a photo replaces the band, a short clip
+            // replaces the photo and plays muted/looping without controls, and
+            // Remove brings the full-bleed theme band back.
+            const pickBanner = async (name, type, bytes) => {
+                await page.evaluate(`(() => {
+                    const input = document.getElementById("bannerInput");
+                    const dt = new DataTransfer();
+                    dt.items.add(new File([new Uint8Array(${JSON.stringify(bytes)})],
+                        ${JSON.stringify(name)}, { type: ${JSON.stringify(type)} }));
+                    input.files = dt.files;
+                    input.dispatchEvent(new Event("change", { bubbles: true }));
+                    return true;
+                })()`);
+            };
+
+            await openEditor();
+            const bannerAccept = await page.evaluate(
+                `document.getElementById("bannerInput").accept`);
+            await pickBanner("cover.png", "image/png", [137, 80, 78, 71]);
+            await page.waitFor(`document.getElementById("editBannerImg") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const photoCover = await probe();
+
+            await openEditor();
+            await pickBanner("clip.webm", "video/webm", [26, 69, 223, 163]);
+            await page.waitFor(`document.getElementById("editBannerVideo") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const videoCover = await probe();
+
+            // The saved identity and cover are stored in the mock account, so
+            // closing Profile and opening it again paints the same cover.
+            await page.evaluate(`document.getElementById("profileBack").click(); true`);
+            await page.waitFor(`document.getElementById("profileView").classList.contains("hidden")`);
+            await openProfile();
+            await page.waitFor(`document.querySelector("#profileCoverVideo") !== null`);
+            const reopenedVideo = await probe();
+
+            await openEditor();
+            await page.evaluate(`document.getElementById("removeBannerBtn").click(); true`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") === null`);
+            const bandAgain = await probe();
 
             // Escape unwinds password -> editor -> page; never both at once.
             await openEditor();
@@ -5038,6 +5175,45 @@ const TESTS = [
             await openProfile();
             const reopened = await probe();
 
+            // A collection opened from Profile comes back there on Back or
+            // Escape, at Profile's own scroll, with Back named for where it goes.
+            await page.resize(1200, 520);
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            await page.evaluate(`window.scrollTo(0, 9999); true`);
+            await page.waitFor(`window.scrollY > 20`);
+            const profileScroll = await page.evaluate(`window.scrollY`);
+            await page.evaluate(
+                `document.querySelector('#profileCollections .profile-collection[data-collection="2"]').click(); true`);
+            await page.waitFor(
+                `!document.getElementById("collectionView").classList.contains("hidden")
+                    && document.getElementById("profileView").classList.contains("hidden")`);
+            await page.waitFor(`Math.abs(window.scrollY) < 4`);
+            const collectionOpen = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("collectionTitle").textContent,
+                back: document.getElementById("collectionBack").textContent.trim(),
+                scrollY: window.scrollY
+            })`));
+            await page.evaluate(`document.getElementById("collectionBack").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")
+                    && Math.abs(window.scrollY - ${profileScroll}) <= 1`);
+            const profileReturn = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("profileView").classList.contains("hidden"),
+                scrollY: window.scrollY
+            })`));
+            await page.evaluate(
+                `document.querySelector('#profileCollections .profile-collection[data-collection="1"]').click(); true`);
+            await page.waitFor(`!document.getElementById("collectionView").classList.contains("hidden")`);
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")
+                    && Math.abs(window.scrollY - ${profileScroll}) <= 1`);
+            const profileEscape = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("profileView").classList.contains("hidden"),
+                scrollY: window.scrollY
+            })`));
+
             // The ladder: two collection tiles per row below 1180, one below
             // 640; stats stack below 900. Nothing may overflow sideways.
             await page.resize(1000, 900);
@@ -5065,6 +5241,36 @@ const TESTS = [
             await closeEditor();
             await page.resetViewport();
 
+            // The three headline numbers are destinations of their own.
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="saved"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            const statSaved = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("listsView").classList.contains("hidden"),
+                profileHidden: document.getElementById("profileView").classList.contains("hidden"),
+                favoritesOnly: document.getElementById("libraryFavoritesOnly").getAttribute("aria-pressed"),
+                cards: document.querySelectorAll("#libraryQueue .lib-qcard").length
+            })`));
+            await openProfile();
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="favorites"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            const statFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("listsView").classList.contains("hidden"),
+                favoritesOnly: document.getElementById("libraryFavoritesOnly").getAttribute("aria-pressed"),
+                cards: document.querySelectorAll("#libraryQueue .lib-qcard").length
+            })`));
+            await openProfile();
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="collections"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("favoritesView").classList.contains("hidden")`);
+            const statCollections = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length
+            })`));
+            const profileSaves = await page.evaluate(
+                `window.__preview.stats().accountProfileSaves`);
+
             return [
                 check("the header avatar opens the profile",
                     open.visible && open.headerActive && open.browseVisible === false,
@@ -5086,24 +5292,58 @@ const TESTS = [
                 check("identity matches the sketch",
                     open.name === "John" && open.member === "Member since March 14, 2024",
                     open.name + " / " + open.member),
-                check("three universe numbers, in the sketch's order",
-                    open.stats === "230 / 12 / 1,034"
-                        && open.statLabels === "Favorite / Total Playlist / Entertainment Action",
+                check("the cover is a full-bleed veil with the identity on it",
+                    open.cover.kind === "band" && open.cover.h >= 240
+                        && open.cover.flush && open.cover.wide && open.cover.above
+                        && open.cover.inside && open.cover.veiled,
+                    JSON.stringify(open.cover)),
+                check("a chosen photo fills the cover with a blurred veil",
+                    photoCover.cover.kind === "photo" && photoCover.cover.veiled
+                        && photoCover.cover.flush && photoCover.cover.inside,
+                    JSON.stringify(photoCover.cover)),
+                check("a chosen clip plays as a muted looping veil without controls",
+                    videoCover.cover.kind === "video" && videoCover.cover.veiled
+                        && videoCover.cover.flush && videoCover.cover.inside
+                        && videoCover.cover.video.muted && videoCover.cover.video.loop
+                        && videoCover.cover.video.autoplay && videoCover.cover.video.playsInline
+                        && videoCover.cover.video.controls === false,
+                    JSON.stringify(videoCover.cover)),
+                check("the saved identity and cover survive closing and reopening Profile",
+                    reopenedVideo.name === "Vincent"
+                        && reopenedVideo.cover.kind === "video"
+                        && reopenedVideo.cover.video.loop
+                        && reopenedVideo.cover.video.controls === false,
+                    reopenedVideo.name + " / " + reopenedVideo.cover.kind),
+                check("Remove restores the full-bleed theme band",
+                    bandAgain.cover.kind === "band" && bandAgain.cover.veiled
+                        && bandAgain.cover.flush && bandAgain.cover.inside,
+                    JSON.stringify(bandAgain.cover)),
+                check("the banner picker accepts photos and clips",
+                    /image\/\*/.test(bannerAccept) && /video\/\*/.test(bannerAccept),
+                    bannerAccept),
+                check("three live universe numbers, in order",
+                    open.stats === "7 / 5 / 4"
+                        && open.statLabels === "Saved / Favorites / Collections",
                     open.stats + " / " + open.statLabels),
-                check("four collection tiles with their counts",
-                    open.collectionTitles
-                        === "Movies Collection / Music Collection / TV Shows Collection / Books Collection"
-                        && open.collectionCounts === "112 items / 45 items / 50 items / 94 items",
-                    open.collectionTitles + " / " + open.collectionCounts),
-                check('"View collection" is present but inert until the lists land',
-                    open.links === 4 && open.disabledLinks === 4,
-                    open.links + " links / " + open.disabledLinks + " disabled"),
+                check("the newest collections show latest-member art, accents and counts",
+                    open.collectionTitles === "Long Haul / Focus Loop / Late-Night Reads / Neon Noir"
+                        && open.collectionCounts === "1 item / 1 item / 2 items / 1 item"
+                        && open.collectionAccents === "lime / cyan / violet / pink"
+                        && open.collectionLatest === "Elden Ring / Anti-Hero / Project Hail Mary / Inception"
+                        && open.collectionArt === "image / image / image / image"
+                        && open.collectionButtons === 4,
+                    open.collectionTitles + " / " + open.collectionCounts + " / "
+                        + open.collectionLatest),
+                check("stats and collection tiles are clickable; View all waits for a fifth shelf",
+                    open.statButtons === 3 && open.collectionButtons === 4 && open.viewAll === false,
+                    open.statButtons + " stats / " + open.collectionButtons + " tiles / viewAll "
+                        + open.viewAll),
                 check("Edit Profile opens prefilled with the account facts",
                     edit.name === "John" && edit.username === "john"
                         && edit.email === "john@example.com"
                         && edit.createdAt === "March 14, 2024"
                         && edit.status === "Active" && edit.mask === "••••••••••"
-                        && edit.kicker === "Account" && edit.readOnly === "Read-only",
+                        && edit.readOnly === "Read-only",
                     JSON.stringify(edit)),
                 check("the dialog blurs the page and focuses the first field",
                     edit.bodyClass && edit.blurred && edit.focused,
@@ -5112,8 +5352,10 @@ const TESTS = [
                 check("Save updates the identity without leaving the page",
                     saved.name === "Vincent" && saved.member === "Member since March 14, 2024"
                         && !saved.editDialog && !saved.modalOpen && saved.editExpanded === "false"
-                        && toast === "Profile updated in this session.",
+                        && toast === "Profile updated.",
                     saved.name + " / " + toast),
+                check("each profile save went through the backend command",
+                    profileSaves === 4, profileSaves + " saveProfile calls"),
                 check("Escape closes the editor but stays on the profile",
                     !afterFirstEscape.editDialog && afterFirstEscape.visible
                         && !afterFirstEscape.modalOpen,
@@ -5140,7 +5382,8 @@ const TESTS = [
                         && /rejected the current password/.test(wrongCurrent.alert),
                     wrongCurrent.step + " / " + wrongCurrent.error),
                 check("the fixture plus a strong password succeeds",
-                    changed.title === "Password updated" && /PBKDF2/.test(changed.note)
+                    changed.title === "Password updated"
+                        && /password has been changed/.test(changed.note)
                         && changed.mask === "••••••••••",
                     changed.title + " / " + changed.note),
                 check("the strength meter tracks the four rules",
@@ -5148,7 +5391,7 @@ const TESTS = [
                     strength.label + " / " + strength.met + " rules / "
                         + strength.segments + " segments"),
                 check("the masked OTP flow starts a cooldown and a 5-minute expiry",
-                    otpStep.email === "v•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
+                    otpStep.email === "j•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
                         && /^Expires in \d{2}:\d{2}$/.test(otpStep.expiry)
                         && otpStep.resendDisabled && /Resend in \d+s/.test(otpStep.resend),
                     otpStep.email + " / " + otpStep.expiry + " / " + otpStep.resend),
@@ -5157,10 +5400,32 @@ const TESTS = [
                 check("the verified OTP opens the reset step",
                     verified === "Email verified", verified),
                 check("the reset stores a new hash and reports success",
-                    /Password reset/.test(resetDone) && /PBKDF2/.test(resetDone), resetDone),
+                    /password has been reset/.test(resetDone), resetDone),
                 check("Back closes the page and keeps the edited identity",
                     !backed.visible && reopened.name === "Vincent",
                     backed.visible + " / " + reopened.name),
+                check("a Profile collection opens its edit page with Back labeled Profile",
+                    collectionOpen.title === "Late-Night Reads" && collectionOpen.back === "Profile"
+                        && collectionOpen.scrollY === 0,
+                    collectionOpen.title + " / " + collectionOpen.back + " / "
+                        + collectionOpen.scrollY + "px"),
+                check("Back from a Profile collection restores Profile and its scroll",
+                    profileReturn.visible && profileReturn.scrollY === profileScroll,
+                    profileReturn.visible + " / " + profileReturn.scrollY + " vs " + profileScroll),
+                check("Escape from a Profile collection restores Profile too",
+                    profileEscape.visible && profileEscape.scrollY === profileScroll,
+                    profileEscape.visible + " / " + profileEscape.scrollY + " vs " + profileScroll),
+                check("Saved opens My Saved with every row",
+                    statSaved.visible && statSaved.profileHidden
+                        && statSaved.favoritesOnly === "false" && statSaved.cards === 7,
+                    JSON.stringify(statSaved)),
+                check("Favorites opens My Saved filtered to the five starred rows",
+                    statFavorites.visible && statFavorites.favoritesOnly === "true"
+                        && statFavorites.cards === 5,
+                    JSON.stringify(statFavorites)),
+                check("Collections opens My Collections",
+                    statCollections.visible && statCollections.lanes === 4,
+                    JSON.stringify(statCollections)),
                 check("collections step 4 -> 2 -> 1 columns; stats stack below 900",
                     open.collectionColumns === 4 && mid.collectionColumns === 2
                         && narrow.collectionColumns === 1 && mid.statColumns === 3
@@ -5173,6 +5438,40 @@ const TESTS = [
                 check("the password dialog fits a 380px viewport",
                     narrowModal.fits,
                     narrowModal.width + "px in " + narrowModal.viewport + "px")
+            ];
+        }
+    },
+    {
+        name: "profile: a backend refusal stays in the editor",
+        path: "/movie-page/index.html?scenario=profileerror",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("account-popover") !== null`);
+            await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
+            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileError").textContent.length > 0`);
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("editProfileError").textContent,
+                dialogOpen: document.getElementById("editProfileDialog") !== null,
+                profileName: document.getElementById("profileName").textContent,
+                toast: document.querySelector(".pm-toast.visible")
+                    ? document.querySelector(".pm-toast.visible").textContent : "",
+                saves: window.__preview.stats().accountProfileSaves
+            })`));
+
+            return [
+                check("the backend refusal is shown inside the open editor",
+                    refused.error === "name: use at most 48 characters"
+                        && refused.dialogOpen && refused.saves === 1,
+                    refused.error + " / open " + refused.dialogOpen
+                        + " / saves " + refused.saves),
+                check("a refused save keeps the stored profile and shows no toast",
+                    refused.profileName === "John" && refused.toast === "",
+                    refused.profileName + " / toast " + refused.toast)
             ];
         }
     },
@@ -5221,14 +5520,14 @@ const TESTS = [
             // the browse grid's, not the Home rail's.
             await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
             await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
-            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 8', 8000);
+            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 10', 8000);
             const during = await page.dom();
 
             await page.settle(30000);
             const after = await page.dom();
 
             return [
-                check("8 skeletons while the fetch is pending", during.skeletons === 8, during.skeletons),
+                check("10 skeletons while the fetch is pending", during.skeletons === 10, during.skeletons),
                 check("no real cards before the reply", during.cards === 0, during.cards),
                 check("skeletons are replaced by 6 cards", after.cards === 6 && after.skeletons === 0,
                     after.cards + " cards, " + after.skeletons + " skeletons")
@@ -5596,7 +5895,6 @@ const TESTS = [
                 options: [...document.querySelectorAll("#mgLaunchSelect option")]
                     .map((option) => option.textContent.trim()),
                 value: document.getElementById("mgLaunchSelect").value,
-                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim(),
                 browse: !!document.querySelector('#myGameDetail [data-action="browse-launch"]'),
                 dropZone: !!document.getElementById("myGameDropZone")
             })`));
@@ -5638,8 +5936,7 @@ const TESTS = [
             const dropped = JSON.parse(await page.evaluate(`JSON.stringify({
                 options: [...document.querySelectorAll("#mgLaunchSelect option")]
                     .map((option) => option.textContent.trim()),
-                value: document.getElementById("mgLaunchSelect").value,
-                hint: ((document.querySelector("#myGameDetail .mg-launch-hint") || {}).textContent || "").trim()
+                value: document.getElementById("mgLaunchSelect").value
             })`));
 
             // WebView2 hides `path` on a dropped File; the bare name still
@@ -5747,8 +6044,7 @@ const TESTS = [
             await page.waitFor('document.getElementById("myGameDetail") !== null');
             const unlinked = JSON.parse(await page.evaluate(`JSON.stringify({
                 playDisabled: document.querySelector('#myGameDetail [data-action="play"]').disabled,
-                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim(),
-                hint: ((document.querySelector("#myGameDetail .mg-play-hint") || {}).textContent || "").trim()
+                state: ((document.querySelector("#myGameDetail .mg-detail-state") || {}).textContent || "").trim()
             })`));
 
             // A lane is the shelf's filter, so it leaves the open game too. It
@@ -5844,7 +6140,6 @@ const TESTS = [
                         && launch.options[0].indexOf("NightCircuit.exe") === 0
                         && launch.options[1] === "Launcher.exe"
                         && launch.value.endsWith("NightCircuit.exe")
-                        && launch.hint.indexOf("2 launch files") === 0
                         && launch.browse && launch.dropZone,
                     launch.options.join(", ") + " / " + launch.value),
                 check("picking another file points Play at it",
@@ -5854,8 +6149,7 @@ const TESTS = [
                 check("a dropped shortcut joins the list and becomes the launch file",
                     dropped.options.length === 3
                         && dropped.options[2].indexOf("Bootstrap.exe") === 0
-                        && dropped.value.endsWith("Bootstrap.exe")
-                        && dropped.hint.indexOf("3 launch files") === 0,
+                        && dropped.value.endsWith("Bootstrap.exe"),
                     dropped.options.join(", ") + " / " + dropped.value),
                 check("a drop without a path resolves by name, no duplicate row",
                     named.value.endsWith("Launcher.exe") && named.adds === 1,
@@ -5891,10 +6185,8 @@ const TESTS = [
                         + " / play disabled " + stopped.playDisabled
                         + " / hiatus " + stopped.hiatus),
                 check("an unlinked row disables Play and says why",
-                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0
-                        && unlinked.hint.indexOf("Link the folder") !== -1,
-                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)
-                        + " / " + unlinked.hint.slice(0, 22)),
+                    unlinked.playDisabled && unlinked.state.indexOf("No folder yet") === 0,
+                    unlinked.playDisabled + " / " + unlinked.state.slice(0, 24)),
                 check("removing a row drops it from the index", removed === 2, removed),
                 check("Escape returns to the browse grid",
                     closed.hidden && closed.browse, closed.hidden + " / " + closed.browse),
@@ -6287,16 +6579,15 @@ const TESTS = [
                     .querySelectorAll("dd")[1].textContent.trim()
             })`));
 
-            // The rail is exactly the player's height; the title box may run
-            // past it, but the rail never grows to the whole column.
+            // The rail fills the whole watch column (player, controls and the
+            // title box), so no dead space is left beside the hero.
             await page.resize(1280, 900);
             await page.waitFor(`(() => {
                 const rail = document.querySelector("#myMovieDetail .mm-episode-rail");
-                const player = document.querySelector(
-                    "#myMovieDetail .mm-series-stage .mm-player-wrap");
-                return !!rail && !!player
+                const column = document.querySelector("#myMovieDetail .mm-series-main");
+                return !!rail && !!column
                     && Math.abs(rail.getBoundingClientRect().height
-                        - player.getBoundingClientRect().height) <= 1;
+                        - column.getBoundingClientRect().height) <= 1;
             })()`);
             const seriesFrame = JSON.parse(await page.evaluate(`JSON.stringify((() => {
                 const wrap = document.querySelector(
@@ -6319,6 +6610,91 @@ const TESTS = [
                 };
             })())`));
             await page.resetViewport();
+
+            // Dragging an episode row onto another reorders the rail, renumbers
+            // the ordinals and keeps the selected episode playing.
+            const dragStart = JSON.parse(await page.evaluate(`(() => {
+                const rows = [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")];
+                const source = rows.find((row) =>
+                    row.dataset.episode === "C:/Films/Andor/Episode 10.mp4");
+                const target = rows.find((row) =>
+                    row.dataset.episode === "C:/Films/Andor/Episode 1.mp4");
+                if (!source || !target) return JSON.stringify({ ok: false });
+                const data = new DataTransfer();
+                const box = target.getBoundingClientRect();
+                const y = box.top + 2;
+                source.dispatchEvent(new DragEvent("dragstart", {
+                    bubbles: true, cancelable: true, dataTransfer: data
+                }));
+                target.dispatchEvent(new DragEvent("dragover", {
+                    bubbles: true, cancelable: true, dataTransfer: data, clientY: y
+                }));
+                target.dispatchEvent(new DragEvent("drop", {
+                    bubbles: true, cancelable: true, dataTransfer: data, clientY: y
+                }));
+                source.dispatchEvent(new DragEvent("dragend", {
+                    bubbles: true, cancelable: true, dataTransfer: data
+                }));
+                return JSON.stringify({
+                    ok: true,
+                    grips: document.querySelectorAll("#mmEpisodeList .mm-episode-grip").length,
+                    draggable: [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")]
+                        .every((row) => row.getAttribute("draggable") === "true")
+                });
+            })()`));
+            await page.waitFor(`(() => {
+                const rows = [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")];
+                return rows.length === 3
+                    && rows[0].dataset.episode === "C:/Films/Andor/Episode 10.mp4"
+                    && rows[1].dataset.episode === "C:/Films/Andor/Episode 1.mp4"
+                    && rows[2].dataset.episode === "C:/Films/Andor/Episode 2.mp4";
+            })()`);
+            const reordered = JSON.parse(await page.evaluate(`JSON.stringify({
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.querySelector(".mm-episode-title").textContent.trim()),
+                ordinals: [...document.querySelectorAll("#mmEpisodeList .mm-episode-order")]
+                    .map((item) => item.textContent.trim()),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim()
+            })`));
+
+            // Every rail entry carries its own remove control; removing an
+            // episode (the file stays on disk) renumbers the rail, and removing
+            // the selected one moves the row to the episode that takes its place.
+            const removeButtons = JSON.parse(await page.evaluate(`JSON.stringify(
+                [...document.querySelectorAll("#mmEpisodeList .mm-episode-row")].map((row) => ({
+                    title: row.querySelector(".mm-episode").querySelector(".mm-episode-title")
+                        .textContent.trim(),
+                    button: !!row.querySelector(".mm-episode-remove[data-action='remove-episode']"),
+                    label: row.querySelector(".mm-episode-remove")
+                        .getAttribute("aria-label")
+                })))`));
+            await click(
+                '#mmEpisodeList .mm-episode-remove[data-episode="C:/Films/Andor/Episode 10.mp4"]');
+            await page.waitFor(
+                'document.querySelectorAll("#mmEpisodeList .mm-episode").length === 2');
+            const afterRemove = JSON.parse(await page.evaluate(`JSON.stringify({
+                episodes: [...document.querySelectorAll("#mmEpisodeList .mm-episode")]
+                    .map((item) => item.querySelector(".mm-episode-title").textContent.trim()),
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                ordinals: [...document.querySelectorAll("#mmEpisodeList .mm-episode-order")]
+                    .map((item) => item.textContent.trim())
+            })`));
+            await click(
+                '#mmEpisodeList .mm-episode-remove[data-episode="C:/Films/Andor/Episode 2.mp4"]');
+            await page.waitFor(`(() => {
+                const items = document.querySelectorAll("#mmEpisodeList .mm-episode");
+                return items.length === 1
+                    && items[0].querySelector(".mm-episode-title").textContent.trim()
+                        === "Episode 1";
+            })()`);
+            const afterSelectedRemove = JSON.parse(await page.evaluate(`JSON.stringify({
+                selected: document.querySelector("#mmEpisodeList .mm-episode.is-selected")
+                    .querySelector(".mm-episode-title").textContent.trim(),
+                current: document.querySelectorAll("#myMovieDetail .mm-series-facts .mm-paths")[0]
+                    .querySelectorAll("dd")[0].textContent.trim()
+            })`));
 
             await click('#myMovieDetail [data-action="back-to-library"]');
             await page.waitFor('document.getElementById("myMovieDetail") === null');
@@ -6427,8 +6803,8 @@ const TESTS = [
                     series.toggle === "false,true", series.toggle),
                 check("a series keeps its records below the rail",
                     series.facts === 3, series.facts),
-                check("the episode rail matches the player's height, not the whole column",
-                    seriesFrame.rail === seriesFrame.wrap
+                check("the episode rail fills the whole watch column, not just the player",
+                    seriesFrame.rail === seriesFrame.column
                         && seriesFrame.column > seriesFrame.wrap,
                     seriesFrame.rail + " / player " + seriesFrame.wrap
                         + " / column " + seriesFrame.column
@@ -6443,6 +6819,28 @@ const TESTS = [
                     episode.selected === "Episode 2" && episode.current === "Episode 2"
                         && episode.order === "Episode 2 of 3",
                     episode.selected + " / " + episode.current + " / " + episode.order),
+                check("dragging an episode reorders the rail and keeps the selection",
+                    dragStart.ok && dragStart.grips === 3 && dragStart.draggable
+                        && reordered.episodes.join("|") === "Episode 10|Episode 1|Episode 2"
+                        && reordered.ordinals.join(",") === "1,2,3"
+                        && reordered.selected === "Episode 2",
+                    JSON.stringify(dragStart) + " / " + reordered.episodes.join(", ")
+                        + " / " + reordered.ordinals.join(",") + " / " + reordered.selected),
+                check("every episode in the rail carries a remove button",
+                    removeButtons.length === 3
+                        && removeButtons.every((row) => row.button
+                            && row.label === "Remove " + row.title + " from Andor"),
+                    JSON.stringify(removeButtons)),
+                check("removing an episode renumbers the rail and the file stays",
+                    afterRemove.episodes.join("|") === "Episode 1|Episode 2"
+                        && afterRemove.selected === "Episode 2"
+                        && afterRemove.ordinals.join(",") === "1,2",
+                    afterRemove.episodes.join(", ") + " / " + afterRemove.selected
+                        + " / " + afterRemove.ordinals.join(",")),
+                check("removing the selected episode moves the row to the one that takes its place",
+                    afterSelectedRemove.selected === "Episode 1"
+                        && afterSelectedRemove.current === "Episode 1",
+                    afterSelectedRemove.selected + " / " + afterSelectedRemove.current),
                 check("a nav lane leaves the open movie and shows its shelf",
                     lane.heading === "Watching now" && lane.active === "Watching"
                         && lane.cards === "folder:C:/Films/Metropolis",

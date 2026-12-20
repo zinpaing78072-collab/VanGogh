@@ -8,7 +8,7 @@ interface SidebarProps {
   onToggle: () => void;
   activeDomain: DomainKey;
   view: ViewKind;
-  /** Home is the visible page (including one of its details). */
+  /** Home is the visible page; a detail page highlights its own form instead. */
   homeActive: boolean;
   onHome: () => void;
   onSelect: (domain: DomainKey) => void;
@@ -324,7 +324,7 @@ export function Sidebar({
 
         <NavItem
           icon="lists"
-          label="My Lists"
+          label="My Saved"
           collapsed={collapsed}
           active={onListsView}
           dataNav="lists"
@@ -364,7 +364,7 @@ export function Sidebar({
         />
         <NavItem
           icon="favorites"
-          label="Favorites"
+          label="My Collections"
           collapsed={collapsed}
           active={onFavoritesView}
           dataNav="favorites"

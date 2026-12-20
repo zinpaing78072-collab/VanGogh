@@ -139,6 +139,9 @@ class AccountControllerTest {
         assertNotNull(reply.account());
         assertEquals(EMAIL, reply.account().email());
         assertEquals(NAME, reply.account().name());
+        assertEquals("ada.lovelace", reply.account().username());
+        assertNull(reply.account().photo());
+        assertNull(reply.account().banner());
         assertTrue(reply.account().createdAt() > 0, "member since comes from the stored row");
     }
 
@@ -181,6 +184,60 @@ class AccountControllerTest {
 
         AccountReply signedOut = controller.loadAccount();
         assertEquals("signed-out", signedOut.status());
+    }
+
+    @Test
+    void saveProfilePersistsIdentityPhotoAndBannerAcrossLoads() throws Exception {
+        AccountController controller = controller(recording());
+        claim(controller);
+        String photo = "data:image/png;base64,AQID";
+        String banner = "data:video/webm;base64,BAUG";
+
+        AccountReply saved = controller.saveProfile("Vincent van Gogh", "vincent",
+                " VINCENT@Example.com ", photo, banner);
+
+        assertEquals("ok", saved.status());
+        assertNull(saved.error());
+        assertNotNull(saved.account());
+        assertEquals("Vincent van Gogh", saved.account().name());
+        assertEquals("vincent", saved.account().username());
+        assertEquals("vincent@example.com", saved.account().email());
+        assertEquals(photo, saved.account().photo());
+        assertEquals(banner, saved.account().banner());
+        assertEquals(saved.account(), controller.loadAccount().account(),
+                "a relaunch-shaped read returns the same persisted profile");
+
+        AccountReply cleared = controller.saveProfile("Vincent", "vincent",
+                "vincent@example.com", null, null);
+        assertEquals("ok", cleared.status());
+        assertNull(cleared.account().photo());
+        assertNull(cleared.account().banner());
+    }
+
+    @Test
+    void saveProfileSurfacesValidationAndRefusesSignedOutWrites() throws Exception {
+        AccountController controller = controller(recording());
+
+        AccountReply signedOut = controller.saveProfile("Vincent", "vincent",
+                "vincent@example.com", null, null);
+        assertEquals("error", signedOut.status());
+        assertEquals("you are not signed in", signedOut.error());
+        assertNull(signedOut.account());
+
+        claim(controller);
+        for (String[] malformed : new String[][]{
+                {"A", "vincent", "vincent@example.com"},
+                {"Vincent", "bad name", "vincent@example.com"},
+                {"Vincent", "vincent", "not-an-email"}}) {
+            AccountReply refused = controller.saveProfile(malformed[0], malformed[1],
+                    malformed[2], null, null);
+            assertEquals("error", refused.status());
+            assertNotNull(refused.error());
+            assertFalse(refused.error().isBlank());
+            assertNull(refused.account());
+        }
+        assertEquals(NAME, controller.loadAccount().account().name(),
+                "a refused save leaves the stored identity untouched");
     }
 
     @Test
@@ -244,6 +301,7 @@ class AccountControllerTest {
 
         replies.add(drain(controller, controller.requestConfirmSignUp(mailedCode())));
         replies.add(controller.loadAccount());
+        replies.add(controller.saveProfile(NAME, "ada.lovelace", EMAIL, null, null));
 
         String storedHash = new UserRepository(database).credentials(EMAIL)
                 .get().get().passwordHash();
@@ -304,6 +362,14 @@ class AccountControllerTest {
         Matcher matcher = SIX_DIGITS.matcher(body);
         assertTrue(matcher.find(), "the mail carries a six-digit code: " + body);
         return matcher.group();
+    }
+
+    /** Signs up and confirms, leaving the claimed row signed in. */
+    private void claim(AccountController controller) throws InterruptedException {
+        assertEquals("code-sent",
+                drain(controller, controller.requestSignUp(EMAIL, PASSWORD, NAME)).status());
+        assertEquals("ok",
+                drain(controller, controller.requestConfirmSignUp(mailedCode())).status());
     }
 
     /** A clock the test moves forward without rebuilding the service. */

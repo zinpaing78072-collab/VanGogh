@@ -54,6 +54,7 @@ interface CollectionViewProps {
 
 export function CollectionView({ hidden }: CollectionViewProps) {
   const collectionId = useStore((state) => state.collectionId);
+  const collectionReturn = useStore((state) => state.collectionReturn);
   const collections = useStore((state) => state.library.collections);
   const items = useStore((state) => state.library.items);
   const libraryStatus = useStore((state) => state.library.status);
@@ -154,31 +155,22 @@ export function CollectionView({ hidden }: CollectionViewProps) {
     >
       <button type="button" className="fav-back" id="collectionBack" onClick={closeCollection}>
         {BACK_ICON}
-        Favorites
+        {collectionReturn === "profile" ? "Profile" : "My Collections"}
       </button>
 
       {missing ? (
         <div className="lib-empty" id="collectionMissing">
           <strong>This collection is gone</strong>
-          It was deleted somewhere else. Back to Favorites to pick another one.
         </div>
       ) : null}
 
       {!missing ? (
         <>
-          <p className="fav-eyebrow">
-            Library // Favorites // {stored ? stored.name : "New collection"}
-          </p>
           <div className="fav-head">
             <div>
               <h1 className="fav-title" id="collectionTitle">
                 {stored ? stored.name : "New collection"}
               </h1>
-              <p className="fav-lede">
-                {stored
-                  ? "Rename it, repaint it, or choose which saved items belong to it."
-                  : "Name it, then tick the saved items that belong to it."}
-              </p>
             </div>
           </div>
 
@@ -279,15 +271,15 @@ export function CollectionView({ hidden }: CollectionViewProps) {
                 className="coll-search"
                 id="collectionMemberSearch"
                 value={query}
-                placeholder="Search My Lists…"
-                aria-label="Search My Lists"
+                placeholder="Search saved items…"
+                aria-label="Search saved items"
                 onChange={(event) => setQuery(event.target.value)}
               />
             </div>
 
             {collectionId === null ? (
               <p className="coll-hint" id="collectionHint">
-                Save the collection first, then the checkboxes appear.
+                Save first to add items.
               </p>
             ) : null}
 
@@ -328,7 +320,7 @@ export function CollectionView({ hidden }: CollectionViewProps) {
             </ul>
 
             {queue.length === 0 ? (
-              <p className="coll-hint">No saved items yet — add something to My Lists.</p>
+              <p className="coll-hint">No saved items yet.</p>
             ) : null}
           </section>
 
@@ -347,8 +339,8 @@ export function CollectionView({ hidden }: CollectionViewProps) {
               ) : (
                 <div className="coll-confirm" id="collectionConfirm">
                   <p>
-                    Delete <strong>{stored.name}</strong>? Your saved items stay in My Lists and
-                    go back to Unfiled.
+                    Delete <strong>{stored.name}</strong>? Your saved items stay saved in My
+                    Saved.
                   </p>
                   <div className="coll-confirm-actions">
                     <button type="button" className="coll-delete" onClick={() => void remove()}>

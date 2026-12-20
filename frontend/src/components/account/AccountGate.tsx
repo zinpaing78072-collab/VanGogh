@@ -40,7 +40,6 @@ export function AccountGate() {
       <div className="account-card" id="accountGate">
         {status === "loading" ? (
           <div className="account-splash" role="status" aria-live="polite">
-            <p className="account-eyebrow">Van Gogh</p>
             <p className="account-splash-line" id="accountLoading">
               Opening your gallery…
             </p>
@@ -56,11 +55,7 @@ export function AccountGate() {
         {status === "error" ? (
           <div className="account-placeholder" id="accountError">
             <header className="account-head">
-              <p className="account-eyebrow">Van Gogh</p>
               <h1 className="account-title">Could not open your account</h1>
-              <p className="account-sub">
-                Something went wrong before the app could read your profile.
-              </p>
             </header>
             <p className="account-line is-error" role="status" aria-live="polite">
               {error ?? "The account could not be read."}

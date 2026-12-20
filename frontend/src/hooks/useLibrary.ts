@@ -57,7 +57,7 @@ export function useLibrary(): void {
         if (reply.status === "ok") {
           finishLibrary(reply.items ?? [], reply.collections ?? []);
         } else {
-          failLibrary(reply.error || "Could not load My Lists.");
+          failLibrary(reply.error || "Could not load My Saved.");
         }
       } catch (error) {
         if (!cancelled && seq === writeSeq) failLibrary(messageOf(error));
@@ -144,7 +144,7 @@ async function settle(
     if (reply.status === "ok") {
       finishLibrary(reply.items ?? [], reply.collections ?? []);
     } else {
-      restoreLibrary(previous, reply.error || "Could not update My Lists.");
+      restoreLibrary(previous, reply.error || "Could not update your saved items.");
     }
   } catch (error) {
     if (seq !== writeSeq) return;

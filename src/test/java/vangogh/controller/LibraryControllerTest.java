@@ -33,6 +33,7 @@ class LibraryControllerTest {
     Path temp;
 
     private final List<ExecutorService> pools = new ArrayList<>();
+    private final List<LibraryService> services = new ArrayList<>();
 
     private ExecutorService pool() {
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -43,10 +44,14 @@ class LibraryControllerTest {
     @AfterEach
     void stopPools() {
         pools.forEach(ExecutorService::shutdownNow);
+        services.forEach(LibraryService::close);
+        services.clear();
     }
 
     private LibraryService library() {
-        return new LibraryService(temp.resolve("library.db"), false);
+        LibraryService library = new LibraryService(temp.resolve("library.db"), false);
+        services.add(library);
+        return library;
     }
 
     private static LibraryItem item(String id, String title) {

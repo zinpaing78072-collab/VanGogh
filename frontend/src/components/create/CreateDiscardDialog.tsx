@@ -32,10 +32,7 @@ export function CreateDiscardDialog() {
         onClick={(event) => event.stopPropagation()}
       >
         <h2 id="cgDiscardTitle">Discard unsaved changes?</h2>
-        <p>
-          This concept has edits that have not been saved. Leaving now loses them. Save
-          first if you want to keep the file as it is.
-        </p>
+        <p>Leaving now loses unsaved edits.</p>
         <div className="cg-modal-actions">
           <button type="button" className="cg-btn" onClick={cancelCreateDiscard}>
             <CreateIcon name="pen" /> Keep editing

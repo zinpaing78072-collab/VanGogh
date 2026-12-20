@@ -19,7 +19,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "Create or revoke app passwords at https://myaccount.google.com/apppasswords"
+Write-Host "Create or revoke app passwords at "
 Write-Host ""
 
 if (-not $User) {
