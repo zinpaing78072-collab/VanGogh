@@ -118,12 +118,12 @@ describe("BrowseView", () => {
     expect(screen.getByText("Inception")).toBeTruthy();
   });
 
-  it("shows eight skeletons while the load is in flight", () => {
+  it("shows ten skeletons while the load is in flight", () => {
     startBrowse("movie", "search", "dune");
     const { container } = render(<BrowseView hidden={false} />);
 
     expect(screen.getByText("Search Results")).toBeTruthy();
-    expect(container.querySelectorAll(".skeleton-card")).toHaveLength(8);
+    expect(container.querySelectorAll(".skeleton-card")).toHaveLength(10);
   });
 
   it("shows the error text instead of cards", () => {
