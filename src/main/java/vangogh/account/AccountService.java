@@ -13,8 +13,10 @@ import vangogh.storage.model.User;
 
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.util.Base64;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -40,10 +42,22 @@ public final class AccountService {
 
     private static final int MAX_EMAIL_LENGTH = 254;
     private static final int MAX_NAME_LENGTH = 80;
+    private static final int DISPLAY_NAME_MIN = 2;
+    private static final int DISPLAY_NAME_MAX = 48;
+    private static final int IMAGE_MAX_BYTES = 2 * 1024 * 1024;
+    private static final int VIDEO_MAX_BYTES = 8 * 1024 * 1024;
 
     /** RFC 5322 is far larger than this; the shape check only rejects obvious typos. */
     private static final Pattern EMAIL_SHAPE =
-            Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$");
+            Pattern.compile("^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$");
+
+    /** Mirrors {@code USERNAME_PATTERN} in frontend/src/lib/profile.ts. */
+    private static final Pattern USERNAME_SHAPE = Pattern.compile("^[A-Za-z0-9._]{3,24}$");
+
+    private static final Pattern PHOTO_DATA =
+            Pattern.compile("^data:image/[A-Za-z0-9.+-]+;base64,(.+)$", Pattern.DOTALL);
+    private static final Pattern BANNER_VIDEO_DATA =
+            Pattern.compile("^data:video/[A-Za-z0-9.+-]+;base64,(.+)$", Pattern.DOTALL);
 
     /** A page can only submit six decimal digits; anything else is not a guess. */
     private static final Pattern SIX_DIGITS = Pattern.compile("\\d{6}");
@@ -108,11 +122,13 @@ public final class AccountService {
                 return Either.<FetchError, Boolean>left(
                         auth("signup", FetchError.Auth.Reason.EMAIL_TAKEN));
             }
-            return validEmail(email).flatMap(normalised ->
-                    validName(name).flatMap(cleanName ->
-                            policy.check(password).flatMap(accepted ->
-                                    sendSignUpCode(user.id(), normalised, cleanName,
-                                            hasher.hash(accepted)))));
+            return validEmail(email).flatMap(normalisedEmail ->
+                    validName(name).flatMap(cleanName -> {
+                        String username = deriveUsername(cleanName, normalisedEmail, user.id());
+                        return policy.check(password).flatMap(accepted ->
+                                sendSignUpCode(user.id(), normalisedEmail, cleanName,
+                                        hasher.hash(accepted), username));
+                    }));
         });
     }
 
@@ -133,7 +149,7 @@ public final class AccountService {
         return users.local().flatMap(user -> sendsAllowed(user.id(), now)
                 .flatMap(allowed -> allowed
                         ? deliver(user.id(), current.email(), current.name(),
-                                current.passwordHash(), now)
+                                current.passwordHash(), current.username(), now)
                         : Either.<FetchError, Boolean>left(tooManyAttempts("signup.resend"))));
     }
 
@@ -189,6 +205,33 @@ public final class AccountService {
         return sessions.clear();
     }
 
+    /**
+     * Rewrites the editable profile fields for the signed-in row. The page
+     * validates first, but the same rules are enforced here so a direct bridge
+     * call cannot store a malformed identity or oversized media. A missing
+     * session or an unclaimed row answers {@code NOT_LOGGED_IN}.
+     */
+    public Either<FetchError, User> saveProfile(String name, String username, String email,
+                                                String photo, String banner) {
+        return sessions.read().flatMap(session -> session.fold(
+                () -> Either.<FetchError, User>left(notLoggedIn()),
+                active -> users.find(active.userId()).flatMap(found -> found.fold(
+                        () -> Either.<FetchError, User>left(notLoggedIn()),
+                        user -> user.email() == null
+                                ? Either.<FetchError, User>left(notLoggedIn())
+                                : validProfileName(name).flatMap(cleanName ->
+                                        validProfileUsername(username).flatMap(cleanUsername ->
+                                                validEmail(email).flatMap(normalisedEmail ->
+                                                        validPhoto(photo).flatMap(cleanPhoto ->
+                                                                validBanner(banner).flatMap(cleanBanner ->
+                                                                        users.updateProfile(user.id(),
+                                                                                cleanName,
+                                                                                cleanUsername,
+                                                                                normalisedEmail,
+                                                                                cleanPhoto,
+                                                                                cleanBanner))))))))));
+    }
+
     // --------------------------------------------------------------- helpers
 
     private Either<FetchError, Gate> withoutSession() {
@@ -215,10 +258,10 @@ public final class AccountService {
     }
 
     private Either<FetchError, Boolean> sendSignUpCode(long userId, String email, String name,
-                                                      String passwordHash) {
+                                                      String passwordHash, String username) {
         long now = epochSeconds();
         return sendsAllowed(userId, now).flatMap(allowed -> allowed
-                ? deliver(userId, email, name, passwordHash, now)
+                ? deliver(userId, email, name, passwordHash, username, now)
                 : Either.<FetchError, Boolean>left(tooManyAttempts("signup.send")));
     }
 
@@ -232,13 +275,13 @@ public final class AccountService {
      * it, so a failed send cannot leave a code that works.
      */
     private Either<FetchError, Boolean> deliver(long userId, String email, String name,
-                                                String passwordHash, long now) {
+                                                String passwordHash, String username, long now) {
         String code = OtpCode.generate(RANDOM);
         return mail.send(email, SUBJECT, body(code))
                 .flatMap(sent -> codes.issue(userId, OtpCode.hash(code), now,
                         OtpCode.TTL_SECONDS))
                 .map(issued -> {
-                    pending.set(new PendingSignup(email, name, passwordHash, now));
+                    pending.set(new PendingSignup(email, name, passwordHash, username, now));
                     return true;
                 });
     }
@@ -269,7 +312,8 @@ public final class AccountService {
     }
 
     private Either<FetchError, User> claim(PendingSignup current, long now) {
-        return users.signUp(current.email(), current.name(), current.passwordHash())
+        return users.signUp(current.email(), current.name(), current.passwordHash(),
+                        current.username())
                 .flatMap(user -> sessions.write(user.id(), now).map(ignored -> user))
                 .map(user -> {
                     pending.set(null);
@@ -301,6 +345,105 @@ public final class AccountService {
             return badInput("name", "too long");
         }
         return Either.right(trimmed);
+    }
+
+    private static Either<FetchError, String> validProfileName(String name) {
+        String trimmed = name == null ? "" : name.strip();
+        if (trimmed.length() < DISPLAY_NAME_MIN) {
+            return badInput("name", "enter at least 2 characters");
+        }
+        if (trimmed.length() > DISPLAY_NAME_MAX) {
+            return badInput("name", "use at most 48 characters");
+        }
+        return Either.right(trimmed);
+    }
+
+    private static Either<FetchError, String> validProfileUsername(String username) {
+        String trimmed = username == null ? "" : username.strip();
+        if (!USERNAME_SHAPE.matcher(trimmed).matches()) {
+            return badInput("username", "use 3-24 letters, numbers, dots or underscores");
+        }
+        return Either.right(trimmed);
+    }
+
+    private static Either<FetchError, String> validPhoto(String photo) {
+        if (photo == null || photo.isBlank()) {
+            return Either.right(null);
+        }
+        String trimmed = photo.strip();
+        Matcher matcher = PHOTO_DATA.matcher(trimmed);
+        if (!matcher.matches()) {
+            return badInput("photo", "choose an image file");
+        }
+        return validMediaBytes("photo", matcher.group(1), IMAGE_MAX_BYTES,
+                "the image must be under 2 MB").map(valid -> trimmed);
+    }
+
+    private static Either<FetchError, String> validBanner(String banner) {
+        if (banner == null || banner.isBlank()) {
+            return Either.right(null);
+        }
+        String trimmed = banner.strip();
+        Matcher image = PHOTO_DATA.matcher(trimmed);
+        if (image.matches()) {
+            return validMediaBytes("banner", image.group(1), IMAGE_MAX_BYTES,
+                    "the image must be under 2 MB").map(valid -> trimmed);
+        }
+        Matcher video = BANNER_VIDEO_DATA.matcher(trimmed);
+        if (video.matches()) {
+            return validMediaBytes("banner", video.group(1), VIDEO_MAX_BYTES,
+                    "the clip must be under 8 MB").map(valid -> trimmed);
+        }
+        return badInput("banner", "choose an image or video file");
+    }
+
+    private static Either<FetchError, Boolean> validMediaBytes(String field, String payload,
+                                                               int maxBytes, String tooBig) {
+        try {
+            byte[] decoded = Base64.getDecoder().decode(payload);
+            if (decoded.length == 0) {
+                return badInput(field, "the file is empty");
+            }
+            if (decoded.length > maxBytes) {
+                return badInput(field, tooBig);
+            }
+            return Either.right(true);
+        } catch (IllegalArgumentException error) {
+            return badInput(field, "the file is not valid base64");
+        }
+    }
+
+    /** A valid handle derived from the name, falling back to the email local part or row id. */
+    private static String deriveUsername(String name, String email, long userId) {
+        String fromName = sanitizeUsername(name);
+        if (fromName.length() >= 3) {
+            return fromName;
+        }
+        int at = email == null ? -1 : email.indexOf('@');
+        String local = at > 0 ? email.substring(0, at) : "";
+        String fromEmail = sanitizeUsername(local);
+        if (fromEmail.length() >= 3) {
+            return fromEmail;
+        }
+        return "user" + userId;
+    }
+
+    private static String sanitizeUsername(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String cleaned = raw.strip().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9._]+", ".")
+                .replaceAll("\\.{2,}", ".")
+                .replaceAll("^\\.+|\\.+$", "");
+        if (cleaned.length() > 24) {
+            cleaned = cleaned.substring(0, 24).replaceAll("\\.+$", "");
+        }
+        return cleaned.length() >= 3 ? cleaned : "";
+    }
+
+    private static FetchError notLoggedIn() {
+        return auth("profile.save", FetchError.Auth.Reason.NOT_LOGGED_IN);
     }
 
     private static boolean isSixDigits(String code) {

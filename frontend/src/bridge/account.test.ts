@@ -8,6 +8,7 @@ import {
   requestSignIn,
   requestSignOut,
   requestSignUp,
+  saveProfile,
 } from "./account";
 import type { AccountReply, AccountStatus } from "./types";
 
@@ -32,6 +33,9 @@ beforeEach(() => {
       name: "Ada Lovelace",
       email: "ada@example.com",
       createdAt: 1_700_000_000,
+      username: "ada.lovelace",
+      photo: null,
+      banner: null,
     },
     notice: null,
   };
@@ -159,6 +163,48 @@ describe("requestSignOut", () => {
     });
 
     expect(calls).toEqual([{ command: "requestSignOut", args: {} }]);
+  });
+});
+
+describe("saveProfile", () => {
+  it("sends identity then media under the Java parameter names, in order", async () => {
+    await expect(
+      saveProfile(
+        "Ada Lovelace",
+        "ada.lovelace",
+        "ada@example.com",
+        "data:image/png;base64,AA",
+        "data:video/webm;base64,BB"
+      )
+    ).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      {
+        command: "saveProfile",
+        args: {
+          name: "Ada Lovelace",
+          username: "ada.lovelace",
+          email: "ada@example.com",
+          photo: "data:image/png;base64,AA",
+          banner: "data:video/webm;base64,BB",
+        },
+      },
+    ]);
+    expect(Object.keys(calls[0]?.args as Record<string, unknown>)).toEqual([
+      "name",
+      "username",
+      "email",
+      "photo",
+      "banner",
+    ]);
+  });
+
+  it("returns the whole reply so the caller can read the saved account or error", async () => {
+    window.krema = {
+      invoke: async () => reply,
+    };
+
+    await expect(saveProfile("Ada", "ada", "ada@example.com", null, null)).resolves.toBe(reply);
   });
 });
 

@@ -14,6 +14,7 @@ import vangogh.storage.PasswordResetRepository;
 import vangogh.storage.SessionRepository;
 import vangogh.storage.UserRepository;
 import vangogh.storage.model.ResetCode;
+import vangogh.storage.model.User;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -22,6 +23,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -91,6 +93,10 @@ class AccountServiceTest {
 
         assertEquals(EMAIL, user.email());
         assertEquals(NAME, user.name(), "the name is trimmed");
+        assertEquals("ada.lovelace", user.username(), "signup derives a valid handle");
+        assertNull(user.photo());
+        assertNull(user.banner());
+        assertEquals("ada.lovelace", users.local().get().username());
         String stored = users.credentials(EMAIL).get().get().passwordHash();
         assertNotEquals(PASSWORD, stored, "the raw password is never stored");
         assertTrue(hasher.verify(PASSWORD, stored), "the stored hash verifies");
@@ -207,7 +213,7 @@ class AccountServiceTest {
 
     @Test
     void anAlreadyClaimedRowIsEmailTakenBeforeAnyOtherCheck() {
-        users.signUp(EMAIL, NAME, hasher.hash(PASSWORD)).get();
+        users.signUp(EMAIL, NAME, hasher.hash(PASSWORD), "ada.lovelace").get();
 
         FetchError.Auth error = authError(service.requestSignUp("other@example.com", NAME, "short"));
 
@@ -322,7 +328,115 @@ class AccountServiceTest {
         assertEquals(EMAIL, signedOut.user().email());
     }
 
+    @Test
+    void signupDerivesAHandleFromTheEmailWhenTheNameIsUnusable() {
+        assertTrue(service.requestSignUp("ada@example.com", "!!", PASSWORD).isRight());
+        var fromEmail = service.confirmSignUp(sixDigits(mail.sent().getLast().body()));
+        assertEquals("ada", fromEmail.get().username());
+    }
+
+    @Test
+    void signupFallsBackToUserPlusRowIdWhenNameAndEmailHaveNoHandle() {
+        assertTrue(service.requestSignUp("x@example.com", "!!", PASSWORD).isRight());
+        var fallback = service.confirmSignUp(sixDigits(mail.sent().getLast().body()));
+        assertEquals("user1", fallback.get().username());
+    }
+
+    @Test
+    void saveProfilePersistsIdentityPhotoAndBannerForTheSignedInRow() {
+        claim();
+        String photo = dataUri("image/png", new byte[]{1, 2, 3});
+        String banner = dataUri("video/webm", new byte[]{4, 5, 6});
+
+        var saved = service.saveProfile("  Vincent van Gogh  ", " vincent ",
+                " VINCENT@Example.COM ", photo, banner).get();
+
+        assertEquals("Vincent van Gogh", saved.name());
+        assertEquals("vincent", saved.username());
+        assertEquals("vincent@example.com", saved.email());
+        assertEquals(photo, saved.photo());
+        assertEquals(banner, saved.banner());
+        assertEquals(saved, users.local().get());
+
+        var cleared = service.saveProfile("Vincent", "vincent", "vincent@example.com",
+                null, "   ").get();
+        assertNull(cleared.photo());
+        assertNull(cleared.banner());
+        assertEquals("Vincent", service.current().get().user().name());
+    }
+
+    @Test
+    void saveProfileRequiresAnOpenSession() {
+        assertEquals(FetchError.Auth.Reason.NOT_LOGGED_IN,
+                authError(service.saveProfile("Vincent", "vincent", "vincent@example.com",
+                        null, null)).reason(),
+                "an unclaimed row has no profile to edit");
+
+        claim();
+        assertTrue(service.signOut().get());
+        User before = users.local().get();
+        assertEquals(FetchError.Auth.Reason.NOT_LOGGED_IN,
+                authError(service.saveProfile("Vincent", "vincent", "vincent@example.com",
+                        null, null)).reason(),
+                "a claimed row without a session cannot save");
+        assertEquals(before, users.local().get());
+    }
+
+    @Test
+    void saveProfileRejectsMalformedFieldsAndLeavesTheRowUntouched() {
+        claim();
+        User before = users.local().get();
+
+        assertBadInput("name", service.saveProfile("A", "vincent", "vincent@example.com",
+                null, null));
+        assertBadInput("name", service.saveProfile("x".repeat(49), "vincent",
+                "vincent@example.com", null, null));
+        assertBadInput("username", service.saveProfile("Vincent", "ab",
+                "vincent@example.com", null, null));
+        assertBadInput("username", service.saveProfile("Vincent", "not valid",
+                "vincent@example.com", null, null));
+        assertBadInput("email", service.saveProfile("Vincent", "vincent",
+                "not-an-email", null, null));
+        assertBadInput("email", service.saveProfile("Vincent", "vincent",
+                "vincent@example.c", null, null));
+        assertBadInput("photo", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", "data:video/webm;base64,AAAA", null));
+        assertBadInput("photo", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", "data:image/png;base64,not base64!", null));
+        assertBadInput("photo", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", "https://example.com/a.png", null));
+        assertBadInput("banner", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", null, "data:text/plain;base64,AAAA"));
+        assertBadInput("banner", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", null, "data:audio/mpeg;base64,AAAA"));
+        assertBadInput("photo", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", dataUri("image/png", new byte[2 * 1024 * 1024 + 1]),
+                null));
+        assertBadInput("banner", service.saveProfile("Vincent", "vincent",
+                "vincent@example.com", null,
+                dataUri("video/webm", new byte[8 * 1024 * 1024 + 1])));
+
+        assertEquals(before, users.local().get());
+    }
+
+    @Test
+    void saveProfileAcceptsMediaAtEachLimit() {
+        claim();
+        String photo = dataUri("image/png", new byte[2 * 1024 * 1024]);
+        String banner = dataUri("video/webm", new byte[8 * 1024 * 1024]);
+
+        var saved = service.saveProfile("Vincent", "vincent", "vincent@example.com",
+                photo, banner).get();
+
+        assertEquals(photo, saved.photo());
+        assertEquals(banner, saved.banner());
+    }
+
     // --------------------------------------------------------------- helpers
+
+    private static String dataUri(String mime, byte[] bytes) {
+        return "data:" + mime + ";base64," + Base64.getEncoder().encodeToString(bytes);
+    }
 
     /** Signs up and confirms, leaving the row claimed and the session open. */
     private void claim() {

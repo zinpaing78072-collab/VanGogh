@@ -1,11 +1,12 @@
 /**
- * PROTOTYPE-ONLY mock auth.
+ * PROTOTYPE-ONLY mock auth for the Change Password dialog.
  *
- * The app has no account service yet (the database keeps one local user row and
- * login is parked). This module stands in for the server so the Edit Profile
- * dialogs can be exercised end to end without pretending to be real:
+ * Profile identity, photo and cover banner now persist through the backend's
+ * `saveProfile` command; only the password flows (verify-current, OTP reset)
+ * still run against this page-side stand-in so the dialogs can be exercised
+ * end to end without pretending to be real:
  *
- * - the fixture password is never stored in plaintext — only its PBKDF2
+ * - the fixture password is never stored in plaintext - only its PBKDF2
  *   digest is kept, and the value is written nowhere except a masked input;
  * - OTPs are generated with `crypto.getRandomValues` at request time, expire
  *   after five minutes, allow five attempts and a 45s resend cooldown;
@@ -36,13 +37,6 @@ export interface MockAccount {
   email: string;
   createdAt: string;
   status: string;
-  photo: string | null;
-}
-
-export interface MockProfileChanges {
-  name: string;
-  username: string;
-  email: string;
   photo: string | null;
 }
 
@@ -192,15 +186,6 @@ export const mockAuth = {
     otpTtlMs: MOCK_OTP_TTL_MS,
     otpResendMs: MOCK_OTP_RESEND_MS,
     otpMaxAttempts: MOCK_OTP_MAX_ATTEMPTS,
-  },
-
-  /** Sync on purpose: the store owns the identity and there is no network. */
-  updateProfile(changes: MockProfileChanges): MockAccount {
-    account.name = changes.name;
-    account.username = changes.username;
-    account.email = changes.email;
-    account.photo = changes.photo;
-    return { ...account };
   },
 
   async verifyCurrentPassword(password: string): Promise<boolean> {
