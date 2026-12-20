@@ -16,7 +16,6 @@ function track(patch: Partial<Track> & Pick<Track, "id">): Track {
     title: patch.id,
     artist: "Artist",
     album: "Album",
-    genre: "Genre",
     year: 2024,
     duration: 200,
     path: "",
@@ -54,7 +53,7 @@ describe("formatRuntime", () => {
 });
 
 describe("filterTracks", () => {
-  it("searches title, artist, album, genre and year", () => {
+  it("searches title, artist, album and year", () => {
     expect(filterTracks(TRACKS, "kairo").map((row) => row.id)).toEqual(["a", "c"]);
     expect(filterTracks(TRACKS, "copper").map((row) => row.id)).toEqual(["d"]);
     expect(filterTracks(TRACKS, "2024")).toHaveLength(4);

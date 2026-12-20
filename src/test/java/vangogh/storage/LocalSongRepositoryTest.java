@@ -46,16 +46,15 @@ class LocalSongRepositoryTest {
 
         Either<FetchError, Integer> saved = songs.saveTags(userId, List.of(
                 new LocalSongTags(uris.get(0), "One", "The Artist", "The Album",
-                        "The Artist", "Rock", 1999, 180_000, 1),
+                        "The Artist", 1999, 180_000, 1),
                 new LocalSongTags(uris.get(1), "Two", "The Artist", "The Album",
-                        "The Artist", "Rock", 1999, 200_000, 2)), 50L);
+                        "The Artist", 1999, 200_000, 2)), 50L);
 
         assertTrue(saved.isRight(), () -> "save failed: " + saved);
         assertEquals(2, saved.get().intValue());
         assertEquals(2, count("local_song"), "the files stay two rows");
         assertEquals(1, count("local_artist"), "one artist row, shared by both songs");
         assertEquals(1, count("local_album"), "one album row, shared by both songs");
-        assertEquals(1, count("local_genre"));
         assertEquals(1, count("local_folder"));
 
         List<LocalSong> rows = list();
@@ -64,7 +63,6 @@ class LocalSongRepositoryTest {
             assertEquals("The Artist", row.artist());
             assertEquals("The Album", row.album());
             assertEquals("The Artist", row.albumArtist());
-            assertEquals("Rock", row.genre());
             assertEquals(1999, row.year());
             assertEquals(folder("/music/rock"), row.folder());
             assertEquals(50L, row.tagsReadAt());
@@ -81,17 +79,16 @@ class LocalSongRepositoryTest {
 
         Either<FetchError, Integer> saved = songs.saveTags(userId, List.of(
                 new LocalSongTags(uris.get(0), "One", "Artist A", "Shared Title",
-                        "Album Artist", "Rock", 1999, 1000, 1),
+                        "Album Artist", 1999, 1000, 1),
                 new LocalSongTags(uris.get(1), "Two", "Artist A", "Shared Title",
-                        "Album Artist", "Rock", 2000, 2000, 2),
+                        "Album Artist", 2000, 2000, 2),
                 new LocalSongTags(uris.get(2), "Three", "Artist B", "Shared Title",
-                        "Artist B", "Jazz", 1999, 3000, 3)), 75L);
+                        "Artist B", 1999, 3000, 3)), 75L);
 
         assertTrue(saved.isRight(), () -> "save failed: " + saved);
         assertEquals(3, count("local_artist"), "Artist A, Artist B and Album Artist");
         assertEquals(3, count("local_album"),
                 "the year and album artist distinguish the albums with the same title");
-        assertEquals(2, count("local_genre"));
         assertEquals(2, count("local_folder"));
 
         LocalSong second = row(uris.get(1));
@@ -99,7 +96,6 @@ class LocalSongRepositoryTest {
         assertEquals(2000, second.year());
         LocalSong third = row(uris.get(2));
         assertEquals("Artist B", third.albumArtist());
-        assertEquals("Jazz", third.genre());
         assertEquals(folder("/music/jazz"), third.folder());
     }
 
@@ -108,13 +104,12 @@ class LocalSongRepositoryTest {
         String uri = "/music/rock/one.mp3";
         add(List.of(uri));
         songs.saveTags(userId, List.of(new LocalSongTags(uri, "One", "Artist", "Album",
-                "Artist", "Rock", 1999, 1000, 1)), 50L);
+                "Artist", 1999, 1000, 1)), 50L);
         songs.saveTags(userId, List.of(new LocalSongTags(uri, "One Reloaded", "Artist",
-                "Album", "Artist", "Rock", 1999, 1200, 1)), 100L);
+                "Album", "Artist", 1999, 1200, 1)), 100L);
 
         assertEquals(1, count("local_artist"));
         assertEquals(1, count("local_album"));
-        assertEquals(1, count("local_genre"));
         assertEquals(1, count("local_folder"));
         LocalSong row = row(uri);
         assertEquals("One Reloaded", row.title());
@@ -122,12 +117,10 @@ class LocalSongRepositoryTest {
         assertEquals(100L, row.tagsReadAt());
 
         songs.saveTags(userId, List.of(new LocalSongTags(uri, "One Reloaded", "Artist",
-                "Second Album", "Artist", "Jazz", 2001, 1200, 1)), 200L);
+                "Second Album", "Artist", 2001, 1200, 1)), 200L);
         assertEquals(2, count("local_album"));
-        assertEquals(2, count("local_genre"));
         assertEquals(1, count("local_artist"), "the shared artist row is reused");
         assertEquals("Second Album", row(uri).album());
-        assertEquals("Jazz", row(uri).genre());
         assertEquals(2001, row(uri).year());
     }
 
@@ -141,13 +134,11 @@ class LocalSongRepositoryTest {
         assertNull(row.artist());
         assertNull(row.album());
         assertNull(row.albumArtist());
-        assertNull(row.genre());
         assertNull(row.folder());
         assertEquals(0, row.year());
         assertEquals(0L, row.tagsReadAt());
         assertEquals(0, count("local_artist"));
         assertEquals(0, count("local_album"));
-        assertEquals(0, count("local_genre"));
         assertEquals(0, count("local_folder"));
     }
 
@@ -163,8 +154,9 @@ class LocalSongRepositoryTest {
         assertFalse(columns.contains("genre"));
         assertFalse(columns.contains("year"));
         assertFalse(columns.contains("folder"));
+        assertFalse(columns.contains("genre_id"), "V15 drops the genre lookup");
         assertTrue(columns.containsAll(java.util.List.of(
-                "title", "artist_id", "album_id", "genre_id", "folder_id",
+                "title", "artist_id", "album_id", "folder_id",
                 "duration_ms", "track_no", "tags_read_at")));
     }
 

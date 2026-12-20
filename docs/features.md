@@ -65,10 +65,10 @@ contract.
   (recursively, junctions followed) or add files through the native picker;
   every path is referenced where it lives, never copied into the app.
   Tags are read with music-metadata once and saved back into per-user
-  artist/album/genre/folder lookup rows referenced by the song, and covers
+  artist/album/folder lookup rows referenced by the song, and covers
   are read from the file. Each row is streamed back through a
-  token-gated loopback Range server (never `file://`). Search, album/artist/
-  genre/folder views, a play queue with drag-to-reorder and per-row remove
+  token-gated loopback Range server (never `file://`). Search, an album
+  lane, a play queue with drag-to-reorder and per-row remove
   (Clear all drops every indexed path), and the dock with seek, volume, speed,
   shuffle/repeat and a five-band equalizer. Now playing opens from the dock track
   and carries the visualizer stage: canvas spectrum, circular and particle modes,

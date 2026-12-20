@@ -37,7 +37,7 @@ class StorageSchemaTest {
         assertTrue(tables.containsAll(List.of(
                         "user", "item", "saved", "search", "search_item",
                         "collection", "collection_item", "local_song", "local_artist",
-                        "local_album", "local_genre", "local_folder", "local_author",
+                        "local_album", "local_folder", "local_author",
                         "local_game", "local_game_launch", "local_book", "local_movie",
                         "local_movie_episode", "local_movie_poster", "password_reset",
                         "session", "create_root")),

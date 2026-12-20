@@ -13,8 +13,6 @@ import { DEMO_TRACKS } from "./demoTracks";
 import { EMPTY_COVER, coverSrc } from "./covers";
 import {
   clearLocalFiles,
-  folderName,
-  folderOf,
   importMusicFiles,
   importMusicFolder,
   removeLocalFile,
@@ -39,18 +37,10 @@ import {
   useEqualizer,
 } from "./equalizer";
 
-type MusicView =
-  | "home"
-  | "tracks"
-  | "albums"
-  | "artists"
-  | "genres"
-  | "folders"
-  | "queue"
-  | "now";
+type MusicView = "home" | "tracks" | "albums" | "queue" | "now";
 
 interface TrackFilter {
-  kind: "album" | "artist" | "genre";
+  kind: "album";
   value: string;
 }
 
@@ -70,9 +60,6 @@ const NAV: { id: MusicView; label: string }[] = [
   { id: "home", label: "Home" },
   { id: "tracks", label: "All tracks" },
   { id: "albums", label: "Albums" },
-  { id: "artists", label: "Artists" },
-  { id: "genres", label: "Genres" },
-  { id: "folders", label: "Folders" },
   { id: "queue", label: "Queue" },
 ];
 
@@ -115,11 +102,6 @@ function plural(count: number, noun: string): string {
 function greeting(): string {
   const hour = new Date().getHours();
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
-}
-
-/** A demo row has no path, so it belongs to the bundled fallback folder. */
-function trackFolder(track: Track): string {
-  return track.demo ? "Bundled demo library" : folderOf(track.path);
 }
 
 /** Embedded art when the tags carry it, otherwise the generated album cover. */
@@ -192,31 +174,15 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
   // The index is the source of truth; demo rows are the empty-library fallback.
   const tracks = local.tracks.length > 0 ? local.tracks : DEMO_TRACKS;
-  const groups = useMemo(
-    () => ({
-      album: groupTracks(tracks, (track) => track.album),
-      artist: groupTracks(tracks, (track) => track.artist),
-      genre: groupTracks(tracks, (track) => track.genre),
-      folder: groupTracks(tracks, trackFolder),
-    }),
-    [tracks]
-  );
+  const albums = useMemo(() => groupTracks(tracks, (track) => track.album), [tracks]);
   const trackById = useMemo(() => new Map(tracks.map((track) => [track.id, track])), [tracks]);
-  const topCollections = groups.album.slice(0, 3);
+  const topCollections = albums.slice(0, 3);
   const recent = useMemo(() => [...tracks].slice(-8).reverse(), [tracks]);
 
-  const libraryStats = useMemo(() => {
-    const folders = new Set(tracks.map(trackFolder)).size;
-    return (
-      plural(tracks.length, "track") +
-      " · " +
-      plural(groups.album.length, "album") +
-      " · " +
-      plural(groups.artist.length, "artist") +
-      " · " +
-      plural(folders, "folder")
-    );
-  }, [tracks, groups]);
+  const libraryStats = useMemo(
+    () => plural(tracks.length, "track") + " · " + plural(albums.length, "album"),
+    [tracks, albums]
+  );
 
   const current = currentId ? trackById.get(currentId) ?? null : null;
 
@@ -224,11 +190,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
   const sorted = useMemo(() => {
     let matched = filterTracks(tracks, query);
     if (filter) {
-      matched = matched.filter((track) => {
-        if (filter.kind === "album") return track.album === filter.value;
-        if (filter.kind === "artist") return track.artist === filter.value;
-        return track.genre === filter.value;
-      });
+      matched = matched.filter((track) => track.album === filter.value);
     }
     return sortTracks(matched, sort.key, sort.direction);
   }, [tracks, query, filter, sort.key, sort.direction]);
@@ -586,7 +548,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
 
               <div className="section-line dash-section-head">
                 <h2>Top collections</h2>
-                <span>Albums and folders with the most tracks</span>
+                <span>Albums with the most tracks</span>
               </div>
               <div className="dash-collections" id="dash-collections">
                 {topCollections.map((group) => (
@@ -712,15 +674,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                 <button type="button" className="browse-chip" onClick={() => go("albums")}>
                   <span aria-hidden="true">▤</span> Albums
                 </button>
-                <button type="button" className="browse-chip" onClick={() => go("artists")}>
-                  <span aria-hidden="true">◉</span> Artists
-                </button>
-                <button type="button" className="browse-chip" onClick={() => go("genres")}>
-                  <span aria-hidden="true">◈</span> Genres
-                </button>
-                <button type="button" className="browse-chip" onClick={() => go("folders")}>
-                  <span aria-hidden="true">⌁</span> Folders
-                </button>
                 <button type="button" className="browse-chip" onClick={() => go("queue")}>
                   <span aria-hidden="true">≡</span> Queue
                 </button>
@@ -761,7 +714,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                   <input
                     id="library-search"
                     type="search"
-                    placeholder="Search title, artist, album, genre…"
+                    placeholder="Search title, artist, album…"
                     value={query}
                     onChange={(event) => changeQuery(event.target.value)}
                   />
@@ -794,8 +747,7 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                     title="Clear filter"
                     onClick={() => setFilter(null)}
                   >
-                    {filter.kind === "album" ? "Album" : filter.kind === "artist" ? "Artist" : "Genre"}:{" "}
-                    {filter.value} <span aria-hidden="true">×</span>
+                    Album: {filter.value} <span aria-hidden="true">×</span>
                   </button>
                 </div>
               )}
@@ -805,7 +757,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                   <span />
                   <span>Track</span>
                   <span>Album</span>
-                  <span>Genre</span>
                   <span>Year</span>
                   <span>Length</span>
                   <span />
@@ -839,57 +790,12 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
             </section>
           )}
 
-          {(tab === "albums" || tab === "artists" || tab === "genres") && (
-            <CollectionView
-              kind={tab}
-              groups={
-                tab === "albums" ? groups.album : tab === "artists" ? groups.artist : groups.genre
-              }
-              onOpen={(value) => showTracks({ kind: tab === "albums" ? "album" : tab === "artists" ? "artist" : "genre", value })}
+          {tab === "albums" && (
+            <AlbumView
+              groups={albums}
+              onOpen={(value) => showTracks({ kind: "album", value })}
               onPlay={(group) => play(group.tracks, 0)}
             />
-          )}
-
-          {tab === "folders" && (
-            <section className="view view-collection" id="view-folders">
-              <header className="view-head">
-                <div>
-                  <div className="eyebrow">COLLECTION</div>
-                  <h1>Folders</h1>
-                  <p id="folders-count">
-                    {plural(groups.folder.length, "folder")} · {plural(tracks.length, "track")}
-                  </p>
-                </div>
-              </header>
-              <div className="folder-list" id="folders-list">
-                {groups.folder.map((group) => {
-                  const first = group.tracks[0];
-                  const label = first?.demo ? "Bundled demo library" : folderName(group.key);
-                  const path = first?.demo ? "No files on disk · demo rows" : group.key;
-                  return (
-                    <article className="folder-card panel" key={group.key}>
-                      <span className="folder-icon" aria-hidden="true">
-                        ⌁
-                      </span>
-                      <div className="folder-main">
-                        <div className="folder-name">{label || "Music folder"}</div>
-                        <div className="folder-path">{path}</div>
-                      </div>
-                      <span className="folder-count">{plural(group.tracks.length, "track")}</span>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Play ${label || "folder"}`}
-                        title={`Play ${label || "folder"}`}
-                        onClick={() => play(group.tracks, 0)}
-                      >
-                        <PlayIcon />
-                      </button>
-                    </article>
-                  );
-                })}
-              </div>
-            </section>
           )}
 
           {tab === "queue" && (
@@ -1026,10 +932,6 @@ export function MyMusicView({ hidden, collapsed }: { hidden: boolean; collapsed:
                       <div>
                         <dt>Album</dt>
                         <dd id="now-album">{current?.album ?? "—"}</dd>
-                      </div>
-                      <div>
-                        <dt>Genre</dt>
-                        <dd id="now-genre">{current?.genre ?? "—"}</dd>
                       </div>
                       <div>
                         <dt>Year</dt>
@@ -1241,7 +1143,6 @@ function TrackRow({
         </div>
       </div>
       <div className="track-album">{track.album}</div>
-      <div className="track-meta track-genre">{track.genre}</div>
       <div className="track-meta track-year">{track.year}</div>
       <div className="track-meta track-added">{formatDuration(track.duration)}</div>
       <span className="icon-btn row-play" aria-hidden="true">
@@ -1267,29 +1168,24 @@ function TrackRow({
   );
 }
 
-function CollectionView({
-  kind,
+/** The Albums lane: one card per album, opening the track list pre-filtered. */
+function AlbumView({
   groups,
   onOpen,
   onPlay,
 }: {
-  kind: "albums" | "artists" | "genres";
   groups: TrackGroup[];
   onOpen: (value: string) => void;
   onPlay: (group: TrackGroup) => void;
 }) {
-  const title = kind === "albums" ? "Albums" : kind === "artists" ? "Artists" : "Genres";
-  const noun = kind === "albums" ? "album" : kind === "artists" ? "artist" : "genre";
-  const id = kind === "albums" ? "view-albums" : kind === "artists" ? "view-artists" : "view-genres";
-
   return (
-    <section className="view view-collection" id={id}>
+    <section className="view view-collection" id="view-albums">
       <header className="view-head">
         <div>
           <div className="eyebrow">COLLECTION</div>
-          <h1>{title}</h1>
+          <h1>Albums</h1>
           <p>
-            {plural(groups.length, noun)} ·{" "}
+            {plural(groups.length, "album")} ·{" "}
             {plural(
               groups.reduce((total, group) => total + group.tracks.length, 0),
               "track"
@@ -1299,13 +1195,7 @@ function CollectionView({
       </header>
       <div className="collection-grid">
         {groups.map((group) => {
-          const albums = new Set(group.tracks.map((track) => track.album)).size;
-          const meta =
-            kind === "albums"
-              ? `${group.tracks[0]?.artist ?? "Unknown artist"} · ${plural(group.tracks.length, "track")}`
-              : kind === "artists"
-                ? `${plural(group.tracks.length, "track")} · ${plural(albums, "album")}`
-                : plural(group.tracks.length, "track");
+          const meta = `${group.tracks[0]?.artist ?? "Unknown artist"} · ${plural(group.tracks.length, "track")}`;
           return (
             <article
               className="group-card panel"

@@ -20,7 +20,6 @@ public record LocalSong(
         String artist,
         String album,
         String albumArtist,
-        String genre,
         int year,
         int durationMs,
         int trackNo,

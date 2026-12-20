@@ -525,7 +525,6 @@ export interface LocalSong {
   artist: string | null;
   album: string | null;
   albumArtist: string | null;
-  genre: string | null;
   year: number;
   /** Length in milliseconds; 0 when unknown. */
   durationMs: number;
@@ -543,7 +542,6 @@ export interface LocalSongTag {
   artist: string;
   album: string;
   albumArtist: string;
-  genre: string;
   year: number;
   durationMs: number;
   trackNo: number;
