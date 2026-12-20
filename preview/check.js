@@ -983,6 +983,7 @@ const TESTS = [
             await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
             const edit = JSON.parse(await page.evaluate(`JSON.stringify({
                 name: document.getElementById("editDisplayName").value,
+                username: document.getElementById("editUsername").value,
                 email: document.getElementById("editEmail").value,
                 createdAt: document.getElementById("accountCreatedAt").textContent.trim()
             })`));
@@ -1006,10 +1007,12 @@ const TESTS = [
                         && signedIn.member.indexOf("March 14, 2024") < 0,
                     signedIn.member),
                 check("Edit Profile prefills the account the header paints",
-                    edit.name === SIGN_UP_NAME && edit.email === "vincent@example.com"
+                    edit.name === SIGN_UP_NAME && edit.username === "vincent"
+                        && edit.email === "vincent@example.com"
                         && /^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(edit.createdAt)
                         && edit.createdAt.indexOf("March 14, 2024") < 0,
-                    edit.name + " / " + edit.email + " / " + edit.createdAt),
+                    edit.name + " / " + edit.username + " / " + edit.email
+                        + " / " + edit.createdAt),
                 check("two confirms settled: the guess refused, the code accepted",
                     signedIn.stats.accountConfirms === 2
                         && signedIn.stats.accountStatus === "ok",
@@ -1458,6 +1461,8 @@ const TESTS = [
             const open = JSON.parse(await page.evaluate(`JSON.stringify({
                 detail: !document.getElementById("movieView").classList.contains("hidden"),
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                active: (document.querySelector("#sidebarNav .nav-item.active") || {dataset: {}}).dataset.domain || "",
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 form: window.__preview.stats().movieDetailGeneration
             })`));
 
@@ -1467,6 +1472,7 @@ const TESTS = [
 
             const back = JSON.parse(await page.evaluate(`JSON.stringify({
                 home: !document.getElementById("homeView").classList.contains("hidden"),
+                homeActive: document.querySelector('#sidebarNav [data-nav="home"]').classList.contains("active"),
                 scroll: window.scrollY,
                 cards: document.querySelectorAll(
                     "#homeView .home-rail-set:first-child .home-rail-card:not(.skeleton-card)").length
@@ -1474,8 +1480,11 @@ const TESTS = [
 
             return [
                 check("the card opens the form's own detail", open.detail && !open.home, open.detail + " / " + open.home),
+                check("a Home detail highlights its form in the sidebar",
+                    open.active === "movie" && !open.homeActive,
+                    open.active + (open.homeActive ? " + Home" : "")),
                 check("the detail is a real movie detail request", open.form > 0, open.form),
-                check("Escape returns to Home", back.home, back.home),
+                check("Escape returns to Home", back.home && back.homeActive, back.home + " / " + back.homeActive),
                 check("Home keeps the scroll it had", Math.abs(back.scroll - 420) < 4, back.scroll),
                 check("the rows are still there", back.cards === 24, back.cards)
             ];
@@ -3266,7 +3275,7 @@ const TESTS = [
                     opened.view && opened.browseHidden && opened.navActive && opened.formActive === 0,
                     opened.view + " / " + opened.browseHidden + " / " + opened.formActive),
                 check("the music page replaces the app header instead of stacking two bars",
-                    opened.topbar && !opened.appHeader && opened.navItems === 7,
+                    opened.topbar && !opened.appHeader && opened.navItems === 4,
                     opened.topbar + " / header " + opened.appHeader + " / " + opened.navItems),
                 check("the top-bar wordmark waits for the sidebar to collapse",
                     opened.brand === false && narrow.brand === true,
@@ -5062,12 +5071,23 @@ const TESTS = [
                         .map(e => e.textContent).join(" / "),
                     collectionCounts: [...document.querySelectorAll(".profile-collection-count")]
                         .map(e => e.textContent).join(" / "),
+                    collectionAccents: [...document.querySelectorAll("#profileCollections .profile-collection")]
+                        .map(e => e.dataset.accent).join(" / "),
+                    collectionLatest: [...document.querySelectorAll("#profileCollections .profile-collection-art img")]
+                        .map(e => e.alt).join(" / "),
+                    collectionArt: [...document.querySelectorAll("#profileCollections .profile-collection-art")]
+                        .map(e => {
+                            const img = e.querySelector("img");
+                            return img && !img.classList.contains("hidden") ? "image" : "placeholder";
+                        }).join(" / "),
+                    collectionButtons: document.querySelectorAll("#profileCollections .profile-collection")
+                        .length,
+                    statButtons: document.querySelectorAll(".profile-stat-btn").length,
+                    viewAll: document.getElementById("profileViewAllCollections") !== null,
                     collectionColumns: grid
                         ? getComputedStyle(grid).gridTemplateColumns.trim().split(/\\s+/).length : 0,
                     statColumns: stats
                         ? getComputedStyle(stats).gridTemplateColumns.trim().split(/\\s+/).length : 0,
-                    links: document.querySelectorAll(".profile-collection-link").length,
-                    disabledLinks: document.querySelectorAll(".profile-collection-link:disabled").length,
                     overflow: Math.max(0,
                         document.documentElement.scrollWidth - document.documentElement.clientWidth),
                     scrollY: window.scrollY,
@@ -5135,6 +5155,8 @@ const TESTS = [
             // start at its own top and the form buttons must go quiet.
             await page.evaluate(`window.scrollTo(0, 220); true`);
             await openProfile();
+            await page.waitFor(
+                `document.querySelectorAll("#profileCollections .profile-collection-art img:not(.hidden)").length === 4`);
             const open = await probe();
 
             // The dialog is prefilled from the store, blurred behind, and the
@@ -5195,6 +5217,14 @@ const TESTS = [
             await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
             await page.waitFor(`document.getElementById("editProfileDialog") === null`);
             const videoCover = await probe();
+
+            // The saved identity and cover are stored in the mock account, so
+            // closing Profile and opening it again paints the same cover.
+            await page.evaluate(`document.getElementById("profileBack").click(); true`);
+            await page.waitFor(`document.getElementById("profileView").classList.contains("hidden")`);
+            await openProfile();
+            await page.waitFor(`document.querySelector("#profileCoverVideo") !== null`);
+            const reopenedVideo = await probe();
 
             await openEditor();
             await page.evaluate(`document.getElementById("removeBannerBtn").click(); true`);
@@ -5319,6 +5349,45 @@ const TESTS = [
             await openProfile();
             const reopened = await probe();
 
+            // A collection opened from Profile comes back there on Back or
+            // Escape, at Profile's own scroll, with Back named for where it goes.
+            await page.resize(1200, 520);
+            await new Promise((resolve) => setTimeout(resolve, 120));
+            await page.evaluate(`window.scrollTo(0, 9999); true`);
+            await page.waitFor(`window.scrollY > 20`);
+            const profileScroll = await page.evaluate(`window.scrollY`);
+            await page.evaluate(
+                `document.querySelector('#profileCollections .profile-collection[data-collection="2"]').click(); true`);
+            await page.waitFor(
+                `!document.getElementById("collectionView").classList.contains("hidden")
+                    && document.getElementById("profileView").classList.contains("hidden")`);
+            await page.waitFor(`Math.abs(window.scrollY) < 4`);
+            const collectionOpen = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("collectionTitle").textContent,
+                back: document.getElementById("collectionBack").textContent.trim(),
+                scrollY: window.scrollY
+            })`));
+            await page.evaluate(`document.getElementById("collectionBack").click(); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")
+                    && Math.abs(window.scrollY - ${profileScroll}) <= 1`);
+            const profileReturn = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("profileView").classList.contains("hidden"),
+                scrollY: window.scrollY
+            })`));
+            await page.evaluate(
+                `document.querySelector('#profileCollections .profile-collection[data-collection="1"]').click(); true`);
+            await page.waitFor(`!document.getElementById("collectionView").classList.contains("hidden")`);
+            await page.evaluate(
+                `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+            await page.waitFor(
+                `!document.getElementById("profileView").classList.contains("hidden")
+                    && Math.abs(window.scrollY - ${profileScroll}) <= 1`);
+            const profileEscape = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("profileView").classList.contains("hidden"),
+                scrollY: window.scrollY
+            })`));
+
             // The ladder: two collection tiles per row below 1180, one below
             // 640; stats stack below 900. Nothing may overflow sideways.
             await page.resize(1000, 900);
@@ -5345,6 +5414,36 @@ const TESTS = [
             await closePassword();
             await closeEditor();
             await page.resetViewport();
+
+            // The three headline numbers are destinations of their own.
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="saved"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            const statSaved = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("listsView").classList.contains("hidden"),
+                profileHidden: document.getElementById("profileView").classList.contains("hidden"),
+                favoritesOnly: document.getElementById("libraryFavoritesOnly").getAttribute("aria-pressed"),
+                cards: document.querySelectorAll("#libraryQueue .lib-qcard").length
+            })`));
+            await openProfile();
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="favorites"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("listsView").classList.contains("hidden")`);
+            const statFavorites = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("listsView").classList.contains("hidden"),
+                favoritesOnly: document.getElementById("libraryFavoritesOnly").getAttribute("aria-pressed"),
+                cards: document.querySelectorAll("#libraryQueue .lib-qcard").length
+            })`));
+            await openProfile();
+            await page.evaluate(
+                `document.querySelector('.profile-stat[data-stat="collections"] .profile-stat-btn').click(); true`);
+            await page.waitFor(`!document.getElementById("favoritesView").classList.contains("hidden")`);
+            const statCollections = JSON.parse(await page.evaluate(`JSON.stringify({
+                visible: !document.getElementById("favoritesView").classList.contains("hidden"),
+                lanes: document.querySelectorAll("#favoritesLanes [data-lane]").length
+            })`));
+            const profileSaves = await page.evaluate(
+                `window.__preview.stats().accountProfileSaves`);
 
             return [
                 check("the header avatar opens the profile",
@@ -5383,6 +5482,12 @@ const TESTS = [
                         && videoCover.cover.video.autoplay && videoCover.cover.video.playsInline
                         && videoCover.cover.video.controls === false,
                     JSON.stringify(videoCover.cover)),
+                check("the saved identity and cover survive closing and reopening Profile",
+                    reopenedVideo.name === "Vincent"
+                        && reopenedVideo.cover.kind === "video"
+                        && reopenedVideo.cover.video.loop
+                        && reopenedVideo.cover.video.controls === false,
+                    reopenedVideo.name + " / " + reopenedVideo.cover.kind),
                 check("Remove restores the full-bleed theme band",
                     bandAgain.cover.kind === "band" && bandAgain.cover.veiled
                         && bandAgain.cover.flush && bandAgain.cover.inside,
@@ -5390,18 +5495,23 @@ const TESTS = [
                 check("the banner picker accepts photos and clips",
                     /image\/\*/.test(bannerAccept) && /video\/\*/.test(bannerAccept),
                     bannerAccept),
-                check("three universe numbers, in the sketch's order",
-                    open.stats === "230 / 12 / 1,034"
-                        && open.statLabels === "Favorite / Total Playlist / Entertainment Action",
+                check("three live universe numbers, in order",
+                    open.stats === "7 / 5 / 4"
+                        && open.statLabels === "Saved / Favorites / Collections",
                     open.stats + " / " + open.statLabels),
-                check("four collection tiles with their counts",
-                    open.collectionTitles
-                        === "Movies Collection / Music Collection / TV Shows Collection / Books Collection"
-                        && open.collectionCounts === "112 items / 45 items / 50 items / 94 items",
-                    open.collectionTitles + " / " + open.collectionCounts),
-                check('"View collection" is present but inert until the lists land',
-                    open.links === 4 && open.disabledLinks === 4,
-                    open.links + " links / " + open.disabledLinks + " disabled"),
+                check("the newest collections show latest-member art, accents and counts",
+                    open.collectionTitles === "Long Haul / Focus Loop / Late-Night Reads / Neon Noir"
+                        && open.collectionCounts === "1 item / 1 item / 2 items / 1 item"
+                        && open.collectionAccents === "lime / cyan / violet / pink"
+                        && open.collectionLatest === "Elden Ring / Anti-Hero / Project Hail Mary / Inception"
+                        && open.collectionArt === "image / image / image / image"
+                        && open.collectionButtons === 4,
+                    open.collectionTitles + " / " + open.collectionCounts + " / "
+                        + open.collectionLatest),
+                check("stats and collection tiles are clickable; View all waits for a fifth shelf",
+                    open.statButtons === 3 && open.collectionButtons === 4 && open.viewAll === false,
+                    open.statButtons + " stats / " + open.collectionButtons + " tiles / viewAll "
+                        + open.viewAll),
                 check("Edit Profile opens prefilled with the account facts",
                     edit.name === "John" && edit.username === "john"
                         && edit.email === "john@example.com"
@@ -5416,8 +5526,10 @@ const TESTS = [
                 check("Save updates the identity without leaving the page",
                     saved.name === "Vincent" && saved.member === "Member since March 14, 2024"
                         && !saved.editDialog && !saved.modalOpen && saved.editExpanded === "false"
-                        && toast === "Profile updated in this session.",
+                        && toast === "Profile updated.",
                     saved.name + " / " + toast),
+                check("each profile save went through the backend command",
+                    profileSaves === 4, profileSaves + " saveProfile calls"),
                 check("Escape closes the editor but stays on the profile",
                     !afterFirstEscape.editDialog && afterFirstEscape.visible
                         && !afterFirstEscape.modalOpen,
@@ -5453,7 +5565,7 @@ const TESTS = [
                     strength.label + " / " + strength.met + " rules / "
                         + strength.segments + " segments"),
                 check("the masked OTP flow starts a cooldown and a 5-minute expiry",
-                    otpStep.email === "v•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
+                    otpStep.email === "j•••@e••••••.com" && /^\d{6}$/.test(otpStep.inbox)
                         && /^Expires in \d{2}:\d{2}$/.test(otpStep.expiry)
                         && otpStep.resendDisabled && /Resend in \d+s/.test(otpStep.resend),
                     otpStep.email + " / " + otpStep.expiry + " / " + otpStep.resend),
@@ -5466,6 +5578,28 @@ const TESTS = [
                 check("Back closes the page and keeps the edited identity",
                     !backed.visible && reopened.name === "Vincent",
                     backed.visible + " / " + reopened.name),
+                check("a Profile collection opens its edit page with Back labeled Profile",
+                    collectionOpen.title === "Late-Night Reads" && collectionOpen.back === "Profile"
+                        && collectionOpen.scrollY === 0,
+                    collectionOpen.title + " / " + collectionOpen.back + " / "
+                        + collectionOpen.scrollY + "px"),
+                check("Back from a Profile collection restores Profile and its scroll",
+                    profileReturn.visible && profileReturn.scrollY === profileScroll,
+                    profileReturn.visible + " / " + profileReturn.scrollY + " vs " + profileScroll),
+                check("Escape from a Profile collection restores Profile too",
+                    profileEscape.visible && profileEscape.scrollY === profileScroll,
+                    profileEscape.visible + " / " + profileEscape.scrollY + " vs " + profileScroll),
+                check("Saved opens My Saved with every row",
+                    statSaved.visible && statSaved.profileHidden
+                        && statSaved.favoritesOnly === "false" && statSaved.cards === 7,
+                    JSON.stringify(statSaved)),
+                check("Favorites opens My Saved filtered to the five starred rows",
+                    statFavorites.visible && statFavorites.favoritesOnly === "true"
+                        && statFavorites.cards === 5,
+                    JSON.stringify(statFavorites)),
+                check("Collections opens My Collections",
+                    statCollections.visible && statCollections.lanes === 4,
+                    JSON.stringify(statCollections)),
                 check("collections step 4 -> 2 -> 1 columns; stats stack below 900",
                     open.collectionColumns === 4 && mid.collectionColumns === 2
                         && narrow.collectionColumns === 1 && mid.statColumns === 3
@@ -5478,6 +5612,40 @@ const TESTS = [
                 check("the password dialog fits a 380px viewport",
                     narrowModal.fits,
                     narrowModal.width + "px in " + narrowModal.viewport + "px")
+            ];
+        }
+    },
+    {
+        name: "profile: a backend refusal stays in the editor",
+        path: "/movie-page/index.html?scenario=profileerror",
+        run: async (page) => {
+            await page.settle();
+            await page.evaluate(`document.getElementById("profileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("account-popover") !== null`);
+            await page.evaluate(`document.getElementById("profileMenuBtn").click(); true`);
+            await page.waitFor(`!document.getElementById("profileView").classList.contains("hidden")`);
+            await page.evaluate(`document.getElementById("editProfile").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileDialog") !== null`);
+            await page.evaluate(`document.getElementById("saveProfileBtn").click(); true`);
+            await page.waitFor(`document.getElementById("editProfileError").textContent.length > 0`);
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("editProfileError").textContent,
+                dialogOpen: document.getElementById("editProfileDialog") !== null,
+                profileName: document.getElementById("profileName").textContent,
+                toast: document.querySelector(".pm-toast.visible")
+                    ? document.querySelector(".pm-toast.visible").textContent : "",
+                saves: window.__preview.stats().accountProfileSaves
+            })`));
+
+            return [
+                check("the backend refusal is shown inside the open editor",
+                    refused.error === "name: use at most 48 characters"
+                        && refused.dialogOpen && refused.saves === 1,
+                    refused.error + " / open " + refused.dialogOpen
+                        + " / saves " + refused.saves),
+                check("a refused save keeps the stored profile and shows no toast",
+                    refused.profileName === "John" && refused.toast === "",
+                    refused.profileName + " / toast " + refused.toast)
             ];
         }
     },
@@ -5526,14 +5694,14 @@ const TESTS = [
             // the browse grid's, not the Home rail's.
             await page.evaluate(`document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
             await page.waitFor(`!document.getElementById("browseView").classList.contains("hidden")`);
-            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 8', 8000);
+            await page.waitFor('document.querySelectorAll("#movieGrid .skeleton-card").length === 10', 8000);
             const during = await page.dom();
 
             await page.settle(30000);
             const after = await page.dom();
 
             return [
-                check("8 skeletons while the fetch is pending", during.skeletons === 8, during.skeletons),
+                check("10 skeletons while the fetch is pending", during.skeletons === 10, during.skeletons),
                 check("no real cards before the reply", during.cards === 0, during.cards),
                 check("skeletons are replaced by 6 cards", after.cards === 6 && after.skeletons === 0,
                     after.cards + " cards, " + after.skeletons + " skeletons")

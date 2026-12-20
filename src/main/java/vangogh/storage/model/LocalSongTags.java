@@ -15,7 +15,6 @@ public record LocalSongTags(
         String artist,
         String album,
         String albumArtist,
-        String genre,
         int year,
         int durationMs,
         int trackNo) {}

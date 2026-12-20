@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   activateDomain,
   activeSession,
   backToBrowse,
   browseTitle,
   cancelProfileEdit,
+  closeCollection,
   closeMyMusic,
   closeProfile,
   closeProfilePassword,
@@ -29,7 +30,10 @@ import {
   guardCreateExit,
   markArtifactDirty,
   openArtifact,
+  openCollection,
   openDetail,
+  openFavorites,
+  openLibrary,
   openMyMusic,
   accountConfirmed,
   accountSignedOut,
@@ -37,9 +41,9 @@ import {
   openProfilePassword,
   openProjects,
   openSettings,
+  profileSaved,
   rememberView,
   resetSearches,
-  saveProfileEdit,
   saveScroll,
   setBrowseArtwork,
   setDetailArt,
@@ -54,6 +58,10 @@ import type { CreateSeedRef } from "./types";
 import { getState, resetStore, setState } from "./store";
 
 beforeEach(() => resetStore());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("session switching", () => {
   it("starts on Home with every session idle", () => {
@@ -358,13 +366,15 @@ describe("profile round-trip", () => {
     expect(getState().view).toBe("browse");
   });
 
-  it("saves the trimmed identity and keeps the read-only facts", () => {
+  it("stores the canonical account row returned by saveProfile and closes the editor", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({
-      name: "  Vincent  ",
-      username: " vincent ",
-      email: " vincent@example.com ",
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      username: "vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
       photo: "data:image/png;base64,AA",
       banner: "data:image/png;base64,BB",
     });
@@ -375,32 +385,43 @@ describe("profile round-trip", () => {
     expect(profile.email).toBe("vincent@example.com");
     expect(profile.photo).toBe("data:image/png;base64,AA");
     expect(profile.banner).toBe("data:image/png;base64,BB");
-    expect(profile.createdAt).toBe("2024-03-14T09:21:00Z");
+    expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
     expect(profile.status).toBe("Active");
     expect(profile.editing).toBe(false);
   });
 
-  it("also moves the signed-in account name the profile header paints", () => {
+  it("also moves the signed-in account row the pill paints", () => {
     setState((state) => ({
       ...state,
       account: {
         ...state.account,
         status: "signed-in",
-        user: { id: 1, name: "John", email: "john@example.com", createdAt: 1710408060 },
+        user: {
+          id: 1,
+          name: "John",
+          email: "john@example.com",
+          createdAt: 1710408060,
+          username: "john",
+          photo: null,
+          banner: null,
+        },
       },
     }));
     openProfile();
     startProfileEdit();
-    saveProfileEdit({
-      name: " Vincent ",
-      username: "",
-      email: "",
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+      username: "vincent",
       photo: null,
       banner: null,
     });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user?.name).toBe("Vincent");
+    expect(getState().account.user?.username).toBe("vincent");
   });
 
   it("aligns the editable sketch with the account that just confirmed", () => {
@@ -409,11 +430,17 @@ describe("profile round-trip", () => {
       name: "Vincent",
       email: "vincent@example.com",
       createdAt: 1710408060,
+      username: "vincent",
+      photo: "data:image/png;base64,AA",
+      banner: "data:image/jpeg;base64,BB",
     });
 
     const profile = getState().profile;
     expect(profile.name).toBe("Vincent");
+    expect(profile.username).toBe("vincent");
     expect(profile.email).toBe("vincent@example.com");
+    expect(profile.photo).toBe("data:image/png;base64,AA");
+    expect(profile.banner).toBe("data:image/jpeg;base64,BB");
     expect(profile.createdAt).toBe("2024-03-14T09:21:00.000Z");
     expect(getState().account.status).toBe("signed-in");
   });
@@ -441,16 +468,34 @@ describe("profile round-trip", () => {
     expect(getState().account.busy).toBe(false);
   });
 
-  it("leaves the account alone when no user is signed in", () => {
+  it("leaves a signed-out account alone when the saved row lands", () => {
     openProfile();
     startProfileEdit();
-    saveProfileEdit({ name: "Vincent", username: "", email: "", photo: null, banner: null });
+    profileSaved({
+      id: 1,
+      name: "Vincent",
+      email: "vincent@example.com",
+      createdAt: 1710408060,
+      username: "vincent",
+      photo: null,
+      banner: null,
+    });
 
     expect(getState().profile.name).toBe("Vincent");
     expect(getState().account.user).toBeNull();
   });
 
   it("cancels without touching the stored identity", () => {
+    setState((state) => ({
+      ...state,
+      profile: {
+        ...state.profile,
+        name: "John",
+        username: "john",
+        email: "john@example.com",
+        createdAt: "2024-03-14T09:21:00Z",
+      },
+    }));
     openProfile();
     startProfileEdit();
     openProfilePassword();
@@ -787,5 +832,79 @@ describe("the concept folder", () => {
     openRootConfirm("/Users/me/Writing");
     cancelRootConfirm();
     expect(getState().create.rootConfirm).toBe("");
+  });
+});
+
+describe("collections and Profile navigation", () => {
+  function syncFrames() {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    return vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  }
+
+  it("returns a collection opened from Profile to Profile at the saved scroll", () => {
+    const scrollTo = syncFrames();
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(140);
+    activateDomain("movie");
+
+    openProfile();
+    expect(getState()).toMatchObject({
+      view: "profile",
+      profileReturn: "browse",
+      profileReturnScroll: 140,
+    });
+
+    scrollY.mockReturnValue(360);
+    openCollection(4);
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: 4,
+      collectionReturn: "profile",
+      profileScroll: 360,
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 0);
+
+    closeCollection();
+    expect(getState()).toMatchObject({ view: "profile", collectionId: null });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 360);
+
+    closeProfile();
+    expect(getState().view).toBe("browse");
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 140);
+  });
+
+  it("keeps My Collections as the return and scroll for a sidebar-opened shelf", () => {
+    const scrollTo = syncFrames();
+    const scrollY = vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    openFavorites();
+    scrollY.mockReturnValue(520);
+
+    openCollection(2);
+    expect(getState()).toMatchObject({
+      view: "collection",
+      collectionId: 2,
+      collectionReturn: "favorites",
+      favoritesScroll: 520,
+    });
+
+    closeCollection();
+    expect(getState()).toMatchObject({ view: "favorites", collectionId: null });
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 520);
+  });
+
+  it("opens the library destinations for the Saved and Favorites stats", () => {
+    openLibrary(false);
+    expect(getState()).toMatchObject({
+      view: "lists",
+      library: { favoritesOnly: false },
+    });
+
+    openLibrary(true);
+    expect(getState()).toMatchObject({
+      view: "lists",
+      library: { favoritesOnly: true },
+    });
   });
 });

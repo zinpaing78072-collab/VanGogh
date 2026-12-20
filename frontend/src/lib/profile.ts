@@ -1,14 +1,17 @@
 /**
  * Profile form rules and formatting.
  *
- * These are presentation helpers only: the account service (when one exists)
- * must re-run the same rules server-side. Nothing here touches storage.
+ * The backend `saveProfile` command re-runs the same rules server-side:
+ * `AccountService.validProfileName/Username/Email` pin these bounds and
+ * patterns so a direct bridge call cannot store a malformed identity. Nothing
+ * here touches storage.
  */
 
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 export const USERNAME_PATTERN = /^[a-z0-9._]{3,24}$/i;
 
 export const DISPLAY_NAME_MIN = 2;
+export const DISPLAY_NAME_MAX = 48;
 export const PASSWORD_MIN = 10;
 
 export function isValidEmail(value: string): boolean {
@@ -82,7 +85,9 @@ export function reviewPassword(value: string): PasswordReview {
 }
 
 export function displayNameProblem(value: string): string | null {
-  if (value.trim().length < DISPLAY_NAME_MIN) return "Enter at least 2 characters.";
+  const trimmed = value.trim();
+  if (trimmed.length < DISPLAY_NAME_MIN) return "Enter at least 2 characters.";
+  if (trimmed.length > DISPLAY_NAME_MAX) return "Use at most 48 characters.";
   return null;
 }
 
@@ -110,10 +115,10 @@ export function confirmationProblem(password: string, confirm: string): string |
   return null;
 }
 
-/** The ceiling for an avatar/photo data URI: one file, session only. */
+/** The ceiling for an avatar/photo data URI stored by the profile row. */
 export const IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 
-/** A cover clip is a short, muted loop, so it gets a larger session cap. */
+/** A cover clip is a short, muted loop, so it gets a larger stored cap. */
 export const VIDEO_MAX_BYTES = 8 * 1024 * 1024;
 
 /** Covers and previews tell a clip from a photo by the data URI's MIME type. */
@@ -161,7 +166,8 @@ export function readImageFile(
 
 /**
  * Read a picked cover into a data URI. A cover may be a photo or a short
- * clip; both stay in memory for this session and never reach a backend.
+ * clip; Save sends the URI to the backend profile row with the rest of the
+ * editor fields.
  */
 export function readBannerFile(
   file: File | undefined,

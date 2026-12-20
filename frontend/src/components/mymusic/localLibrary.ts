@@ -43,8 +43,6 @@ export type LocalMusicStatus =
 export interface LocalLibraryState {
   status: LocalMusicStatus;
   tracks: Track[];
-  /** Distinct parent directories, for the Folders view. */
-  folders: string[];
   baseUrl: string;
   error: string | null;
   /** A short line the add popover can show while work is in progress. */
@@ -81,7 +79,6 @@ const COVER_CONCURRENCY = 2;
 const EMPTY: LocalLibraryState = {
   status: "idle",
   tracks: [],
-  folders: [],
   baseUrl: "",
   error: null,
   progress: "",
@@ -209,7 +206,6 @@ export async function clearLocalFiles(): Promise<void> {
     publish({
       status: "ready",
       tracks: [],
-      folders: [],
       error: null,
       progress: "",
       lastScan: null,
@@ -279,7 +275,7 @@ async function hydrate(rows: LocalSong[], baseUrl: string): Promise<void> {
     const tracks = rows
       .map((row) => trackCache.get(row.uri))
       .filter((track): track is Track => track !== undefined);
-    publish({ tracks, folders: foldersOf(tracks) });
+    publish({ tracks });
   };
 
   if (unread.length > 0) {
@@ -370,7 +366,6 @@ function trackOf(row: LocalSong, baseUrl: string): Track {
     artist,
     album,
     albumArtist: row.albumArtist?.trim() || artist,
-    genre: row.genre?.trim() || "Unknown",
     year: row.year > 0 ? row.year : 0,
     duration: row.durationMs > 0 ? row.durationMs / 1000 : 0,
     path: row.uri,
@@ -389,7 +384,6 @@ function tagOf(track: Track): LocalSongTag {
     artist: track.artist,
     album: track.album,
     albumArtist: track.albumArtist ?? track.artist,
-    genre: track.genre,
     year: track.year,
     durationMs: Math.round(track.duration * 1000),
     trackNo: track.trackNo ?? 0,
@@ -434,7 +428,6 @@ async function readTrack(uri: string, baseUrl: string): Promise<TrackRead> {
         artist,
         album: common.album ?? fallback.album,
         albumArtist: common.albumArtist ?? artist,
-        genre: common.genres?.[0] ?? fallback.genre,
         year: common.year ?? 0,
         duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
         trackNo: common.trackNumber ?? 0,
@@ -457,7 +450,6 @@ function fallbackTrack(uri: string, baseUrl: string): Track {
     artist: "Unknown artist",
     album: folderName(folder) || "Unknown album",
     albumArtist: "Unknown artist",
-    genre: "Unknown",
     year: 0,
     duration: 0,
     path: uri,
@@ -510,15 +502,6 @@ function totalFrom(contentRange: string | null): number {
   if (!contentRange) return 0;
   const slash = contentRange.lastIndexOf("/");
   return slash < 0 ? 0 : Number(contentRange.slice(slash + 1)) || 0;
-}
-
-function foldersOf(tracks: readonly Track[]): string[] {
-  const folders = new Set<string>();
-  for (const track of tracks) {
-    const folder = folderOf(track.path);
-    if (folder) folders.add(folder);
-  }
-  return [...folders].sort((left, right) => left.localeCompare(right));
 }
 
 function clearCache(): void {

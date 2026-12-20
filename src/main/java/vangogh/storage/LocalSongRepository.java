@@ -16,7 +16,6 @@ import java.nio.file.Path;
 import static vangogh.db.Tables.LOCAL_ALBUM;
 import static vangogh.db.Tables.LOCAL_ARTIST;
 import static vangogh.db.Tables.LOCAL_FOLDER;
-import static vangogh.db.Tables.LOCAL_GENRE;
 import static vangogh.db.Tables.LOCAL_SONG;
 import static org.jooq.impl.DSL.name;
 import static org.jooq.impl.DSL.table;
@@ -33,10 +32,11 @@ import static org.jooq.impl.DSL.table;
  * show up until the page reads and saves that file again.
  *
  * <p>Repeated tag values live once per user in the lookup tables
- * ({@code local_artist}, {@code local_album}, {@code local_genre} and
- * {@code local_folder}); {@code local_song} stores a foreign key for each tag
- * instead of copied text. Album artist and year travel with the album, so a
- * song's album lookup owns both.
+ * ({@code local_artist}, {@code local_album} and {@code local_folder});
+ * {@code local_song} stores a foreign key for each tag instead of copied text.
+ * Album artist and year travel with the album, so a song's album lookup owns
+ * both. The genre tag is read by the page but not stored: the page browses
+ * albums only, so {@code local_genre} was dropped in V15.
  *
  * <p>{@code UNIQUE(user_id, uri)} makes importing the same folder twice
  * idempotent for one user: the second scan inserts nothing and leaves the
@@ -58,7 +58,6 @@ public final class LocalSongRepository {
             Table<Record> artist = table(name("local_artist")).as("artist");
             Table<Record> album = table(name("local_album")).as("album");
             Table<Record> albumArtist = table(name("local_artist")).as("album_artist");
-            Table<Record> genre = table(name("local_genre")).as("genre");
             Table<Record> folder = table(name("local_folder")).as("folder");
             return List.ofAll(context.select(
                             LOCAL_SONG.URI,
@@ -66,7 +65,6 @@ public final class LocalSongRepository {
                             col("artist", "name", String.class).as("artist_name"),
                             col("album", "title", String.class).as("album_title"),
                             col("album_artist", "name", String.class).as("album_artist_name"),
-                            col("genre", "name", String.class).as("genre_name"),
                             col("album", "year", Integer.class).as("album_year"),
                             LOCAL_SONG.DURATION_MS,
                             LOCAL_SONG.TRACK_NO,
@@ -80,8 +78,6 @@ public final class LocalSongRepository {
                     .leftJoin(albumArtist)
                     .on(col("album_artist", "local_artist_id", Integer.class)
                             .eq(col("album", "album_artist_id", Integer.class)))
-                    .leftJoin(genre)
-                    .on(col("genre", "local_genre_id", Integer.class).eq(LOCAL_SONG.GENRE_ID))
                     .leftJoin(folder)
                     .on(col("folder", "local_folder_id", Integer.class).eq(LOCAL_SONG.FOLDER_ID))
                     .where(LOCAL_SONG.USER_ID.eq((int) userId))
@@ -126,13 +122,11 @@ public final class LocalSongRepository {
                         ? tag.albumArtist() : tag.artist();
                 Integer albumArtistId = artistId(context, owner, albumArtistName);
                 Integer albumId = albumId(context, owner, tag.album(), albumArtistId, tag.year());
-                Integer genreId = genreId(context, owner, tag.genre());
                 Integer folderId = folderId(context, owner, folderOf(tag.uri()));
                 updated += context.update(LOCAL_SONG)
                         .set(LOCAL_SONG.TITLE, tag.title())
                         .set(LOCAL_SONG.ARTIST_ID, artistId)
                         .set(LOCAL_SONG.ALBUM_ID, albumId)
-                        .set(LOCAL_SONG.GENRE_ID, genreId)
                         .set(LOCAL_SONG.DURATION_MS, tag.durationMs())
                         .set(LOCAL_SONG.TRACK_NO, tag.trackNo())
                         .set(LOCAL_SONG.FOLDER_ID, folderId)
@@ -212,23 +206,6 @@ public final class LocalSongRepository {
                 .fetchOne(LOCAL_ALBUM.LOCAL_ALBUM_ID);
     }
 
-    private static Integer genreId(DSLContext context, int userId, String name) {
-        if (name == null) {
-            return null;
-        }
-        context.insertInto(LOCAL_GENRE)
-                .set(LOCAL_GENRE.USER_ID, userId)
-                .set(LOCAL_GENRE.NAME, name)
-                .onConflict(LOCAL_GENRE.USER_ID, LOCAL_GENRE.NAME)
-                .doNothing()
-                .execute();
-        return context.select(LOCAL_GENRE.LOCAL_GENRE_ID)
-                .from(LOCAL_GENRE)
-                .where(LOCAL_GENRE.USER_ID.eq(userId))
-                .and(LOCAL_GENRE.NAME.eq(name))
-                .fetchOne(LOCAL_GENRE.LOCAL_GENRE_ID);
-    }
-
     private static Integer folderId(DSLContext context, int userId, String path) {
         context.insertInto(LOCAL_FOLDER)
                 .set(LOCAL_FOLDER.USER_ID, userId)
@@ -252,7 +229,6 @@ public final class LocalSongRepository {
                 record.get("artist_name", String.class),
                 record.get("album_title", String.class),
                 record.get("album_artist_name", String.class),
-                record.get("genre_name", String.class),
                 number(record.get("album_year", Integer.class)),
                 number(record.get(LOCAL_SONG.DURATION_MS)),
                 number(record.get(LOCAL_SONG.TRACK_NO)),

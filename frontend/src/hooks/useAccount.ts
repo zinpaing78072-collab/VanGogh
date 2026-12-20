@@ -269,6 +269,9 @@ export function devBypass(): void {
     name: "Dev",
     email: "dev@localhost",
     createdAt: Math.floor(Date.now() / 1000),
+    username: "dev",
+    photo: null,
+    banner: null,
   });
 }
 

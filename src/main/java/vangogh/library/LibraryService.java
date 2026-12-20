@@ -252,7 +252,8 @@ public final class LibraryService implements AutoCloseable {
                 entry.progress(),
                 entry.note() == null ? "" : entry.note(),
                 Instant.ofEpochSecond(entry.savedAt()).toString(),
-                collectionIds);
+                collectionIds,
+                entry.savedId());
     }
 
     /** Which shelves hold one saved row, in the shelves' own order. */

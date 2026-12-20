@@ -146,7 +146,7 @@ class LocalMusicServiceTest {
 
         Either<?, Integer> saved = service.saveTags(java.util.List.of(new LocalSongTags(
                 song.toString(), "Track One", "The Artist", "The Album",
-                "The Album Artist", "Rock", 1999, 215_000, 3)));
+                "The Album Artist", 1999, 215_000, 3)));
         assertTrue(saved.isRight(), () -> "save failed: " + saved);
         assertEquals(1, saved.get().intValue());
 
@@ -156,7 +156,6 @@ class LocalMusicServiceTest {
         assertEquals("The Artist", after.artist());
         assertEquals("The Album", after.album());
         assertEquals("The Album Artist", after.albumArtist());
-        assertEquals("Rock", after.genre());
         assertEquals(1999, after.year());
         assertEquals(215_000, after.durationMs());
         assertEquals(3, after.trackNo());

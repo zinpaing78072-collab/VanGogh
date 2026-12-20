@@ -707,7 +707,7 @@ kbd {
 }
 .track-header, .track-row {
   display: grid;
-  grid-template-columns: 52px minmax(180px, 1fr) 120px 78px 58px 88px 44px 44px;
+  grid-template-columns: 52px minmax(180px, 1fr) 120px 58px 88px 44px 44px;
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
@@ -812,40 +812,6 @@ kbd {
 .group-name { font-size: 13.5px; font-weight: 650; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .group-meta { color: var(--text-muted); font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.folder-list { display: flex; flex-direction: column; gap: 8px; }
-.folder-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  cursor: pointer;
-  min-width: 0;
-}
-.folder-card:hover { border-color: var(--border-strong); }
-.folder-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 38px;
-  height: 38px;
-  flex: 0 0 38px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--panel-inset);
-  color: var(--accent);
-  font-size: 17px;
-}
-.folder-main { flex: 1; min-width: 0; }
-.folder-name { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.folder-path {
-  font-family: var(--mono);
-  font-size: 10.5px;
-  color: var(--text-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.folder-count { flex: 0 0 auto; font-family: var(--mono); font-size: 10.5px; color: var(--text-muted); }
 
                                                                               
 
@@ -1073,8 +1039,8 @@ kbd {
                                                                               
 
 @media (max-width: 1180px) {
-  .track-header, .track-row { grid-template-columns: 48px minmax(140px, 1fr) 110px 70px 84px 40px 40px; }
-  .track-header span:nth-child(5), .track-row .track-year { display: none; }
+  .track-header, .track-row { grid-template-columns: 48px minmax(140px, 1fr) 110px 84px 40px 40px; }
+  .track-header span:nth-child(4), .track-row .track-year { display: none; }
   .dash-body { grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.9fr); }
 }
 
@@ -1088,8 +1054,7 @@ kbd {
   .view { padding: 16px 16px 8px; }
   .track-header, .track-row { grid-template-columns: 44px minmax(120px, 1fr) 76px 40px 40px; }
   .track-header span:nth-child(3), .track-row .track-album,
-  .track-header span:nth-child(4), .track-row .track-genre,
-  .track-header span:nth-child(5), .track-row .track-year { display: none; }
+  .track-header span:nth-child(4), .track-row .track-year { display: none; }
   .dash-head { flex-direction: column; align-items: flex-start; gap: 12px; padding-bottom: 18px; }
   .dash-greeting { font-size: 26px; }
   .dash-body { grid-template-columns: 1fr; }

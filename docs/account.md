@@ -13,7 +13,8 @@ six-digit code mailed over **SMTP**. The same transport covers a local Mailpit
 sink, a consumer mailbox with an app password and any relay, so there is no API
 key to hold and no second provider to wire.
 
-This slice ships signup, sign-in and sign-out; password reset is slice 4.
+This slice ships signup, sign-in, sign-out and profile editing (identity, photo
+and cover banner persisted on the account row); password reset is slice 4.
 
 ## Quick start
 
@@ -84,8 +85,11 @@ accepted, 1 refused, 2 network or TLS, 3 missing keys.
 
 The page sends name, email and password to `requestSignUp`; the service mails a
 code and parks the pending signup in memory. `VerifyCodeView` posts the six
-digits back, and `confirmSignUp` claims the profile row, writes the session and
-answers with the profile.
+digits back, and `confirmSignUp` claims the profile row, derives a username,
+writes the session and answers with the profile. The username is the display
+name lowercased with invalid runs collapsed to `.` (3–24 characters), else the
+email local part, else `user<row id>`; for example `Ada Lovelace` becomes
+`ada.lovelace`.
 
 The code rules are constants in `OtpCode`:
 
@@ -157,9 +161,13 @@ Do not hand-edit the row.
 All persisted account state is in `~/.van-gogh/vangogh.db` (one SQLite file,
 WAL mode), migrated by Flyway from `db/migration`:
 
-- `user` — one seeded row with `id = 1`. Signup claims it: `email`,
-  `name` and `password_hash` are written once, and a partial unique index on
-  `email` enforces one account per address.
+- `user` — one seeded row with `id = 1`. Signup claims it: `email`, `name`,
+  `password_hash` and `username` are written once, and a partial unique index on
+  `email` enforces one account per address. `V15__profile.sql` appends
+  `username`, `photo` and `banner`; claimed rows migrated from older databases
+  are backfilled with `user<id>`, while the unclaimed seed row stays null until
+  signup. `photo` and `banner` store the page's `data:` URIs (images up to 2 MB,
+  cover clips up to 8 MB) as text.
 - `password_reset` — one row per mailed code: the HMAC hash, `created_at`,
   `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a *live
   signup code* exists only while `user.email IS NULL`, and slice 4 will reuse it
@@ -190,9 +198,34 @@ What the two flows promise:
   and password hash), so the gate starts signup again; the next send supersedes
   the old code.
 
-Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`),
+Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`) and
 change-password wired to the stored hash (the profile dialog's password step is
-still a local mock), and editing the email. Slice 4 adds password reset.
+still a local mock). Slice 4 adds password reset.
+
+## Editing the profile
+
+Edit Profile saves through `saveProfile` with
+`{ name, username, email, photo, banner }`. The command is synchronous on the
+UI thread and answers an `AccountReply` whose `account` is the updated
+`AccountView`; the page refreshes the profile and signed-in account from that
+reply rather than optimistically rewriting session state. An open `session` on
+a claimed row is required, otherwise the reply is `you are not signed in`.
+
+The page validates first, and `AccountService.saveProfile` enforces the same
+rules server-side so a direct bridge call cannot store a malformed identity or
+oversized media:
+
+| Field | Rule | Error text |
+|---|---|---|
+| `name` | trimmed, 2–48 characters | `name: enter at least 2 characters` / `name: use at most 48 characters` |
+| `username` | trimmed, `^[A-Za-z0-9._]{3,24}$` | `username: use 3-24 letters, numbers, dots or underscores` |
+| `email` | trimmed and lowercased, max 254, valid `local@domain.tld` shape | `email: enter a valid email address` |
+| `photo` | blank clears to null; otherwise a base64 `data:image/…` URI decoding to at most 2 MiB | `photo: choose an image file` / `photo: the file is not valid base64` / `photo: the image must be under 2 MB` |
+| `banner` | blank clears to null; otherwise a base64 `data:image/…` URI up to 2 MiB or `data:video/…` URI up to 8 MiB | `banner: choose an image or video file` / `banner: the clip must be under 8 MB` |
+
+Any failure matches `FetchError.uiMessage` (`field: reason`), leaves the row
+untouched, and is shown in the editor's alert line while the dialog stays open.
+A successful save closes the editor and shows `Profile updated.`
 
 ## Development bypass
 

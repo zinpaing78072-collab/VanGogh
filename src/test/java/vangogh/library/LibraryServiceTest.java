@@ -1,11 +1,13 @@
 package vangogh.library;
 
 import io.vavr.control.Either;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import vangogh.storage.model.Poster;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,8 +22,23 @@ class LibraryServiceTest {
     @TempDir
     Path temp;
 
+    private final List<LibraryService> opened = new ArrayList<>();
+
+    /** Close SQLite handles before JUnit removes the temp directory on Windows. */
+    @AfterEach
+    void closeLibraries() {
+        opened.forEach(LibraryService::close);
+        opened.clear();
+    }
+
+    private LibraryService open(Path db, boolean seed) {
+        LibraryService library = new LibraryService(db, seed);
+        opened.add(library);
+        return library;
+    }
+
     private LibraryService library() {
-        return new LibraryService(temp.resolve("library.db"), false);
+        return open(temp.resolve("library.db"), false);
     }
 
     private static <T> T ok(Either<?, T> result) {
@@ -232,7 +249,7 @@ class LibraryServiceTest {
     @Test
     void theSampleLibrarySeedsAnEmptyQueueOnce() {
         Path db = temp.resolve("seeded.db");
-        LibraryService first = new LibraryService(db, true);
+        LibraryService first = open(db, true);
 
         List<LibraryItem> seeded = ok(first.load());
         assertFalse(seeded.isEmpty());
@@ -251,14 +268,14 @@ class LibraryServiceTest {
         int afterRemoval = ok(first.load()).size();
 
         // A second open must not re-seed (the user removed a row on purpose).
-        LibraryService second = new LibraryService(db, true);
+        LibraryService second = open(db, true);
         assertEquals(afterRemoval, ok(second.load()).size());
         assertFalse(ok(second.load()).stream().anyMatch(item -> item.id().equals("27205")));
     }
 
     @Test
     void theSampleLibrarySeedsItsBundledPosters() {
-        LibraryService library = new LibraryService(temp.resolve("seeded-posters.db"), true);
+        LibraryService library = open(temp.resolve("seeded-posters.db"), true);
 
         for (LibraryItem item : ok(library.load())) {
             if (!item.artUrl().isBlank()) {
@@ -313,7 +330,10 @@ class LibraryServiceTest {
 
         ok(library.setCollectionMember(shelfId, "movie:1", true, NOW));
 
-        LibraryItem item = ok(library.load()).get(0);
+        LibrarySnapshot page = ok(library.snapshot());
+        LibraryItem item = page.items().get(0);
+        assertTrue(item.savedId() > 0);
+        assertEquals(java.util.List.of(item.savedId()), page.collections().get(0).memberIds());
         assertEquals(java.util.List.of(shelfId), item.collectionIds());
     }
 
@@ -399,7 +419,7 @@ class LibraryServiceTest {
     @Test
     void theSampleShelvesSeedOnceWithMembers() {
         Path db = temp.resolve("shelved.db");
-        LibraryService first = new LibraryService(db, true);
+        LibraryService first = open(db, true);
 
         LibrarySnapshot page = ok(first.snapshot());
         assertEquals(4, page.collections().size());
@@ -409,7 +429,7 @@ class LibraryServiceTest {
         // A second open never resurrects a removed membership.
         long noir = page.collections().get(0).id();
         ok(first.setCollectionMember(noir, "movie:27205", false, NOW));
-        LibraryService second = new LibraryService(db, true);
+        LibraryService second = open(db, true);
         LibraryItem inception = ok(second.snapshot()).items().stream()
                 .filter(item -> item.id().equals("27205"))
                 .findFirst()

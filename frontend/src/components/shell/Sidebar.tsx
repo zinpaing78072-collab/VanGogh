@@ -8,7 +8,7 @@ interface SidebarProps {
   onToggle: () => void;
   activeDomain: DomainKey;
   view: ViewKind;
-  /** Home is the visible page (including one of its details). */
+  /** Home is the visible page; a detail page highlights its own form instead. */
   homeActive: boolean;
   onHome: () => void;
   onSelect: (domain: DomainKey) => void;

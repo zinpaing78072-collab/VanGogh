@@ -9,7 +9,6 @@ function track(id: string, duration: number): Track {
     title: id,
     artist: "Artist",
     album: "Album",
-    genre: "Genre",
     year: 2024,
     duration,
     path: "",
