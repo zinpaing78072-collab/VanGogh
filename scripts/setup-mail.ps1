@@ -19,7 +19,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "Create or revoke app passwords at https://myaccount.google.com/apppasswords"
+Write-Host "Create or revoke app passwords at "
 Write-Host ""
 
 if (-not $User) {
@@ -43,6 +43,11 @@ $Password = ($Password -replace '\s', '')
 
 if (-not $User -or -not $Password) {
     Write-Error "Need both the address and the app password - nothing written."
+    exit 1
+}
+
+if ($User -notmatch '@') {
+    Write-Error "That does not look like an email address: $User"
     exit 1
 }
 

@@ -11,7 +11,6 @@ import type { Track } from "../../lib/music";
 interface DemoAlbum {
   album: string;
   artist: string;
-  genre: string;
   year: number;
   titles: string[];
 }
@@ -20,7 +19,6 @@ const ALBUMS: DemoAlbum[] = [
   {
     album: "Afterimage",
     artist: "Kairo Signal",
-    genre: "Synthwave",
     year: 2024,
     titles: [
       "Neon Rain",
@@ -40,7 +38,6 @@ const ALBUMS: DemoAlbum[] = [
   {
     album: "Low Tide Theory",
     artist: "Paper Meridian",
-    genre: "Ambient",
     year: 2023,
     titles: [
       "Slow Orbit",
@@ -60,7 +57,6 @@ const ALBUMS: DemoAlbum[] = [
   {
     album: "Room Tone",
     artist: "Vale & Ash",
-    genre: "Indie Folk",
     year: 2022,
     titles: [
       "Room Tone",
@@ -80,7 +76,6 @@ const ALBUMS: DemoAlbum[] = [
   {
     album: "Signal Garden",
     artist: "Juniper Static",
-    genre: "Dream Pop",
     year: 2025,
     titles: [
       "Signal Garden",
@@ -100,7 +95,6 @@ const ALBUMS: DemoAlbum[] = [
   {
     album: "Copper Skies",
     artist: "Miro Vale",
-    genre: "Jazz",
     year: 2021,
     titles: [
       "Copper Skies",
@@ -125,7 +119,6 @@ export const DEMO_TRACKS: Track[] = ALBUMS.flatMap((album, albumIndex) =>
     title,
     artist: album.artist,
     album: album.album,
-    genre: album.genre,
     year: album.year,
     // Deterministic, 2:30ΓÇô5:19, so the list and the dock show realistic times.
     duration: 150 + ((albumIndex * 37 + trackIndex * 23) % 170),

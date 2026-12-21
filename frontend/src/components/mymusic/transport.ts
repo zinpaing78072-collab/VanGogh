@@ -1,6 +1,8 @@
 import { useSyncExternalStore } from "react";
 import { Howl, Howler } from "howler";
 import { tapMediaElement } from "./audioGraph";
+import { applyStoredEq } from "./equalizer";
+import { readMusicPrefs, writeMusicPrefs } from "./musicPrefs";
 import type { Track } from "../../lib/music";
 
 /**
@@ -51,6 +53,17 @@ export interface Transport {
 }
 
 const TICK_MS = 250;
+
+/**
+ * Howler's mobile unlock runs `Howler.unload()` when the WebView's output is
+ * not 44.1 kHz, closing the AudioContext and building a new one. The shared
+ * analyser/EQ chain and every media-element tap in `audioGraph.ts` belong to
+ * the old context, so the next track load failed while connecting nodes across
+ * two contexts and playback stopped. The desktop app starts playback from a
+ * real click and resumes the context itself (see `play` and `onload` below),
+ * so turn the unlock dance off before the first sound is created.
+ */
+Howler.autoUnlock = false;
 
 /**
  * Howler creates its streaming `<audio>` elements from a pool. A media element
@@ -139,8 +152,14 @@ const INITIAL: TransportSnapshot = {
   error: null,
 };
 
+/** A fresh transport opens at the volume and speed stored by the last session. */
+function initialSnapshot(): TransportSnapshot {
+  const prefs = readMusicPrefs();
+  return { ...INITIAL, volume: prefs.volume, rate: prefs.rate };
+}
+
 export function createTimerTransport(): Transport {
-  let snapshot: TransportSnapshot = { ...INITIAL };
+  let snapshot: TransportSnapshot = initialSnapshot();
   const listeners = new Set<() => void>();
   let timer: number | null = null;
 
@@ -201,10 +220,14 @@ export function createTimerTransport(): Transport {
       emit({ seconds: target, ended, ...(ended ? { playing: false } : {}) });
     },
     setVolume(volume) {
-      emit({ volume: clamp(Number(volume) || 0, 0, 1) });
+      const next = clamp(Number(volume) || 0, 0, 1);
+      writeMusicPrefs({ volume: next });
+      emit({ volume: next });
     },
     setRate(rate) {
-      emit({ rate: clamp(Number(rate) || 1, 0.5, 2) });
+      const next = clamp(Number(rate) || 1, 0.5, 2);
+      writeMusicPrefs({ rate: next });
+      emit({ rate: next });
     },
     setMuted(muted) {
       emit({ muted: Boolean(muted) });
@@ -237,7 +260,7 @@ export function createTimerTransport(): Transport {
  * before the next loads so a seek never mixes two sources.
  */
 export function createAudioTransport(): Transport {
-  let snapshot: TransportSnapshot = { ...INITIAL };
+  let snapshot: TransportSnapshot = initialSnapshot();
   const listeners = new Set<() => void>();
   let sound: Howl | null = null;
   let ticker: number | null = null;
@@ -312,6 +335,7 @@ export function createAudioTransport(): Transport {
   const loadSound = (track: Track, html5: boolean): void => {
     const myGeneration = generation;
     const ext = extensionOf(track.path || track.src || "");
+    applyStoredEq();
     const next = new Howl({
       src: [track.src as string],
       // The loopback URL ends in &path=..., so Howler cannot infer a format
@@ -437,11 +461,13 @@ export function createAudioTransport(): Transport {
     },
     setVolume(volume) {
       const next = clamp(Number(volume) || 0, 0, 1);
+      writeMusicPrefs({ volume: next });
       emit({ volume: next });
       sound?.volume(snapshot.muted ? 0 : next);
     },
     setRate(rate) {
       const next = clamp(Number(rate) || 1, 0.5, 2);
+      writeMusicPrefs({ rate: next });
       emit({ rate: next });
       sound?.rate(next);
     },

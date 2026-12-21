@@ -1,0 +1,3672 @@
+<!doctype html>
+<html lang="en" data-theme="starry">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>Sign in · VANGOGH</title>
+  <!--
+    Standalone, high-fidelity prototype of the VANGOGH authentication
+    experience: login, registration, the four-step password recovery flow, a
+    mocked Google account chooser, validation, loading states and hash-based
+    navigation between screens.
+
+    No build step, no dependencies, no network: open this file in a browser.
+    Every colour is a role token so the screen can follow a future theme sheet.
+    The design language is the app's Starry Night skin: midnight navy glass,
+    muted gold, electric blue, and a painted night sky.
+  -->
+  <style>
+    /* ------------------------------------------------------------- tokens */
+    :root {
+      color-scheme: dark;
+
+      --bg-deep: #060c16;
+      --bg: #0b1524;
+      --bg-raised: #101c2d;
+
+      --ink: #f5f9ff;
+      --ink-soft: #c6d8ea;
+      --ink-muted: #7fa6c9;
+      --ink-dim: #5d7e9c;
+
+      --gold: #d8a931;
+      --gold-bright: #f4d35e;
+      --gold-pale: #fbe8a6;
+      --gold-a05: rgba(216, 169, 49, 0.05);
+      --gold-a08: rgba(216, 169, 49, 0.08);
+      --gold-a12: rgba(216, 169, 49, 0.12);
+      --gold-a22: rgba(216, 169, 49, 0.22);
+      --gold-a35: rgba(244, 211, 94, 0.35);
+      --gold-a55: rgba(244, 211, 94, 0.55);
+      --gold-a65: rgba(244, 211, 94, 0.65);
+
+      --blue: #5b8fd6;
+      --blue-soft: #8fb9e6;
+      --cyan: #7edcec;
+      --cyan-a14: rgba(126, 220, 236, 0.14);
+
+      --line: rgba(127, 166, 201, 0.22);
+      --line-soft: rgba(127, 166, 201, 0.14);
+      --line-strong: rgba(127, 166, 201, 0.4);
+
+      --danger: #ffb3c2;
+      --danger-line: rgba(255, 120, 150, 0.42);
+      --danger-bg: rgba(255, 90, 120, 0.09);
+      --success: #8ce8bd;
+      --success-line: rgba(110, 230, 175, 0.32);
+      --success-bg: rgba(70, 200, 140, 0.09);
+
+      --card-bg: linear-gradient(158deg, rgba(29, 47, 74, 0.66) 0%, rgba(13, 24, 41, 0.78) 58%, rgba(9, 17, 30, 0.84) 100%);
+      --card-border: rgba(166, 195, 224, 0.17);
+      --card-shadow:
+        0 48px 110px -42px rgba(1, 4, 10, 0.95),
+        0 18px 44px -30px rgba(1, 4, 10, 0.9),
+        0 0 0 1px rgba(127, 166, 201, 0.05) inset,
+        0 1px 0 rgba(255, 255, 255, 0.07) inset;
+      --blur: blur(26px) saturate(1.28);
+
+      --field-bg: rgba(7, 14, 25, 0.62);
+      --field-bg-focus: rgba(6, 12, 22, 0.84);
+      --field-border: rgba(127, 166, 201, 0.25);
+      --placeholder: rgba(127, 166, 201, 0.58);
+
+      --radius-card: 22px;
+      --radius-field: 11px;
+      --radius-pill: 999px;
+
+      --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+      --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+
+      --ease-out: cubic-bezier(0.22, 0.72, 0.24, 1);
+      --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+    }
+
+    /* --------------------------------------------------------------- base */
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      min-height: 100%;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--bg-deep);
+      color: var(--ink);
+      font-family: var(--font);
+      font-size: 15px;
+      line-height: 1.5;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    ::selection {
+      background: var(--gold-a35);
+      color: #fff;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    button,
+    input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    svg {
+      display: block;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--gold-a55);
+      outline-offset: 3px;
+    }
+
+    /* ---------------------------------------------------------- the stage */
+    .stage {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+      background:
+        radial-gradient(1100px 760px at 10% 8%, rgba(35, 76, 124, 0.34), transparent 62%),
+        radial-gradient(900px 640px at 82% 12%, rgba(40, 96, 154, 0.14), transparent 66%),
+        radial-gradient(1000px 800px at 60% 108%, rgba(24, 54, 92, 0.26), transparent 64%),
+        linear-gradient(180deg, #0a1526 0%, #081120 46%, #060c16 100%);
+    }
+
+    #stars {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      opacity: 0.9;
+    }
+
+    .nebula {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      will-change: transform;
+    }
+
+    .nebula-gold {
+      width: 56vw;
+      height: 56vw;
+      left: -16vw;
+      bottom: -24vw;
+      background: radial-gradient(circle, rgba(216, 169, 49, 0.19), transparent 68%);
+      animation: nebula-a 46s ease-in-out infinite alternate;
+    }
+
+    .nebula-blue {
+      width: 64vw;
+      height: 64vw;
+      right: -20vw;
+      top: -24vw;
+      background: radial-gradient(circle, rgba(70, 140, 210, 0.24), transparent 66%);
+      animation: nebula-b 54s ease-in-out infinite alternate;
+    }
+
+    .nebula-cyan {
+      width: 36vw;
+      height: 36vw;
+      right: 18vw;
+      bottom: -14vw;
+      background: radial-gradient(circle, rgba(90, 210, 230, 0.1), transparent 70%);
+      animation: nebula-c 40s ease-in-out infinite alternate;
+    }
+
+    .grain {
+      position: absolute;
+      inset: -40%;
+      background-image: url("data:image/svg+xml;utf8,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='240'%20height='240'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.9'%20numOctaves='2'%20stitchTiles='stitch'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='100%25'%20height='100%25'%20filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 240px 240px;
+      opacity: 0.05;
+      mix-blend-mode: overlay;
+    }
+
+    .vignette {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(120% 92% at 50% 42%, transparent 38%, rgba(3, 7, 14, 0.58) 100%),
+        linear-gradient(90deg, rgba(3, 8, 15, 0.16) 0%, rgba(3, 8, 15, 0) 42%, rgba(3, 8, 15, 0.38) 100%);
+    }
+
+    @keyframes nebula-a {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(5vw, -3vw, 0) scale(1.12); }
+    }
+
+    @keyframes nebula-b {
+      from { transform: translate3d(0, 0, 0) scale(1.04); }
+      to { transform: translate3d(-4vw, 4vw, 0) scale(0.94); }
+    }
+
+    @keyframes nebula-c {
+      from { transform: translate3d(0, 0, 0) scale(1); }
+      to { transform: translate3d(-3vw, -4vw, 0) scale(1.1); }
+    }
+
+    /* ------------------------------------------------------------- layout */
+    .auth {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.06fr) minmax(470px, 0.94fr);
+      min-height: 100vh;
+    }
+
+    /* ------------------------------------------------------- brand column */
+    .brand-panel {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      padding: clamp(34px, 3.4vw, 58px) clamp(40px, 5.2vw, 86px) clamp(34px, 3.6vw, 58px);
+      overflow: hidden;
+    }
+
+    .brand-panel::after {
+      content: "";
+      position: absolute;
+      top: 12%;
+      bottom: 12%;
+      right: 0;
+      width: 1px;
+      background: linear-gradient(180deg, transparent, rgba(127, 166, 201, 0.2) 22%, rgba(127, 166, 201, 0.2) 78%, transparent);
+    }
+
+    .night-art {
+      position: absolute;
+      right: -12%;
+      top: 2%;
+      width: min(88%, 820px);
+      height: auto;
+      opacity: 0.86;
+      z-index: 0;
+      transform: translate3d(var(--shift-x, 0px), var(--shift-y, 0px), 0);
+      transition: transform 1.4s var(--ease-out);
+      -webkit-mask-image: radial-gradient(closest-side at 54% 46%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
+      mask-image: radial-gradient(closest-side at 54% 46%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%);
+    }
+
+    .night-art .orbit {
+      transform-origin: 590px 170px;
+      animation: orbit 160s linear infinite;
+    }
+
+    @keyframes orbit {
+      to { transform: rotate(360deg); }
+    }
+
+    .brand-head,
+    .brand-center {
+      position: relative;
+      z-index: 1;
+    }
+
+    .brand-center {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: clamp(48px, 7vh, 92px) 0 clamp(24px, 4vh, 48px);
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 13px;
+      width: fit-content;
+      text-decoration: none;
+      color: var(--ink);
+      border-radius: 8px;
+    }
+
+    .logo-mark {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 46px;
+      height: 46px;
+      color: var(--gold-bright);
+      filter: drop-shadow(0 0 12px rgba(244, 211, 94, 0.35));
+      transition: filter 0.35s ease, transform 0.35s var(--ease-spring);
+    }
+
+    .logo:hover .logo-mark {
+      filter: drop-shadow(0 0 20px rgba(244, 211, 94, 0.6));
+      transform: rotate(-6deg) scale(1.04);
+    }
+
+    .logo-mark svg {
+      width: 46px;
+      height: 46px;
+    }
+
+    .logo-word {
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.34em;
+      line-height: 1;
+      color: #f8fbff;
+      text-shadow: 0 0 24px rgba(127, 166, 201, 0.25);
+    }
+
+    .logo-word small {
+      display: block;
+      margin-top: 7px;
+      font-size: 8.5px;
+      font-weight: 500;
+      letter-spacing: 0.28em;
+      color: var(--ink-muted);
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.26em;
+      text-transform: uppercase;
+      color: var(--gold-pale);
+      opacity: 0.9;
+    }
+
+    .eyebrow-line {
+      width: 34px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--gold-a65));
+    }
+
+    .hero {
+      margin-top: 22px;
+      max-width: 12ch;
+      font-family: var(--font-display);
+      font-size: clamp(46px, 4.3vw, 74px);
+      font-weight: 300;
+      line-height: 1.015;
+      letter-spacing: -0.038em;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+
+    .hero-accent {
+      display: inline-block;
+      font-weight: 600;
+      background: linear-gradient(104deg, #fff3c4 0%, #f4d35e 34%, #e2b63f 66%, #d8a931 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 0 30px rgba(244, 211, 94, 0.16));
+    }
+
+    .hero-sub {
+      margin-top: 24px;
+      max-width: 44ch;
+      font-size: clamp(15px, 1.05vw, 17px);
+      line-height: 1.7;
+      color: var(--ink-soft);
+      text-shadow: 0 1px 20px rgba(6, 12, 22, 0.6);
+    }
+
+    .tagline {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      width: fit-content;
+      margin-top: 28px;
+      padding: 8px 15px 8px 12px;
+      border: 1px solid var(--gold-a22);
+      border-radius: var(--radius-pill);
+      background: rgba(216, 169, 49, 0.055);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 34px -12px rgba(244, 211, 94, 0.4);
+      color: #ebd9a1;
+      font-size: 12.5px;
+      letter-spacing: 0.035em;
+    }
+
+    .tagline svg {
+      width: 14px;
+      height: 14px;
+      color: var(--gold-bright);
+      filter: drop-shadow(0 0 6px var(--gold-a55));
+    }
+
+    .domains {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 30px;
+    }
+
+    .domain {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border: 1px solid var(--line-soft);
+      border-radius: var(--radius-pill);
+      background: rgba(9, 18, 32, 0.36);
+      color: var(--ink-soft);
+      font-size: 11.5px;
+      letter-spacing: 0.025em;
+      backdrop-filter: blur(6px);
+    }
+
+    .domain svg {
+      width: 14px;
+      height: 14px;
+      color: var(--ink-muted);
+    }
+
+    .brand-foot {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: var(--ink-dim);
+    }
+
+    .brand-foot::before {
+      content: "";
+      width: 26px;
+      height: 1px;
+      background: var(--gold-a35);
+    }
+
+    /* -------------------------------------------------------- form column */
+    .form-panel {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(40px, 5vh, 64px) clamp(32px, 4.6vw, 76px);
+    }
+
+    .form-panel::before {
+      content: "";
+      position: absolute;
+      width: min(60%, 520px);
+      aspect-ratio: 1;
+      right: 8%;
+      top: 12%;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(216, 169, 49, 0.1), transparent 66%);
+      filter: blur(30px);
+      pointer-events: none;
+    }
+
+    .form-panel::after {
+      content: "";
+      position: absolute;
+      left: -6%;
+      bottom: 2%;
+      width: min(48%, 440px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(70, 140, 210, 0.11), transparent 70%);
+      filter: blur(34px);
+      pointer-events: none;
+    }
+
+    .form-shell {
+      position: relative;
+      width: 100%;
+      max-width: 468px;
+      animation: shell-in 0.9s var(--ease-out) 0.12s both;
+    }
+
+    @keyframes shell-in {
+      from { opacity: 0; transform: translateY(18px) scale(0.985); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .card {
+      position: relative;
+      border: 1px solid var(--card-border);
+      border-radius: var(--radius-card);
+      background: var(--card-bg);
+      box-shadow: var(--card-shadow), 0 0 90px -46px rgba(244, 211, 94, 0.5);
+      backdrop-filter: var(--blur);
+      -webkit-backdrop-filter: var(--blur);
+      transition: border-color 0.45s ease, box-shadow 0.45s ease;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      top: -1px;
+      left: 13%;
+      right: 13%;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(244, 211, 94, 0.6), rgba(126, 220, 236, 0.3), transparent);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .card:focus-within {
+      border-color: rgba(244, 211, 94, 0.24);
+      box-shadow: var(--card-shadow), 0 0 90px -38px rgba(244, 211, 94, 0.55);
+    }
+
+    .card-inner {
+      padding: clamp(28px, 2.5vw, 38px) clamp(24px, 2.4vw, 38px) clamp(24px, 2.1vw, 32px);
+    }
+
+    .card-body {
+      position: relative;
+      overflow: hidden;
+      transition: height 0.36s var(--ease-out);
+    }
+
+    .screen {
+      position: relative;
+      opacity: 1;
+      transform: none;
+      transition: opacity 0.3s ease, transform 0.34s var(--ease-out);
+    }
+
+    .screen[hidden] {
+      display: none !important;
+    }
+
+    .screen.is-out {
+      opacity: 0;
+      transform: translateX(calc(var(--enter-x, 15px) * -0.6));
+      transition-duration: 0.14s;
+    }
+
+    .screen.is-in {
+      opacity: 0;
+      transform: translateX(var(--enter-x, 15px));
+    }
+
+    .screen.is-center {
+      text-align: center;
+    }
+
+    .screen-head h2 {
+      font-family: var(--font-display);
+      font-size: clamp(26px, 1.9vw, 31px);
+      font-weight: 600;
+      line-height: 1.16;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+
+    .screen-head p {
+      margin-top: 8px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--ink-muted);
+    }
+
+    .screen-head p strong {
+      color: var(--ink-soft);
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    .screen-head.is-centered {
+      text-align: center;
+    }
+
+    .screen-head.is-centered p {
+      margin-inline: auto;
+      max-width: 34ch;
+    }
+
+    .card-foot {
+      display: flex;
+      justify-content: center;
+      margin-top: 18px;
+      font-size: 11.5px;
+      letter-spacing: 0.025em;
+      color: var(--ink-dim);
+    }
+
+    /* ----------------------------------------------------------- form bits */
+    form {
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+
+    .screen-head + .alert {
+      margin-top: 18px;
+    }
+
+    .screen-head + form {
+      margin-top: 24px;
+    }
+
+    .screen-head + .state-icon {
+      margin-top: 4px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .field-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 7px;
+    }
+
+    .field label,
+    .field-top label {
+      font-size: 12.5px;
+      font-weight: 600;
+      letter-spacing: 0.015em;
+      color: var(--ink-soft);
+    }
+
+    .field > label {
+      margin-bottom: 7px;
+    }
+
+    .input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-width: 0;
+    }
+
+    .input-wrap input {
+      width: 100%;
+      height: 50px;
+      padding: 0 16px 0 45px;
+      border: 1px solid var(--field-border);
+      border-radius: var(--radius-field);
+      background: var(--field-bg);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+      color: var(--ink);
+      font-size: 14.5px;
+      letter-spacing: 0.005em;
+      transition:
+        border-color 0.24s ease,
+        box-shadow 0.24s ease,
+        background-color 0.24s ease;
+    }
+
+    .input-wrap.has-toggle input {
+      padding-right: 50px;
+    }
+
+    .input-wrap input::placeholder {
+      color: var(--placeholder);
+    }
+
+    .input-wrap input:hover {
+      border-color: rgba(127, 166, 201, 0.36);
+    }
+
+    .input-wrap input:focus {
+      outline: none;
+      border-color: rgba(244, 211, 94, 0.55);
+      background: var(--field-bg-focus);
+      box-shadow:
+        0 0 0 3px rgba(244, 211, 94, 0.1),
+        0 0 26px -8px rgba(244, 211, 94, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.035);
+    }
+
+    .input-wrap input:-webkit-autofill {
+      -webkit-text-fill-color: var(--ink);
+      -webkit-box-shadow: 0 0 0 1000px #0a1422 inset;
+      caret-color: var(--ink);
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 15px;
+      width: 18px;
+      height: 18px;
+      color: var(--ink-muted);
+      pointer-events: none;
+      transition: color 0.24s ease;
+    }
+
+    .input-wrap:focus-within .input-icon {
+      color: var(--gold-bright);
+    }
+
+    .field.is-invalid .input-wrap input {
+      border-color: var(--danger-line);
+    }
+
+    .field.is-invalid .input-wrap input:focus {
+      box-shadow: 0 0 0 3px rgba(255, 120, 150, 0.11);
+    }
+
+    .field.is-invalid .input-icon {
+      color: var(--danger);
+    }
+
+    .pw-toggle {
+      position: absolute;
+      right: 7px;
+      top: 50%;
+      display: grid;
+      place-items: center;
+      width: 34px;
+      height: 34px;
+      transform: translateY(-50%);
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-muted);
+      transition: color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .pw-toggle:hover {
+      color: var(--ink);
+      background: rgba(127, 166, 201, 0.1);
+    }
+
+    .pw-toggle svg {
+      width: 18px;
+      height: 18px;
+    }
+
+    .pw-toggle .eye-off {
+      display: none;
+    }
+
+    .pw-toggle[aria-pressed="true"] .eye-on {
+      display: none;
+    }
+
+    .pw-toggle[aria-pressed="true"] .eye-off {
+      display: block;
+    }
+
+    .field-error {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-top: 7px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--danger);
+      animation: error-in 0.22s ease both;
+    }
+
+    .field-error[hidden] {
+      display: none;
+    }
+
+    .field-error::before {
+      content: "";
+      flex: 0 0 5px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--danger);
+      box-shadow: 0 0 8px rgba(255, 120, 150, 0.7);
+    }
+
+    @keyframes error-in {
+      from { opacity: 0; transform: translateY(-3px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .hint {
+      margin-top: 2px;
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--ink-dim);
+      text-align: center;
+    }
+
+    .hint b {
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    /* ------------------------------------------------------------- buttons */
+    .btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 50px;
+      padding: 0 20px;
+      overflow: hidden;
+      border: 1px solid transparent;
+      border-radius: var(--radius-field);
+      font-family: var(--font);
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: 0.012em;
+      white-space: nowrap;
+      transition:
+        transform 0.2s ease,
+        box-shadow 0.26s ease,
+        background-color 0.26s ease,
+        border-color 0.26s ease,
+        filter 0.26s ease;
+    }
+
+    .btn:disabled {
+      cursor: default;
+    }
+
+    .btn-icon {
+      width: 17px;
+      height: 17px;
+      flex: 0 0 17px;
+      transition: transform 0.25s var(--ease-out);
+    }
+
+    .btn .done-icon {
+      display: none;
+    }
+
+    .btn.is-done .done-icon {
+      display: block;
+    }
+
+    .btn.is-done .arrow-icon,
+    .btn.is-loading .arrow-icon {
+      display: none;
+    }
+
+    .btn.is-loading .btn-label {
+      opacity: 0.78;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #f6db76 0%, #e7bd45 44%, #cf9f28 100%);
+      color: #14203a;
+      box-shadow:
+        0 14px 34px -14px rgba(244, 211, 94, 0.68),
+        inset 0 1px 0 rgba(255, 255, 255, 0.4),
+        inset 0 -1px 0 rgba(120, 80, 8, 0.2);
+    }
+
+    .btn-primary::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.42) 46%, transparent 64%);
+      transform: translateX(-130%);
+      transition: transform 0.72s ease;
+      pointer-events: none;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+      filter: brightness(1.045);
+      box-shadow:
+        0 18px 42px -14px rgba(244, 211, 94, 0.78),
+        inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+
+    .btn-primary:hover:not(:disabled)::before {
+      transform: translateX(130%);
+    }
+
+    .btn-primary:hover:not(:disabled) .arrow-icon {
+      transform: translateX(3px);
+    }
+
+    .btn-primary:active:not(:disabled) {
+      transform: translateY(0) scale(0.995);
+    }
+
+    .btn-primary:focus-visible {
+      outline: none;
+      box-shadow:
+        0 0 0 3px rgba(244, 211, 94, 0.32),
+        0 14px 34px -14px rgba(244, 211, 94, 0.68);
+    }
+
+    .btn.is-loading {
+      pointer-events: none;
+      filter: none;
+    }
+
+    .btn-spinner {
+      display: none;
+      width: 17px;
+      height: 17px;
+      flex: 0 0 17px;
+      border: 2px solid rgba(20, 32, 58, 0.26);
+      border-top-color: #14203a;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .btn.is-loading .btn-spinner {
+      display: block;
+    }
+
+    .btn.is-loading .btn-label {
+      margin-right: 2px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .btn-google {
+      min-height: 49px;
+      border-color: var(--line);
+      background: rgba(245, 249, 255, 0.05);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
+      color: var(--ink);
+      font-weight: 550;
+    }
+
+    .btn-google svg {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+    }
+
+    .btn-google:hover:not(:disabled) {
+      border-color: var(--line-strong);
+      background: rgba(245, 249, 255, 0.085);
+    }
+
+    .btn-google:active:not(:disabled) {
+      transform: scale(0.995);
+    }
+
+    .btn-google .btn-spinner {
+      display: none;
+      width: 16px;
+      height: 16px;
+      border-color: rgba(245, 249, 255, 0.25);
+      border-top-color: var(--ink);
+    }
+
+    .btn-google.is-loading .btn-spinner {
+      display: block;
+    }
+
+    .btn-google.is-done {
+      border-color: var(--success-line);
+      background: var(--success-bg);
+      color: var(--success);
+    }
+
+    .btn-google.is-done .google-mark {
+      display: none;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 13px;
+      margin: 21px 0 16px;
+      color: var(--ink-dim);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.18em;
+      white-space: nowrap;
+    }
+
+    .divider::before,
+    .divider::after {
+      content: "";
+      height: 1px;
+      flex: 1;
+    }
+
+    .divider::before {
+      background: linear-gradient(90deg, transparent, rgba(127, 166, 201, 0.26));
+    }
+
+    .divider::after {
+      background: linear-gradient(90deg, rgba(127, 166, 201, 0.26), transparent);
+    }
+
+    .switch-line {
+      margin-top: 20px;
+      text-align: center;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .switch-line a,
+    .text-link {
+      color: var(--gold-bright);
+      font-weight: 600;
+      text-decoration: none;
+      text-underline-offset: 3px;
+      transition: color 0.2s ease, text-shadow 0.2s ease;
+    }
+
+    .switch-line a:hover,
+    .text-link:hover {
+      color: #ffe9a0;
+      text-decoration: underline;
+      text-shadow: 0 0 16px rgba(244, 211, 94, 0.45);
+    }
+
+    .text-link {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-muted);
+      background: none;
+      border: 0;
+      padding: 0;
+      white-space: nowrap;
+    }
+
+    .text-link:hover {
+      color: var(--gold-bright);
+    }
+
+    .back-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      width: fit-content;
+      margin-bottom: 18px;
+      border-radius: 6px;
+      color: var(--ink-muted);
+      font-size: 12px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: color 0.2s ease;
+    }
+
+    .back-link svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.2s ease;
+    }
+
+    .back-link:hover {
+      color: var(--ink);
+    }
+
+    .back-link:hover svg {
+      transform: translateX(-2px);
+    }
+
+    /* ----------------------------------------------------------- check box */
+    .check {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      width: fit-content;
+      font-size: 12.8px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .check input {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .check-box {
+      display: grid;
+      place-items: center;
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      border: 1px solid rgba(127, 166, 201, 0.38);
+      border-radius: 5px;
+      background: rgba(8, 15, 27, 0.58);
+      transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .check-box svg {
+      width: 12px;
+      height: 12px;
+      color: #14203a;
+      opacity: 0;
+      transform: scale(0.5);
+      transition: opacity 0.16s ease, transform 0.18s var(--ease-spring);
+    }
+
+    .check:hover .check-box {
+      border-color: rgba(127, 166, 201, 0.6);
+    }
+
+    .check input:checked + .check-box {
+      border-color: transparent;
+      background: linear-gradient(135deg, #f4d35e, #d8a931);
+      box-shadow: 0 0 14px rgba(244, 211, 94, 0.35);
+    }
+
+    .check input:checked + .check-box svg {
+      opacity: 1;
+      transform: none;
+    }
+
+    .check input:focus-visible + .check-box {
+      box-shadow: 0 0 0 3px rgba(244, 211, 94, 0.25);
+    }
+
+    .check.is-invalid .check-box {
+      border-color: var(--danger-line);
+    }
+
+    .check a,
+    .terms a {
+      color: var(--ink-soft);
+      text-decoration: underline;
+      text-decoration-color: rgba(244, 211, 94, 0.42);
+      text-underline-offset: 2px;
+      transition: color 0.2s ease;
+    }
+
+    .check a:hover,
+    .terms a:hover {
+      color: var(--gold-bright);
+    }
+
+    .check-error {
+      margin-top: -6px;
+    }
+
+    .check-error[hidden] {
+      display: none;
+    }
+
+    .check-row + .check-error {
+      margin-top: -7px;
+    }
+
+    .terms {
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+
+    /* ------------------------------------------------------------ strength */
+    .strength {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 9px;
+    }
+
+    .strength-bars {
+      display: flex;
+      flex: 1;
+      gap: 4px;
+    }
+
+    .strength-bars i {
+      flex: 1;
+      height: 3px;
+      border-radius: 2px;
+      background: rgba(127, 166, 201, 0.26);
+      transition: background-color 0.3s ease, box-shadow 0.3s ease;
+    }
+
+    .strength[data-level="1"] .strength-bars i:nth-child(1) {
+      background: #ff8fa6;
+      box-shadow: 0 0 8px rgba(255, 120, 150, 0.5);
+    }
+
+    .strength[data-level="2"] .strength-bars i:nth-child(-n + 2) {
+      background: var(--gold-bright);
+      box-shadow: 0 0 8px rgba(244, 211, 94, 0.45);
+    }
+
+    .strength[data-level="3"] .strength-bars i {
+      background: var(--success);
+      box-shadow: 0 0 8px rgba(110, 230, 175, 0.4);
+    }
+
+    .strength-label {
+      flex: 0 0 auto;
+      min-width: 62px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-align: right;
+      text-transform: uppercase;
+      color: var(--ink-dim);
+      transition: color 0.25s ease;
+    }
+
+    .strength[data-level="1"] .strength-label {
+      color: var(--danger);
+    }
+
+    .strength[data-level="2"] .strength-label {
+      color: var(--gold-bright);
+    }
+
+    .strength[data-level="3"] .strength-label {
+      color: var(--success);
+    }
+
+    /* ------------------------------------------------------------- alerts */
+    .alert {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 17px;
+      padding: 11px 13px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: rgba(127, 166, 201, 0.06);
+      font-size: 12.8px;
+      line-height: 1.5;
+      color: var(--ink-soft);
+      animation: alert-in 0.3s var(--ease-out) both;
+    }
+
+    .alert[hidden] {
+      display: none;
+    }
+
+    .alert svg {
+      flex: 0 0 16px;
+      width: 16px;
+      height: 16px;
+      margin-top: 1px;
+    }
+
+    .alert[data-tone="success"] {
+      border-color: var(--success-line);
+      background: var(--success-bg);
+      color: #d8f8e8;
+    }
+
+    .alert[data-tone="success"] svg {
+      color: var(--success);
+    }
+
+    .alert[data-tone="error"] {
+      border-color: var(--danger-line);
+      background: var(--danger-bg);
+      color: #ffdbe2;
+    }
+
+    .alert[data-tone="error"] svg {
+      color: var(--danger);
+    }
+
+    @keyframes alert-in {
+      from { opacity: 0; transform: translateY(-5px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    /* --------------------------------------------------------------- state */
+    .state-icon {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 58px;
+      height: 58px;
+      margin: 0 auto 18px;
+      border: 1px solid rgba(244, 211, 94, 0.3);
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 28%, rgba(244, 211, 94, 0.24), rgba(244, 211, 94, 0.035) 70%);
+      box-shadow:
+        0 0 34px -8px rgba(244, 211, 94, 0.45),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
+      color: var(--gold-bright);
+    }
+
+    .state-icon::before {
+      content: "";
+      position: absolute;
+      inset: -7px;
+      border: 1px solid rgba(244, 211, 94, 0.12);
+      border-radius: 50%;
+    }
+
+    .state-icon svg {
+      width: 26px;
+      height: 26px;
+    }
+
+    /* ----------------------------------------------------------------- otp */
+    .otp {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 4px;
+    }
+
+    .otp-box {
+      width: 100%;
+      height: 58px;
+      min-width: 0;
+      border: 1px solid rgba(127, 166, 201, 0.28);
+      border-radius: 11px;
+      background: rgba(7, 14, 25, 0.66);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+      color: var(--ink);
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 600;
+      text-align: center;
+      caret-color: var(--gold-bright);
+      transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease,
+        background-color 0.2s ease,
+        transform 0.2s ease;
+    }
+
+    .otp-box:hover {
+      border-color: rgba(127, 166, 201, 0.42);
+    }
+
+    .otp-box:focus {
+      outline: none;
+      border-color: rgba(244, 211, 94, 0.65);
+      background: var(--field-bg-focus);
+      box-shadow:
+        0 0 0 3px rgba(244, 211, 94, 0.11),
+        0 0 22px -6px rgba(244, 211, 94, 0.45);
+      transform: translateY(-1px);
+    }
+
+    .otp-box.is-filled {
+      border-color: rgba(244, 211, 94, 0.36);
+      background: rgba(216, 169, 49, 0.065);
+    }
+
+    .otp.is-invalid .otp-box {
+      border-color: var(--danger-line);
+    }
+
+    .otp-error {
+      justify-content: center;
+      margin-top: 1px;
+      text-align: center;
+    }
+
+    .resend-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      margin-top: 18px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .resend-row .text-link:disabled {
+      color: var(--ink-dim);
+      cursor: default;
+      text-decoration: none;
+    }
+
+    .resend-row .text-link {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--gold-bright);
+    }
+
+    .resend-row .text-link:disabled {
+      color: var(--ink-muted);
+    }
+
+    /* ------------------------------------------------------------- success */
+    .success-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 26px;
+    }
+
+    .success-visual {
+      position: relative;
+      display: grid;
+      place-items: center;
+      width: 128px;
+      height: 128px;
+      margin: 8px auto 22px;
+    }
+
+    .success-core {
+      position: relative;
+      z-index: 2;
+      display: grid;
+      place-items: center;
+      width: 76px;
+      height: 76px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 26%, #ffec9f, #f4d35e 38%, #c8951f 100%);
+      box-shadow:
+        0 0 44px rgba(244, 211, 94, 0.5),
+        0 0 90px rgba(244, 211, 94, 0.22),
+        inset 0 2px 2px rgba(255, 255, 255, 0.5),
+        inset 0 -2px 4px rgba(110, 72, 4, 0.28);
+      color: #17233b;
+      opacity: 0;
+      transform: scale(0.55);
+    }
+
+    .success-visual.play .success-core {
+      animation: core-pop 0.62s var(--ease-spring) 0.05s forwards;
+    }
+
+    .success-core svg {
+      width: 36px;
+      height: 36px;
+      stroke-dasharray: 34;
+      stroke-dashoffset: 34;
+    }
+
+    .success-visual.play .success-core svg {
+      animation: draw-check 0.42s ease 0.4s forwards;
+    }
+
+    .success-ring {
+      position: absolute;
+      inset: 0;
+      border: 1px solid rgba(244, 211, 94, 0.28);
+      border-radius: 50%;
+      opacity: 0;
+    }
+
+    .success-visual.play .ring-1 {
+      animation: ring-out 2.9s ease-out 0.1s infinite;
+    }
+
+    .success-visual.play .ring-2 {
+      animation: ring-out 2.9s ease-out 1.55s infinite;
+    }
+
+    .spark {
+      position: absolute;
+      width: 4px;
+      height: 4px;
+      border-radius: 50%;
+      background: var(--gold-bright);
+      box-shadow: 0 0 10px var(--gold-bright);
+      opacity: 0;
+    }
+
+    .success-visual.play .spark {
+      animation: spark-out 2.6s ease-out infinite;
+    }
+
+    .spark.s1 { top: 6%; left: 24%; animation-delay: 0.2s; }
+    .spark.s2 { top: 16%; right: 12%; animation-delay: 0.9s; width: 3px; height: 3px; }
+    .spark.s3 { bottom: 12%; left: 12%; animation-delay: 1.4s; }
+    .spark.s4 { bottom: 6%; right: 22%; animation-delay: 0.55s; width: 3px; height: 3px; }
+    .spark.s5 { top: 48%; right: 2%; animation-delay: 1.9s; }
+    .spark.s6 { top: 46%; left: 1%; animation-delay: 1.15s; width: 3px; height: 3px; }
+
+    @keyframes core-pop {
+      from { opacity: 0; transform: scale(0.55); }
+      60% { opacity: 1; transform: scale(1.07); }
+      to { opacity: 1; transform: scale(1); }
+    }
+
+    @keyframes draw-check {
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes ring-out {
+      0% { opacity: 0; transform: scale(0.55); }
+      18% { opacity: 0.55; }
+      100% { opacity: 0; transform: scale(1.32); }
+    }
+
+    @keyframes spark-out {
+      0% { opacity: 0; transform: scale(0.4); }
+      18% { opacity: 0.9; }
+      70% { opacity: 0; transform: scale(1.35); }
+      100% { opacity: 0; }
+    }
+
+    /* ---------------------------------------------------------- google modal */
+    .scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      display: grid;
+      place-items: center;
+      padding: 22px;
+      background: rgba(3, 8, 16, 0.62);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      opacity: 0;
+      transition: opacity 0.22s ease;
+    }
+
+    .scrim[hidden] {
+      display: none;
+    }
+
+    .scrim.is-open {
+      opacity: 1;
+    }
+
+    .dialog {
+      position: relative;
+      width: min(100%, 402px);
+      padding: 26px 24px 22px;
+      border: 1px solid rgba(166, 195, 224, 0.2);
+      border-radius: 18px;
+      background: linear-gradient(160deg, rgba(27, 44, 70, 0.92), rgba(9, 17, 30, 0.96));
+      box-shadow:
+        0 40px 90px -28px rgba(0, 0, 0, 0.9),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset,
+        0 1px 0 rgba(255, 255, 255, 0.08) inset;
+      transform: translateY(10px) scale(0.98);
+      transition: transform 0.28s var(--ease-out);
+    }
+
+    .scrim.is-open .dialog {
+      transform: none;
+    }
+
+    .dialog-close {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      display: grid;
+      place-items: center;
+      width: 32px;
+      height: 32px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--ink-muted);
+      transition: color 0.2s ease, background-color 0.2s ease;
+    }
+
+    .dialog-close:hover {
+      color: var(--ink);
+      background: rgba(127, 166, 201, 0.1);
+    }
+
+    .dialog-close svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    .google-mark {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      margin-bottom: 14px;
+      border: 1px solid var(--line-soft);
+      border-radius: 12px;
+      background: rgba(245, 249, 255, 0.95);
+      box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.7);
+    }
+
+    .google-mark svg {
+      width: 22px;
+      height: 22px;
+    }
+
+    .dialog h3 {
+      font-family: var(--font-display);
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .dialog > p {
+      margin-top: 6px;
+      font-size: 12.8px;
+      line-height: 1.55;
+      color: var(--ink-muted);
+    }
+
+    .dialog > p strong {
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .accounts {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin: 18px 0 14px;
+      border-top: 1px solid var(--line-soft);
+      border-bottom: 1px solid var(--line-soft);
+      padding: 8px 0;
+    }
+
+    .account {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 9px 8px;
+      border: 0;
+      border-radius: 10px;
+      background: transparent;
+      text-align: left;
+      transition: background-color 0.18s ease;
+    }
+
+    .account:hover:not(:disabled) {
+      background: rgba(127, 166, 201, 0.1);
+    }
+
+    .account:disabled {
+      cursor: default;
+      opacity: 0.6;
+    }
+
+    .avatar {
+      display: grid;
+      place-items: center;
+      flex: 0 0 34px;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(145deg, var(--a, #d8a931), rgba(20, 32, 58, 0.9));
+      color: #101b2d;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    .account-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .account-text strong {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .account-text small {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-spinner {
+      display: none;
+      width: 15px;
+      height: 15px;
+      flex: 0 0 15px;
+      border: 2px solid rgba(244, 211, 94, 0.2);
+      border-top-color: var(--gold-bright);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    .account.is-loading .row-spinner {
+      display: block;
+    }
+
+    .account.is-loading {
+      background: rgba(244, 211, 94, 0.07);
+    }
+
+    .dialog-note {
+      font-size: 10.5px !important;
+      letter-spacing: 0.02em;
+      color: var(--ink-dim) !important;
+      text-align: center;
+    }
+
+    /* --------------------------------------------------------------- toast */
+    .toast {
+      position: fixed;
+      top: 24px;
+      right: 28px;
+      z-index: 90;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      width: min(360px, calc(100vw - 32px));
+      padding: 12px 13px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: linear-gradient(160deg, rgba(26, 42, 66, 0.96), rgba(10, 18, 31, 0.97));
+      box-shadow:
+        0 24px 50px -20px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      color: var(--ink-soft);
+      font-size: 12.8px;
+      line-height: 1.5;
+      opacity: 0;
+      transform: translateY(-8px);
+      transition: opacity 0.26s ease, transform 0.3s var(--ease-out);
+    }
+
+    .toast[hidden] {
+      display: none;
+    }
+
+    .toast.is-in {
+      opacity: 1;
+      transform: none;
+    }
+
+    .toast-icon {
+      flex: 0 0 18px;
+      width: 18px;
+      height: 18px;
+      margin-top: 1px;
+      color: var(--gold-bright);
+    }
+
+    .toast[data-tone="success"] {
+      border-color: var(--success-line);
+    }
+
+    .toast[data-tone="success"] .toast-icon {
+      color: var(--success);
+    }
+
+    .toast[data-tone="error"] {
+      border-color: var(--danger-line);
+    }
+
+    .toast[data-tone="error"] .toast-icon {
+      color: var(--danger);
+    }
+
+    .toast-text {
+      flex: 1;
+      padding-top: 1px;
+    }
+
+    .toast-close {
+      flex: 0 0 24px;
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      margin: -2px -4px 0 0;
+      border: 0;
+      border-radius: 6px;
+      background: transparent;
+      color: var(--ink-dim);
+    }
+
+    .toast-close:hover {
+      color: var(--ink);
+      background: rgba(127, 166, 201, 0.1);
+    }
+
+    .toast-close svg {
+      width: 13px;
+      height: 13px;
+    }
+
+    /* -------------------------------------------------------- motion polish */
+    .brand-head .logo,
+    .brand-center .eyebrow,
+    .brand-center .hero,
+    .brand-center .hero-sub,
+    .brand-center .tagline,
+    .brand-center .domains,
+    .brand-foot {
+      animation: rise 0.85s var(--ease-out) both;
+    }
+
+    .brand-head .logo { animation-delay: 0.05s; }
+    .brand-center .eyebrow { animation-delay: 0.16s; }
+    .brand-center .hero { animation-delay: 0.24s; }
+    .brand-center .hero-sub { animation-delay: 0.34s; }
+    .brand-center .tagline { animation-delay: 0.42s; }
+    .brand-center .domains { animation-delay: 0.5s; }
+    .brand-foot { animation-delay: 0.6s; }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: none; }
+    }
+
+    .brand-compact {
+      display: none;
+    }
+
+    /* --------------------------------------------------------- responsive */
+    @media (max-width: 1220px) {
+      .auth {
+        grid-template-columns: minmax(0, 1fr) minmax(440px, 0.92fr);
+      }
+
+      .brand-panel {
+        padding-inline: clamp(34px, 4vw, 58px);
+      }
+
+      .night-art {
+        right: -18%;
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 1023px) {
+      .auth {
+        grid-template-columns: 1fr;
+      }
+
+      .brand-panel {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 24px clamp(20px, 5vw, 44px) 4px;
+        overflow: visible;
+      }
+
+      .brand-panel::after,
+      .brand-center,
+      .brand-foot,
+      .night-art {
+        display: none;
+      }
+
+      .brand-compact {
+        display: block;
+        font-size: 12px;
+        letter-spacing: 0.02em;
+        color: var(--ink-muted);
+        text-align: right;
+      }
+
+      .logo-mark,
+      .logo-mark svg {
+        width: 40px;
+        height: 40px;
+      }
+
+      .logo-word {
+        font-size: 14px;
+      }
+
+      .form-panel {
+        justify-content: flex-start;
+        padding: clamp(18px, 4vh, 34px) clamp(20px, 5vw, 44px) 34px;
+      }
+
+      .form-shell {
+        margin-top: 0;
+      }
+
+      .form-shell::after {
+        content: "";
+        position: absolute;
+        inset: -40px -20px auto;
+        height: 260px;
+        z-index: -1;
+        background: radial-gradient(60% 100% at 50% 0%, rgba(216, 169, 49, 0.08), transparent 70%);
+        pointer-events: none;
+      }
+    }
+
+    @media (max-width: 640px) {
+      body {
+        font-size: 14.5px;
+      }
+
+      .brand-panel {
+        padding-top: 20px;
+      }
+
+      .brand-compact {
+        display: none;
+      }
+
+      .card {
+        border-radius: 18px;
+      }
+
+      .card-inner {
+        padding: 26px 20px 24px;
+      }
+
+      .screen-head h2 {
+        font-size: 25px;
+      }
+
+      .screen-head + form {
+        margin-top: 20px;
+      }
+
+      form {
+        gap: 14px;
+      }
+
+      .input-wrap input {
+        height: 48px;
+      }
+
+      .otp {
+        gap: 7px;
+      }
+
+      .otp-box {
+        height: 52px;
+        border-radius: 9px;
+        font-size: 20px;
+      }
+
+      .btn {
+        min-height: 48px;
+      }
+
+      .toast {
+        top: 14px;
+        right: 16px;
+      }
+
+      .success-visual {
+        width: 112px;
+        height: 112px;
+      }
+
+      .success-core {
+        width: 68px;
+        height: 68px;
+      }
+
+      .success-core svg {
+        width: 32px;
+        height: 32px;
+      }
+    }
+
+    @media (min-width: 1024px) and (max-height: 830px) {
+      .brand-panel {
+        padding-block: 30px;
+      }
+
+      .brand-center {
+        padding-block: 30px 18px;
+      }
+
+      .hero {
+        font-size: clamp(40px, 3.65vw, 60px);
+      }
+
+      .hero-sub {
+        margin-top: 18px;
+      }
+
+      .tagline {
+        margin-top: 20px;
+      }
+
+      .domains {
+        margin-top: 22px;
+      }
+
+      .card-inner {
+        padding: 27px 32px 24px;
+      }
+
+      form {
+        gap: 13px;
+      }
+
+      .divider {
+        margin-block: 18px 14px;
+      }
+
+      .switch-line {
+        margin-top: 16px;
+      }
+
+      .success-visual {
+        width: 112px;
+        height: 112px;
+        margin-bottom: 16px;
+      }
+    }
+
+    @media (min-width: 1024px) and (max-height: 730px) {
+      .domains,
+      .brand-foot {
+        display: none;
+      }
+
+      .brand-center {
+        justify-content: center;
+      }
+
+      .hero {
+        font-size: clamp(38px, 3.2vw, 52px);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.001ms !important;
+        animation-delay: 0ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+
+      .nebula,
+      .night-art .orbit {
+        animation: none !important;
+      }
+
+      .success-core,
+      .success-visual.play .success-core {
+        opacity: 1;
+        transform: none;
+        animation: none !important;
+      }
+
+      .success-core svg {
+        stroke-dashoffset: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage" aria-hidden="true">
+    <canvas id="stars"></canvas>
+    <div class="nebula nebula-gold"></div>
+    <div class="nebula nebula-blue"></div>
+    <div class="nebula nebula-cyan"></div>
+    <div class="grain"></div>
+    <div class="vignette"></div>
+  </div>
+
+  <main class="auth">
+    <!-- ================================================== brand column -->
+    <section class="brand-panel" aria-labelledby="heroTitle">
+      <svg class="night-art" viewBox="0 0 800 800" fill="none" aria-hidden="true" focusable="false">
+        <defs>
+          <radialGradient id="na-halo" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stop-color="#F4D35E" stop-opacity=".26" />
+            <stop offset=".42" stop-color="#D8A931" stop-opacity=".12" />
+            <stop offset="1" stop-color="#D8A931" stop-opacity="0" />
+          </radialGradient>
+          <radialGradient id="na-orb" cx="37%" cy="32%" r="72%">
+            <stop offset="0" stop-color="#FFEDAE" stop-opacity=".95" />
+            <stop offset=".5" stop-color="#E7BD45" stop-opacity=".8" />
+            <stop offset="1" stop-color="#8A6616" stop-opacity=".55" />
+          </radialGradient>
+          <radialGradient id="na-shade" cx="34%" cy="28%" r="80%">
+            <stop offset=".5" stop-color="#0B1524" stop-opacity="0" />
+            <stop offset="1" stop-color="#0B1524" stop-opacity=".62" />
+          </radialGradient>
+          <linearGradient id="na-gold" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#D8A931" stop-opacity="0" />
+            <stop offset=".45" stop-color="#F4D35E" stop-opacity=".65" />
+            <stop offset="1" stop-color="#D8A931" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="na-blue" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#7FA6C9" stop-opacity="0" />
+            <stop offset=".4" stop-color="#7FA6C9" stop-opacity=".5" />
+            <stop offset="1" stop-color="#5B8FD6" stop-opacity="0" />
+          </linearGradient>
+          <filter id="na-brush" x="-15%" y="-30%" width="130%" height="160%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.012 0.02" numOctaves="3" seed="11" result="warp" />
+            <feDisplacementMap in="SourceGraphic" in2="warp" scale="24" xChannelSelector="R" yChannelSelector="G" />
+            <feGaussianBlur stdDeviation=".6" />
+          </filter>
+          <filter id="na-glow" x="-250%" y="-250%" width="600%" height="600%">
+            <feGaussianBlur stdDeviation="3" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <filter id="na-soft" x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="14" />
+          </filter>
+        </defs>
+
+        <circle cx="600" cy="168" r="210" fill="url(#na-halo)" />
+        <circle cx="600" cy="168" r="118" fill="none" stroke="#7FA6C9" stroke-opacity=".12" stroke-width="1" />
+        <circle cx="600" cy="168" r="52" fill="url(#na-orb)" filter="url(#na-soft)" opacity=".55" />
+        <circle cx="600" cy="168" r="52" fill="url(#na-orb)" />
+        <circle cx="600" cy="168" r="52" fill="url(#na-shade)" />
+        <ellipse cx="584" cy="149" rx="16" ry="9" fill="#FFF8D6" opacity=".12" transform="rotate(-24 584 149)" />
+
+        <g class="orbit" opacity=".75">
+          <ellipse cx="600" cy="168" rx="150" ry="40" stroke="#F4D35E" stroke-opacity=".2" stroke-width="1" transform="rotate(-17 600 168)" />
+          <ellipse cx="600" cy="168" rx="196" ry="55" stroke="#7FA6C9" stroke-opacity=".14" stroke-width="1" transform="rotate(-17 600 168)" />
+          <circle cx="600" cy="168" r="236" stroke="#F4D35E" stroke-opacity=".09" stroke-width="1" stroke-dasharray="2 11" />
+          <circle cx="746" cy="112" r="2.4" fill="#F4D35E" filter="url(#na-glow)" />
+          <circle cx="470" cy="238" r="1.8" fill="#7FA6C9" />
+        </g>
+
+        <g filter="url(#na-brush)" fill="none" stroke-linecap="round">
+          <path d="M210 640C330 560 430 630 540 580C650 530 740 560 858 630" stroke="#7FA6C9" stroke-opacity=".13" stroke-width="30" />
+          <path d="M150 720C290 640 420 710 560 650C680 598 780 628 870 690" stroke="#5B8FD6" stroke-opacity=".11" stroke-width="20" />
+          <path d="M120 782C260 710 400 770 540 712C670 658 780 690 880 750" stroke="#7FA6C9" stroke-opacity=".08" stroke-width="10" />
+          <path d="M190 660C320 580 420 646 544 592C660 542 758 570 866 636" stroke="url(#na-gold)" stroke-width="2" opacity=".7" />
+          <path d="M148 738C290 660 422 726 566 664C692 610 792 644 874 702" stroke="url(#na-gold)" stroke-width="1.2" opacity=".4" />
+        </g>
+
+        <g filter="url(#na-brush)" fill="none" stroke-linecap="round" opacity=".8">
+          <path d="M430 512c54-26 108 2 152-16" stroke="#8FB9E6" stroke-opacity=".14" stroke-width="1.6" />
+          <path d="M412 546c64-24 124 6 178-14" stroke="#F4D35E" stroke-opacity=".1" stroke-width="1.2" />
+        </g>
+
+        <g fill="#F4D35E" filter="url(#na-glow)">
+          <circle cx="118" cy="246" r="2.2" opacity=".8" />
+          <circle cx="356" cy="152" r="1.6" opacity=".65" />
+          <circle cx="742" cy="342" r="2" opacity=".7" />
+          <circle cx="92" cy="472" r="1.5" opacity=".55" />
+          <circle cx="494" cy="96" r="1.8" opacity=".6" />
+        </g>
+        <g fill="#BFD6EA">
+          <circle cx="204" cy="318" r="1.2" opacity=".6" />
+          <circle cx="676" cy="270" r="1.3" opacity=".5" />
+          <circle cx="760" cy="470" r="1.1" opacity=".45" />
+          <circle cx="404" cy="52" r="1.2" opacity=".5" />
+          <circle cx="52" cy="356" r="1.1" opacity=".4" />
+        </g>
+      </svg>
+
+      <header class="brand-head">
+        <a class="logo" href="#/login" data-goto="login" aria-label="VANGOGH — sign in">
+          <span class="logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none">
+              <circle cx="24" cy="24" r="21.2" stroke="currentColor" stroke-opacity=".24" />
+              <circle cx="24" cy="24" r="21.2" stroke="currentColor" stroke-opacity=".55" stroke-dasharray="1.5 7" stroke-linecap="round" />
+              <path d="M16 17.5 24 33l8-15.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+              <path d="M13 10.8 13.9 13.1 16.2 14 13.9 14.9 13 17.2 12.1 14.9 9.8 14 12.1 13.1Z" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="logo-word">VANGOGH<small>A CONSTELLATION OF STORIES</small></span>
+        </a>
+      </header>
+
+      <p class="brand-compact">Explore Beyond Imagination</p>
+
+      <div class="brand-center">
+        <p class="eyebrow"><span class="eyebrow-line"></span>Discover what moves you</p>
+        <h1 class="hero" id="heroTitle">Your Universe of <span class="hero-accent">Entertainment.</span></h1>
+        <p class="hero-sub">Discover stories, music, movies, books, and games that resonate with you.</p>
+        <p class="tagline">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z" fill="currentColor" />
+          </svg>
+          Explore Beyond Imagination
+        </p>
+        <div class="domains" aria-label="Movies, music, books and games">
+          <span class="domain">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4" /></svg>
+            Movies
+          </span>
+          <span class="domain">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M9 18V6l10-2v12" stroke-linecap="round" stroke-linejoin="round" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="16.5" cy="16" r="2.5" /></svg>
+            Music
+          </span>
+          <span class="domain">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 6.5C10.5 5 8 4.5 4 5v13c4-.5 6.5 0 8 1.5 1.5-1.5 4-2 8-1.5V5c-4-.5-6.5 0-8 1.5Z" stroke-linejoin="round" /><path d="M12 6.5v13" /></svg>
+            Books
+          </span>
+          <span class="domain">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M8 8v4M6 10h4M15.5 9.5h.01M18 11.5h.01" stroke-linecap="round" /><path d="M7 6h10a5 5 0 0 1 5 5v2a5 5 0 0 1-5 5H9l-4 3v-4.5A5 5 0 0 1 2 12.5V11a5 5 0 0 1 5-5Z" stroke-linejoin="round" /></svg>
+            Games
+          </span>
+        </div>
+      </div>
+
+      <footer class="brand-foot">The night sky, curated for you</footer>
+    </section>
+
+    <!-- =================================================== form column -->
+    <section class="form-panel" aria-label="Account access">
+      <div class="form-shell">
+        <div class="card">
+          <div class="card-inner">
+            <div class="card-body" id="cardBody">
+
+              <!-- ---------------------------------------------- login -->
+              <section class="screen" data-screen="login" aria-labelledby="loginTitle">
+                <header class="screen-head">
+                  <h2 id="loginTitle">Welcome back</h2>
+                  <p>Sign in to continue your journey.</p>
+                </header>
+
+                <div class="alert" id="loginAlert" data-tone="success" hidden>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.7 2.7L16.5 9" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  <span class="alert-text"></span>
+                </div>
+
+                <form id="loginForm" novalidate>
+                  <div class="field">
+                    <label for="loginEmail">Email address</label>
+                    <div class="input-wrap">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="m3.8 7 8.2 5.7L20.2 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <input id="loginEmail" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" />
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <div class="field">
+                    <div class="field-top">
+                      <label for="loginPassword">Password</label>
+                      <a class="text-link" href="#/forgot" data-goto="forgot">Forgot password?</a>
+                    </div>
+                    <div class="input-wrap has-toggle">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke-linecap="round" /></svg>
+                      <input id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" />
+                      <button class="pw-toggle" type="button" data-pw="loginPassword" aria-label="Show password" aria-pressed="false">
+                        <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12Z" stroke-linejoin="round" /><circle cx="12" cy="12" r="3.1" /></svg>
+                        <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18" stroke-linecap="round" /><path d="M10.6 6.2A10 10 0 0 1 12 6.1c6 0 9.6 6 9.6 6a17 17 0 0 1-3.3 3.8M6.4 6.6A16.5 16.5 0 0 0 2.4 12.1s3.6 6 9.6 6a9.6 9.6 0 0 0 3.5-.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M9.9 10a3 3 0 0 0 4.2 4.2" stroke-linecap="round" /></svg>
+                      </button>
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <label class="check">
+                    <input type="checkbox" id="rememberMe" name="remember" />
+                    <span class="check-box" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7" /></svg></span>
+                    <span>Remember me</span>
+                  </label>
+
+                  <button class="btn btn-primary" type="submit">
+                    <span class="btn-label">Sign In</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </form>
+
+                <div class="divider"><span>OR CONTINUE WITH</span></div>
+
+                <button class="btn btn-google" type="button" id="googleBtn">
+                  <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+                  </svg>
+                  <span class="btn-label">Continue with Google</span>
+                  <span class="btn-spinner" aria-hidden="true"></span>
+                  <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                </button>
+
+                <p class="switch-line">Don't have an account? <a href="#/register" data-goto="register">Create Account</a>.</p>
+              </section>
+
+              <!-- --------------------------------------------- register -->
+              <section class="screen" data-screen="register" aria-labelledby="registerTitle" hidden>
+                <header class="screen-head">
+                  <h2 id="registerTitle">Create your account</h2>
+                  <p>Join a universe of stories, sound, and play.</p>
+                </header>
+
+                <form id="registerForm" novalidate>
+                  <div class="field">
+                    <label for="registerName">Full name</label>
+                    <div class="input-wrap">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="8" r="3.4" /><path d="M5.2 20a6.8 6.8 0 0 1 13.6 0" stroke-linecap="round" /></svg>
+                      <input id="registerName" name="name" type="text" autocomplete="name" placeholder="Your full name" />
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <div class="field">
+                    <label for="registerEmail">Email address</label>
+                    <div class="input-wrap">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="m3.8 7 8.2 5.7L20.2 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <input id="registerEmail" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" />
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <div class="field">
+                    <label for="registerPassword">Password</label>
+                    <div class="input-wrap has-toggle">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke-linecap="round" /></svg>
+                      <input id="registerPassword" name="password" type="password" autocomplete="new-password" placeholder="Create a password" />
+                      <button class="pw-toggle" type="button" data-pw="registerPassword" aria-label="Show password" aria-pressed="false">
+                        <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12Z" stroke-linejoin="round" /><circle cx="12" cy="12" r="3.1" /></svg>
+                        <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18" stroke-linecap="round" /><path d="M10.6 6.2A10 10 0 0 1 12 6.1c6 0 9.6 6 9.6 6a17 17 0 0 1-3.3 3.8M6.4 6.6A16.5 16.5 0 0 0 2.4 12.1s3.6 6 9.6 6a9.6 9.6 0 0 0 3.5-.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M9.9 10a3 3 0 0 0 4.2 4.2" stroke-linecap="round" /></svg>
+                      </button>
+                    </div>
+                    <div class="strength" data-level="0" data-strength="registerPassword" role="status" aria-label="Password strength">
+                      <div class="strength-bars" aria-hidden="true"><i></i><i></i><i></i></div>
+                      <span class="strength-label" aria-live="polite">Strength</span>
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <div class="field">
+                    <label for="registerConfirm">Confirm password</label>
+                    <div class="input-wrap has-toggle">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke-linecap="round" /><path d="m9.5 15 1.7 1.7 3.3-3.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <input id="registerConfirm" name="confirm" type="password" autocomplete="new-password" placeholder="Repeat your password" />
+                      <button class="pw-toggle" type="button" data-pw="registerConfirm" aria-label="Show password" aria-pressed="false">
+                        <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12Z" stroke-linejoin="round" /><circle cx="12" cy="12" r="3.1" /></svg>
+                        <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18" stroke-linecap="round" /><path d="M10.6 6.2A10 10 0 0 1 12 6.1c6 0 9.6 6 9.6 6a17 17 0 0 1-3.3 3.8M6.4 6.6A16.5 16.5 0 0 0 2.4 12.1s3.6 6 9.6 6a9.6 9.6 0 0 0 3.5-.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M9.9 10a3 3 0 0 0 4.2 4.2" stroke-linecap="round" /></svg>
+                      </button>
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <label class="check terms">
+                    <input type="checkbox" id="terms" name="terms" />
+                    <span class="check-box" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7" /></svg></span>
+                    <span>I agree to the <a href="#" data-soon>Terms of Service</a> and <a href="#" data-soon>Privacy Policy</a>.</span>
+                  </label>
+                  <p class="field-error check-error" hidden></p>
+
+                  <button class="btn btn-primary" type="submit">
+                    <span class="btn-label">Create Account</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </form>
+
+                <p class="switch-line">Already have an account? <a href="#/login" data-goto="login">Sign In</a>.</p>
+              </section>
+
+              <!-- ----------------------------------------------- forgot -->
+              <section class="screen" data-screen="forgot" aria-labelledby="forgotTitle" hidden>
+                <a class="back-link" href="#/login" data-goto="login">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 12H5" stroke-linecap="round" /><path d="m11 18-6-6 6-6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  Back to sign in
+                </a>
+
+                <header class="screen-head">
+                  <h2 id="forgotTitle">Forgot your password?</h2>
+                  <p>Enter the email linked to your VANGOGH account and we'll send a six-digit verification code.</p>
+                </header>
+
+                <form id="forgotForm" novalidate>
+                  <div class="field">
+                    <label for="forgotEmail">Email address</label>
+                    <div class="input-wrap">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="2.5" /><path d="m3.8 7 8.2 5.7L20.2 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <input id="forgotEmail" name="email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" spellcheck="false" />
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <button class="btn btn-primary" type="submit">
+                    <span class="btn-label">Send Verification Code</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </form>
+
+                <p class="switch-line"><a href="#/login" data-goto="login">Back to Login</a></p>
+              </section>
+
+              <!-- ----------------------------------------------- verify -->
+              <section class="screen is-center" data-screen="verify" aria-labelledby="verifyTitle" hidden>
+                <div class="state-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5.5" width="18" height="13" rx="3" /><path d="m3.8 7.5 8.2 5.3 8.2-5.3" stroke-linecap="round" stroke-linejoin="round" /><path d="m17.5 14.5.9 2.3 2.3.9-2.3.9-.9 2.3-.9-2.3-2.3-.9 2.3-.9Z" fill="currentColor" stroke="none" /></svg>
+                </div>
+
+                <header class="screen-head is-centered">
+                  <h2 id="verifyTitle">Check your inbox</h2>
+                  <p>We sent a six-digit verification code to <strong data-email>your email address</strong>.</p>
+                </header>
+
+                <form id="verifyForm" novalidate>
+                  <div class="otp" id="otpInputs" role="group" aria-label="Six-digit verification code">
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1 of 6" />
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 2 of 6" />
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 3 of 6" />
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 4 of 6" />
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 5 of 6" />
+                    <input class="otp-box" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 6 of 6" />
+                  </div>
+                  <p class="field-error otp-error" hidden></p>
+                  <p class="hint">Prototype tip: enter <b>any six digits</b> to continue.</p>
+
+                  <button class="btn btn-primary" type="submit">
+                    <span class="btn-label">Verify Code</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </form>
+
+                <div class="resend-row">
+                  <span>Didn't receive it?</span>
+                  <button class="text-link" id="resendBtn" type="button">Resend code in 0:45</button>
+                </div>
+
+                <p class="switch-line"><a href="#/forgot" data-goto="forgot">Change email address</a></p>
+              </section>
+
+              <!-- ------------------------------------------------ reset -->
+              <section class="screen" data-screen="reset" aria-labelledby="resetTitle" hidden>
+                <header class="screen-head">
+                  <h2 id="resetTitle">Set a new password</h2>
+                  <p>Choose a strong password you haven't used before.</p>
+                </header>
+
+                <form id="resetForm" novalidate>
+                  <div class="field">
+                    <label for="resetPassword">New password</label>
+                    <div class="input-wrap has-toggle">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke-linecap="round" /></svg>
+                      <input id="resetPassword" name="password" type="password" autocomplete="new-password" placeholder="Create a new password" />
+                      <button class="pw-toggle" type="button" data-pw="resetPassword" aria-label="Show password" aria-pressed="false">
+                        <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12Z" stroke-linejoin="round" /><circle cx="12" cy="12" r="3.1" /></svg>
+                        <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18" stroke-linecap="round" /><path d="M10.6 6.2A10 10 0 0 1 12 6.1c6 0 9.6 6 9.6 6a17 17 0 0 1-3.3 3.8M6.4 6.6A16.5 16.5 0 0 0 2.4 12.1s3.6 6 9.6 6a9.6 9.6 0 0 0 3.5-.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M9.9 10a3 3 0 0 0 4.2 4.2" stroke-linecap="round" /></svg>
+                      </button>
+                    </div>
+                    <div class="strength" data-level="0" data-strength="resetPassword" role="status" aria-label="Password strength">
+                      <div class="strength-bars" aria-hidden="true"><i></i><i></i><i></i></div>
+                      <span class="strength-label" aria-live="polite">Strength</span>
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <div class="field">
+                    <label for="resetConfirm">Confirm new password</label>
+                    <div class="input-wrap has-toggle">
+                      <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4.5" y="10" width="15" height="10" rx="2.5" /><path d="M8 10V7.5a4 4 0 0 1 8 0V10" stroke-linecap="round" /><path d="m9.5 15 1.7 1.7 3.3-3.4" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                      <input id="resetConfirm" name="confirm" type="password" autocomplete="new-password" placeholder="Repeat your new password" />
+                      <button class="pw-toggle" type="button" data-pw="resetConfirm" aria-label="Show password" aria-pressed="false">
+                        <svg class="eye-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2.4 12S6 5.9 12 5.9 21.6 12 21.6 12 18 18.1 12 18.1 2.4 12 2.4 12Z" stroke-linejoin="round" /><circle cx="12" cy="12" r="3.1" /></svg>
+                        <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m3 3 18 18" stroke-linecap="round" /><path d="M10.6 6.2A10 10 0 0 1 12 6.1c6 0 9.6 6 9.6 6a17 17 0 0 1-3.3 3.8M6.4 6.6A16.5 16.5 0 0 0 2.4 12.1s3.6 6 9.6 6a9.6 9.6 0 0 0 3.5-.7" stroke-linecap="round" stroke-linejoin="round" /><path d="M9.9 10a3 3 0 0 0 4.2 4.2" stroke-linecap="round" /></svg>
+                      </button>
+                    </div>
+                    <p class="field-error" hidden></p>
+                  </div>
+
+                  <button class="btn btn-primary" type="submit">
+                    <span class="btn-label">Reset Password</span>
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                    <svg class="btn-icon done-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </form>
+
+                <p class="switch-line"><a href="#/login" data-goto="login">Back to sign in</a></p>
+              </section>
+
+              <!-- ---------------------------------------------- success -->
+              <section class="screen is-center" data-screen="success" aria-labelledby="successTitle" hidden>
+                <div class="success-visual" aria-hidden="true">
+                  <span class="success-ring ring-1"></span>
+                  <span class="success-ring ring-2"></span>
+                  <span class="success-core">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7" /></svg>
+                  </span>
+                  <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i>
+                  <i class="spark s4"></i><i class="spark s5"></i><i class="spark s6"></i>
+                </div>
+
+                <header class="screen-head is-centered">
+                  <p class="eyebrow" style="justify-content:center; margin-bottom:12px;">All set</p>
+                  <h2 id="successTitle">Password Reset Successful!</h2>
+                  <p>Your password has been updated. Sign in with your new credentials to return to your universe.</p>
+                </header>
+
+                <div class="success-actions">
+                  <button class="btn btn-primary" type="button" data-goto="login" data-autofocus>
+                    <span class="btn-label">Return to Login</span>
+                    <svg class="btn-icon arrow-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h15" stroke-linecap="round" /><path d="m13 6 6 6-6 6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </button>
+                </div>
+              </section>
+
+            </div><!-- /card-body -->
+          </div><!-- /card-inner -->
+        </div><!-- /card -->
+
+        <p class="card-foot">© 2026 VANGOGH. All rights reserved.</p>
+      </div><!-- /form-shell -->
+    </section>
+  </main>
+
+  <noscript>
+    <p style="position:fixed;inset:auto 20px 20px;padding:14px;border:1px solid rgba(244,211,94,.4);border-radius:12px;background:#0b1524;color:#f5f9ff;z-index:99;">This prototype needs JavaScript to move between screens.</p>
+  </noscript>
+
+  <!-- ============================================ mocked google chooser -->
+  <div class="scrim" id="googleScrim" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="googleTitle" aria-describedby="googleDesc">
+      <button class="dialog-close" type="button" id="googleClose" aria-label="Close Google sign-in">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" /></svg>
+      </button>
+      <span class="google-mark" aria-hidden="true">
+        <svg viewBox="0 0 48 48">
+          <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+          <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+          <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+          <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+        </svg>
+      </span>
+      <h3 id="googleTitle">Sign in with Google</h3>
+      <p id="googleDesc">Choose an account to continue to <strong>VANGOGH</strong>.</p>
+
+      <div class="accounts">
+        <button class="account" type="button" data-name="Alex Moreau" data-account-email="alex.moreau@gmail.com">
+          <span class="avatar" style="--a:#d8a931" aria-hidden="true">AM</span>
+          <span class="account-text"><strong>Alex Moreau</strong><small>alex.moreau@gmail.com</small></span>
+          <span class="row-spinner" aria-hidden="true"></span>
+        </button>
+        <button class="account" type="button" data-name="Mina Chen" data-account-email="mina.chen@gmail.com">
+          <span class="avatar" style="--a:#7edcec" aria-hidden="true">MC</span>
+          <span class="account-text"><strong>Mina Chen</strong><small>mina.chen@gmail.com</small></span>
+          <span class="row-spinner" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <p class="dialog-note">Prototype only — no Google account is accessed.</p>
+    </div>
+  </div>
+
+  <!-- ============================================================ toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+    <span class="toast-icon" aria-hidden="true"></span>
+    <span class="toast-text"></span>
+    <button class="toast-close" type="button" id="toastClose" aria-label="Dismiss notification">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke-linecap="round" /></svg>
+    </button>
+  </div>
+
+  <script>
+    /* ================================================================ dom */
+    const $ = (selector, root = document) => root.querySelector(selector);
+    const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const store = {
+      get(key) {
+        try { return sessionStorage.getItem("vg." + key) || ""; } catch (error) { return ""; }
+      },
+      set(key, value) {
+        try { sessionStorage.setItem("vg." + key, value); } catch (error) { /* private mode */ }
+      },
+      remove(key) {
+        try { sessionStorage.removeItem("vg." + key); } catch (error) { /* private mode */ }
+      }
+    };
+
+    const state = {
+      email: store.get("email"),
+      verified: store.get("verified") === "1"
+    };
+
+    const screens = new Map($$(".screen").map((el) => [el.dataset.screen, el]));
+    const screenOrder = { login: 0, register: 1, forgot: 1, verify: 2, reset: 3, success: 4 };
+    const screenTitles = {
+      login: "Sign in",
+      register: "Create account",
+      forgot: "Reset password",
+      verify: "Verify your email",
+      reset: "Choose a new password",
+      success: "Password reset complete"
+    };
+
+    const cardBody = $("#cardBody");
+    const loginForm = $("#loginForm");
+    const loginAlert = $("#loginAlert");
+    const loginEmail = $("#loginEmail");
+    const loginPassword = $("#loginPassword");
+    const rememberMe = $("#rememberMe");
+    const registerForm = $("#registerForm");
+    const registerName = $("#registerName");
+    const registerEmail = $("#registerEmail");
+    const registerPassword = $("#registerPassword");
+    const registerConfirm = $("#registerConfirm");
+    const terms = $("#terms");
+    const termsError = $(".check-error", registerForm);
+    const forgotForm = $("#forgotForm");
+    const forgotEmail = $("#forgotEmail");
+    const verifyForm = $("#verifyForm");
+    const otpGroup = $("#otpInputs");
+    const otpBoxes = $$(".otp-box", otpGroup);
+    const otpError = $(".otp-error", verifyForm);
+    const resendBtn = $("#resendBtn");
+    const resetForm = $("#resetForm");
+    const resetPassword = $("#resetPassword");
+    const resetConfirm = $("#resetConfirm");
+    const googleBtn = $("#googleBtn");
+    const googleScrim = $("#googleScrim");
+    const googleClose = $("#googleClose");
+    const toast = $("#toast");
+    const toastText = $(".toast-text", toast);
+    const toastIcon = $(".toast-icon", toast);
+    const successVisual = $(".success-visual");
+
+    /* ============================================================ the sky */
+    (function paintSky() {
+      const canvas = $("#stars");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const palette = ["#ffffff", "#d7e6f7", "#7fa6c9", "#f4d35e", "#9fe6f2"];
+      let width = 0;
+      let height = 0;
+      let stars = [];
+      let shoot = null;
+      let nextShoot = 9;
+      let time = 0;
+      let last = 0;
+      let raf = 0;
+      const reduced = reduceMotion.matches;
+
+      function build() {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = Math.max(1, Math.floor(width * dpr));
+        canvas.height = Math.max(1, Math.floor(height * dpr));
+        canvas.style.width = width + "px";
+        canvas.style.height = height + "px";
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const count = Math.max(80, Math.min(190, Math.round((width * height) / 15000)));
+        stars = Array.from({ length: count }, function () {
+          const big = Math.random() < 0.06;
+          return {
+            x: Math.random() * width,
+            y: Math.random() * height,
+            r: big ? 1.2 + Math.random() * 1.3 : 0.35 + Math.random() * 0.95,
+            base: big ? 0.5 + Math.random() * 0.35 : 0.22 + Math.random() * 0.5,
+            phase: Math.random() * Math.PI * 2,
+            twinkle: 0.4 + Math.random() * 1.5,
+            drift: 0.7 + Math.random() * 2.2,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            glow: big,
+            cross: big && Math.random() < 0.4
+          };
+        });
+      }
+
+      function draw(dt) {
+        time += dt;
+        ctx.clearRect(0, 0, width, height);
+
+        for (const star of stars) {
+          star.y -= star.drift * dt;
+          if (star.y < -6) {
+            star.y = height + 6;
+            star.x = Math.random() * width;
+          }
+          star.x += Math.sin(time * 0.18 + star.phase) * 0.05;
+
+          const alpha = Math.max(0, star.base * (0.62 + 0.38 * Math.sin(time * star.twinkle + star.phase)));
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = star.color;
+          if (star.glow) {
+            ctx.shadowBlur = 9;
+            ctx.shadowColor = star.color;
+          } else {
+            ctx.shadowBlur = 0;
+          }
+          ctx.beginPath();
+          ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2);
+          ctx.fill();
+
+          if (star.cross) {
+            ctx.globalAlpha = alpha * 0.45;
+            ctx.fillRect(star.x - star.r * 2.8, star.y - 0.3, star.r * 5.6, 0.6);
+            ctx.fillRect(star.x - 0.3, star.y - star.r * 2.8, 0.6, star.r * 5.6);
+          }
+        }
+
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+
+        if (shoot) {
+          const progress = (time - shoot.start) / 1.15;
+          if (progress >= 1) {
+            shoot = null;
+          } else {
+            const headX = shoot.x - shoot.dx * progress;
+            const headY = shoot.y + shoot.dy * progress;
+            const tailX = headX + shoot.dx * 0.2;
+            const tailY = headY - shoot.dy * 0.2;
+            const fade = Math.sin(Math.PI * progress);
+            const gradient = ctx.createLinearGradient(headX, headY, tailX, tailY);
+            gradient.addColorStop(0, "rgba(244,211,94," + (0.72 * fade) + ")");
+            gradient.addColorStop(0.35, "rgba(255,255,255," + (0.46 * fade) + ")");
+            gradient.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.strokeStyle = gradient;
+            ctx.lineWidth = 1.4;
+            ctx.lineCap = "round";
+            ctx.beginPath();
+            ctx.moveTo(headX, headY);
+            ctx.lineTo(tailX, tailY);
+            ctx.stroke();
+          }
+        } else if (time > nextShoot) {
+          shoot = {
+            x: width * (0.45 + Math.random() * 0.5),
+            y: height * (0.08 + Math.random() * 0.3),
+            dx: 180 + Math.random() * 120,
+            dy: 70 + Math.random() * 60,
+            start: time
+          };
+          nextShoot = time + 9 + Math.random() * 12;
+        }
+      }
+
+      function frame(now) {
+        const dt = Math.min(0.05, (now - last) / 1000 || 0);
+        last = now;
+        draw(dt);
+        raf = requestAnimationFrame(frame);
+      }
+
+      function start() {
+        if (raf || reduced) return;
+        last = performance.now();
+        raf = requestAnimationFrame(frame);
+      }
+
+      function stop() {
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+      }
+
+      function resize() {
+        stop();
+        build();
+        if (reduced) {
+          draw(0);
+        } else {
+          start();
+        }
+      }
+
+      window.addEventListener("resize", resize, { passive: true });
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) {
+          stop();
+        } else {
+          start();
+        }
+      });
+
+      resize();
+    })();
+
+    /* A faint counter-shift on the painted planet, for depth. */
+    (function parallax() {
+      const art = $(".night-art");
+      if (!art || reduceMotion.matches) return;
+      let targetX = 0;
+      let targetY = 0;
+      let queued = 0;
+      window.addEventListener("pointermove", function (event) {
+        targetX = (event.clientX / window.innerWidth - 0.5) * -18;
+        targetY = (event.clientY / window.innerHeight - 0.5) * -12;
+        if (queued) return;
+        queued = requestAnimationFrame(function () {
+          art.style.setProperty("--shift-x", targetX.toFixed(1) + "px");
+          art.style.setProperty("--shift-y", targetY.toFixed(1) + "px");
+          queued = 0;
+        });
+      }, { passive: true });
+    })();
+
+    /* ======================================================== navigation */
+    let activeScreen = null;
+    let visibleScreen = null;
+    let navToken = 0;
+    let navTimer = 0;
+
+    function screenFromHash() {
+      const name = location.hash.replace(/^#\/?/, "");
+      return screens.has(name) ? name : "login";
+    }
+
+    function setHash(name) {
+      const target = "#/" + name;
+      if (location.hash === target) return;
+      try {
+        history.pushState(null, "", target);
+      } catch (error) {
+        location.hash = target;
+      }
+    }
+
+    function updateEmailLabels() {
+      $$("[data-email]").forEach(function (el) {
+        el.textContent = state.email || "your email address";
+      });
+    }
+
+    function updateChrome(name) {
+      document.title = (screenTitles[name] || "Sign in") + " · VANGOGH";
+    }
+
+    function replaySuccess() {
+      if (!successVisual) return;
+      successVisual.classList.remove("play");
+      void successVisual.offsetWidth;
+      successVisual.classList.add("play");
+    }
+
+    function onEnter(name, from, shouldFocus) {
+      if (name === "verify") {
+        updateEmailLabels();
+        if (from !== "verify") {
+          clearOtp();
+          startResend();
+        }
+      }
+
+      if (name === "success") replaySuccess();
+
+      if (name === "forgot" && !forgotEmail.value) {
+        const candidate = loginEmail.value.trim() || state.email;
+        if (candidate) forgotEmail.value = candidate;
+      }
+
+      if (name === "login") {
+        if (from === "success") {
+          clearAlert("login");
+          loginPassword.value = "";
+        }
+        if (state.email && !loginEmail.value) loginEmail.value = state.email;
+      }
+
+      if (shouldFocus) {
+        window.setTimeout(function () {
+          const screen = screens.get(name);
+          const target =
+            screen.querySelector("[data-autofocus]") ||
+            screen.querySelector('input:not([type="hidden"]):not([type="checkbox"])') ||
+            screen.querySelector("button.btn");
+          if (target && document.activeElement !== target) {
+            target.focus({ preventScroll: true });
+          }
+        }, 190);
+      }
+    }
+
+    function go(name, options) {
+      const opts = options || {};
+      if (!screens.has(name) || name === activeScreen) return;
+
+      const fromName = activeScreen;
+      const from = visibleScreen;
+      const next = screens.get(name);
+      const direction = (screenOrder[name] || 0) >= (screenOrder[fromName] || 0) ? 1 : -1;
+
+      activeScreen = name;
+      if (opts.push !== false) setHash(name);
+      updateChrome(name);
+      closeGoogle(false);
+
+      if (name !== "verify") stopResend();
+
+      const immediate = opts.immediate === true || !from || from.hidden || reduceMotion.matches;
+
+      if (immediate) {
+        screens.forEach(function (el) {
+          if (el !== next) {
+            el.hidden = true;
+            el.classList.remove("is-out", "is-in");
+          }
+        });
+        next.hidden = false;
+        next.classList.remove("is-out", "is-in");
+        cardBody.style.height = "";
+        visibleScreen = next;
+        onEnter(name, fromName, opts.focus !== false);
+        return;
+      }
+
+      const token = ++navToken;
+      window.clearTimeout(navTimer);
+      cardBody.style.height = cardBody.getBoundingClientRect().height + "px";
+      next.style.setProperty("--enter-x", direction > 0 ? "16px" : "-16px");
+      from.classList.add("is-out");
+
+      navTimer = window.setTimeout(function () {
+        if (token !== navToken) return;
+        from.hidden = true;
+        from.classList.remove("is-out");
+        next.hidden = false;
+        next.classList.add("is-in");
+        void next.offsetHeight;
+        cardBody.style.height = next.offsetHeight + "px";
+        visibleScreen = next;
+
+        requestAnimationFrame(function () {
+          if (token === navToken) next.classList.remove("is-in");
+        });
+
+        onEnter(name, fromName, opts.focus !== false);
+
+        navTimer = window.setTimeout(function () {
+          if (token !== navToken) return;
+          cardBody.style.height = "";
+        }, 390);
+      }, 145);
+    }
+
+    window.addEventListener("popstate", function () {
+      go(screenFromHash(), { push: false });
+    });
+    window.addEventListener("hashchange", function () {
+      go(screenFromHash(), { push: false });
+    });
+
+    /* ========================================================= validation */
+    function setFieldError(input, message) {
+      const field = input.closest(".field");
+      if (!field) return;
+      const error = field.querySelector(".field-error");
+      const invalid = Boolean(message);
+      field.classList.toggle("is-invalid", invalid);
+      input.setAttribute("aria-invalid", invalid ? "true" : "false");
+      if (error) {
+        error.textContent = invalid ? message : "";
+        error.hidden = !invalid;
+      }
+    }
+
+    function clearFieldError(input) {
+      setFieldError(input, "");
+    }
+
+    function validateEmailField(input) {
+      const value = input.value.trim();
+      if (!value) {
+        setFieldError(input, "Email address is required.");
+        return false;
+      }
+      if (!EMAIL_RE.test(value)) {
+        setFieldError(input, "Enter a valid email address.");
+        return false;
+      }
+      clearFieldError(input);
+      return true;
+    }
+
+    function setTermsError(message) {
+      const label = terms.closest(".check");
+      const invalid = Boolean(message);
+      label.classList.toggle("is-invalid", invalid);
+      terms.setAttribute("aria-invalid", invalid ? "true" : "false");
+      if (termsError) {
+        termsError.textContent = invalid ? message : "";
+        termsError.hidden = !invalid;
+      }
+    }
+
+    function clearFormErrors(form) {
+      $$(".field-error", form).forEach(function (error) {
+        error.textContent = "";
+        error.hidden = true;
+      });
+      $$(".field.is-invalid", form).forEach(function (field) {
+        field.classList.remove("is-invalid");
+      });
+      $$('input[aria-invalid="true"]', form).forEach(function (input) {
+        input.setAttribute("aria-invalid", "false");
+      });
+      const check = $(".check.is-invalid", form);
+      if (check) check.classList.remove("is-invalid");
+    }
+
+    function showAlert(screenName, tone, message) {
+      const screen = screens.get(screenName);
+      const alert = screen && screen.querySelector(".alert");
+      if (!alert) return;
+      alert.dataset.tone = tone;
+      $(".alert-text", alert).textContent = message;
+      alert.hidden = false;
+    }
+
+    function clearAlert(screenName) {
+      const screen = screens.get(screenName);
+      const alert = screen && screen.querySelector(".alert");
+      if (alert) alert.hidden = true;
+    }
+
+    function focusField(input) {
+      input.focus({ preventScroll: true });
+    }
+
+    /* ============================================================ buttons */
+    async function runSubmit(form, button, task) {
+      if (form.dataset.busy === "1") return;
+      form.dataset.busy = "1";
+      button.classList.remove("is-done");
+      button.classList.add("is-loading");
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      try {
+        await task();
+      } finally {
+        form.dataset.busy = "";
+        button.classList.remove("is-loading");
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+      }
+    }
+
+    function markDone(button, label) {
+      const labelEl = button.querySelector(".btn-label");
+      if (!labelEl) return;
+      if (!labelEl.dataset.original) labelEl.dataset.original = labelEl.textContent;
+      const original = labelEl.dataset.original;
+      window.clearTimeout(Number(button.dataset.doneTimer || 0));
+      button.classList.add("is-done");
+      labelEl.textContent = label;
+      button.dataset.doneTimer = String(
+        window.setTimeout(function () {
+          button.classList.remove("is-done");
+          labelEl.textContent = original;
+        }, 2400)
+      );
+    }
+
+    /* =============================================================== toast */
+    const toastIcons = {
+      success:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      error:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5h.01" stroke-linecap="round"/></svg>',
+      info:
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01" stroke-linecap="round"/></svg>'
+    };
+
+    let toastTimer = 0;
+    let toastHideTimer = 0;
+
+    function hideToast() {
+      toast.classList.remove("is-in");
+      window.clearTimeout(toastHideTimer);
+      toastHideTimer = window.setTimeout(function () {
+        toast.hidden = true;
+      }, 280);
+    }
+
+    function showToast(message, tone) {
+      const kind = tone || "info";
+      window.clearTimeout(toastTimer);
+      window.clearTimeout(toastHideTimer);
+      toast.dataset.tone = kind;
+      toastIcon.innerHTML = toastIcons[kind] || toastIcons.info;
+      toastText.textContent = message;
+      toast.hidden = false;
+      requestAnimationFrame(function () {
+        toast.classList.add("is-in");
+      });
+      toastTimer = window.setTimeout(hideToast, 4400);
+    }
+
+    $("#toastClose").addEventListener("click", hideToast);
+
+    /* ============================================================= google */
+    let googleReturnFocus = null;
+
+    function openGoogle() {
+      googleReturnFocus = document.activeElement;
+      googleScrim.hidden = false;
+      document.body.style.overflow = "hidden";
+      requestAnimationFrame(function () {
+        googleScrim.classList.add("is-open");
+      });
+      window.setTimeout(function () {
+        googleClose.focus();
+      }, 190);
+    }
+
+    function closeGoogle(restoreFocus) {
+      if (googleScrim.hidden) return;
+      googleScrim.classList.remove("is-open");
+      document.body.style.overflow = "";
+      window.setTimeout(function () {
+        googleScrim.hidden = true;
+        googleScrim.dataset.busy = "";
+        $$(".account", googleScrim).forEach(function (account) {
+          account.classList.remove("is-loading");
+          account.disabled = false;
+        });
+      }, 220);
+      if (restoreFocus !== false && googleReturnFocus && googleReturnFocus.focus) {
+        googleReturnFocus.focus({ preventScroll: true });
+      }
+      googleReturnFocus = null;
+    }
+
+    googleBtn.addEventListener("click", async function () {
+      if (googleBtn.classList.contains("is-loading")) return;
+      googleBtn.classList.add("is-loading");
+      googleBtn.disabled = true;
+      await wait(420);
+      googleBtn.classList.remove("is-loading");
+      googleBtn.disabled = false;
+      openGoogle();
+    });
+
+    googleClose.addEventListener("click", function () {
+      closeGoogle();
+    });
+
+    googleScrim.addEventListener("click", function (event) {
+      if (event.target === googleScrim) closeGoogle();
+    });
+
+    googleScrim.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeGoogle();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const dialog = $(".dialog", googleScrim);
+      const focusables = $$("button:not(:disabled)", dialog);
+      if (!focusables.length) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    });
+
+    $$(".account", googleScrim).forEach(function (account) {
+      account.addEventListener("click", async function () {
+        if (googleScrim.dataset.busy === "1") return;
+        googleScrim.dataset.busy = "1";
+        account.classList.add("is-loading");
+        $$(".account", googleScrim).forEach(function (other) {
+          other.disabled = true;
+        });
+
+        await wait(900);
+
+        const email = account.dataset.accountEmail;
+        state.email = email;
+        store.set("email", email);
+        updateEmailLabels();
+        loginEmail.value = email;
+        clearFieldError(loginEmail);
+        clearAlert("login");
+
+        account.classList.remove("is-loading");
+        closeGoogle();
+        markDone(googleBtn, "Connected");
+        showAlert("login", "success", "Signed in with Google as " + (account.dataset.name || email) + ".");
+        showToast("You're in. Welcome to VANGOGH.", "success");
+      });
+    });
+
+    /* ====================================================== password bits */
+    $$(".pw-toggle").forEach(function (button) {
+      button.addEventListener("click", function () {
+        const input = document.getElementById(button.dataset.pw);
+        if (!input) return;
+        const wasVisible = input.type === "text";
+        input.type = wasVisible ? "password" : "text";
+        button.setAttribute("aria-pressed", wasVisible ? "false" : "true");
+        button.setAttribute("aria-label", wasVisible ? "Show password" : "Hide password");
+      });
+    });
+
+    function scorePassword(value) {
+      if (!value) return 0;
+      if (value.length < 6) return 1;
+      let variety = 0;
+      if (/[a-z]/.test(value)) variety += 1;
+      if (/[A-Z]/.test(value)) variety += 1;
+      if (/\d/.test(value)) variety += 1;
+      if (/[^A-Za-z0-9]/.test(value)) variety += 1;
+      let score = 0;
+      if (value.length >= 8) score += 1;
+      if (value.length >= 12) score += 1;
+      if (variety >= 2) score += 1;
+      if (variety >= 3) score += 1;
+      if (score <= 1) return 1;
+      if (score <= 2) return 2;
+      return 3;
+    }
+
+    function updateStrength(input) {
+      const meter = $('.strength[data-strength="' + input.id + '"]');
+      if (!meter) return;
+      const level = scorePassword(input.value);
+      const label = $(".strength-label", meter);
+      meter.dataset.level = String(level);
+      label.textContent = input.value ? ["", "Weak", "Medium", "Strong"][level] : "Strength";
+    }
+
+    function watchPasswordMatch(password, confirm) {
+      function check() {
+        if (confirm.value && password.value !== confirm.value) {
+          setFieldError(confirm, "Passwords do not match.");
+        } else {
+          clearFieldError(confirm);
+        }
+      }
+      password.addEventListener("input", check);
+      confirm.addEventListener("input", check);
+    }
+
+    watchPasswordMatch(registerPassword, registerConfirm);
+    watchPasswordMatch(resetPassword, resetConfirm);
+
+    /* Input clears its own error as soon as the user starts fixing it. */
+    $$("input").forEach(function (input) {
+      input.addEventListener("input", function () {
+        if (input.type === "checkbox") {
+          if (input === terms) setTermsError("");
+          return;
+        }
+        clearFieldError(input);
+      });
+    });
+
+    [loginEmail, registerEmail, forgotEmail].forEach(function (input) {
+      input.addEventListener("blur", function () {
+        const value = input.value.trim();
+        if (value && !EMAIL_RE.test(value)) {
+          setFieldError(input, "Enter a valid email address.");
+        }
+      });
+    });
+
+    registerPassword.addEventListener("input", function () {
+      updateStrength(registerPassword);
+    });
+    resetPassword.addEventListener("input", function () {
+      updateStrength(resetPassword);
+    });
+
+    /* ============================================================ the otp */
+    let resendLeft = 0;
+    let resendTimer = 0;
+
+    function setOtpError(message) {
+      const invalid = Boolean(message);
+      otpGroup.classList.toggle("is-invalid", invalid);
+      otpBoxes.forEach(function (box) {
+        box.setAttribute("aria-invalid", invalid ? "true" : "false");
+      });
+      otpError.textContent = invalid ? message : "";
+      otpError.hidden = !invalid;
+    }
+
+    function updateOtpFill() {
+      otpBoxes.forEach(function (box) {
+        box.classList.toggle("is-filled", Boolean(box.value));
+      });
+    }
+
+    function clearOtp() {
+      otpBoxes.forEach(function (box) {
+        box.value = "";
+      });
+      updateOtpFill();
+      setOtpError("");
+    }
+
+    function renderResend() {
+      if (resendLeft > 0) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = "Resend code in 0:" + String(resendLeft).padStart(2, "0");
+      } else {
+        resendBtn.disabled = false;
+        resendBtn.textContent = "Resend verification code";
+      }
+    }
+
+    function startResend() {
+      resendLeft = 45;
+      renderResend();
+      window.clearInterval(resendTimer);
+      resendTimer = window.setInterval(function () {
+        resendLeft -= 1;
+        if (resendLeft <= 0) {
+          resendLeft = 0;
+          window.clearInterval(resendTimer);
+          resendTimer = 0;
+        }
+        renderResend();
+      }, 1000);
+    }
+
+    function stopResend() {
+      window.clearInterval(resendTimer);
+      resendTimer = 0;
+    }
+
+    otpBoxes.forEach(function (box, index) {
+      box.addEventListener("input", function () {
+        const digits = box.value.replace(/\D/g, "");
+        box.value = digits.slice(0, 1);
+        updateOtpFill();
+        setOtpError("");
+        if (box.value && index < otpBoxes.length - 1) {
+          otpBoxes[index + 1].focus();
+        }
+      });
+
+      box.addEventListener("keydown", function (event) {
+        if (event.key === "Backspace" && !box.value && index > 0) {
+          event.preventDefault();
+          otpBoxes[index - 1].value = "";
+          otpBoxes[index - 1].focus();
+          updateOtpFill();
+          setOtpError("");
+        } else if (event.key === "ArrowLeft" && index > 0) {
+          event.preventDefault();
+          otpBoxes[index - 1].focus();
+        } else if (event.key === "ArrowRight" && index < otpBoxes.length - 1) {
+          event.preventDefault();
+          otpBoxes[index + 1].focus();
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          verifyForm.requestSubmit();
+        }
+      });
+
+      box.addEventListener("paste", function (event) {
+        const clipboard = (event.clipboardData || window.clipboardData);
+        if (!clipboard) return;
+        const digits = clipboard.getData("text").replace(/\D/g, "").slice(0, otpBoxes.length - index);
+        if (!digits) return;
+        event.preventDefault();
+        for (let offset = 0; offset < digits.length; offset += 1) {
+          otpBoxes[index + offset].value = digits[offset];
+        }
+        updateOtpFill();
+        setOtpError("");
+        otpBoxes[Math.min(otpBoxes.length - 1, index + digits.length)].focus();
+      });
+    });
+
+    resendBtn.addEventListener("click", function () {
+      if (resendBtn.disabled) return;
+      clearOtp();
+      startResend();
+      otpBoxes[0].focus();
+      showToast("A fresh verification code is on its way to " + (state.email || "your email") + ".", "success");
+    });
+
+    /* ============================================================== login */
+    loginForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      clearAlert("login");
+
+      const emailOk = validateEmailField(loginEmail);
+      let passwordOk = true;
+      const password = loginPassword.value;
+      if (!password) {
+        setFieldError(loginPassword, "Password is required.");
+        passwordOk = false;
+      } else if (password.length < 6) {
+        setFieldError(loginPassword, "Password must be at least 6 characters.");
+        passwordOk = false;
+      } else {
+        clearFieldError(loginPassword);
+      }
+
+      if (!emailOk || !passwordOk) {
+        focusField(emailOk ? loginPassword : loginEmail);
+        return;
+      }
+
+      const button = $('[type="submit"]', loginForm);
+      runSubmit(loginForm, button, async function () {
+        await wait(1100);
+
+        state.email = loginEmail.value.trim();
+        store.set("email", state.email);
+        updateEmailLabels();
+
+        try {
+          if (rememberMe.checked) {
+            localStorage.setItem("vg.rememberEmail", state.email);
+          } else {
+            localStorage.removeItem("vg.rememberEmail");
+          }
+        } catch (error) { /* storage may be unavailable */ }
+
+        markDone(button, "Signed in");
+        showAlert("login", "success", "Signed in successfully. Your universe is ready.");
+        showToast("Welcome back to VANGOGH.", "success");
+      });
+    });
+
+    /* =========================================================== register */
+    registerForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      const name = registerName.value.trim();
+      const nameOk = name.length >= 2;
+      setFieldError(registerName, nameOk ? "" : "Enter your full name.");
+
+      const emailOk = validateEmailField(registerEmail);
+
+      const password = registerPassword.value;
+      let passwordOk = true;
+      if (!password) {
+        setFieldError(registerPassword, "Create a password to continue.");
+        passwordOk = false;
+      } else if (password.length < 8) {
+        setFieldError(registerPassword, "Use at least 8 characters.");
+        passwordOk = false;
+      } else {
+        clearFieldError(registerPassword);
+      }
+
+      let confirmOk = true;
+      if (!registerConfirm.value) {
+        setFieldError(registerConfirm, "Confirm your password.");
+        confirmOk = false;
+      } else if (registerConfirm.value !== password) {
+        setFieldError(registerConfirm, "Passwords do not match.");
+        confirmOk = false;
+      } else {
+        clearFieldError(registerConfirm);
+      }
+
+      const termsOk = terms.checked;
+      setTermsError(termsOk ? "" : "Please accept the Terms and Privacy Policy to continue.");
+
+      if (!nameOk || !emailOk || !passwordOk || !confirmOk || !termsOk) {
+        const first = !nameOk
+          ? registerName
+          : !emailOk
+            ? registerEmail
+            : !passwordOk
+              ? registerPassword
+              : !confirmOk
+                ? registerConfirm
+                : terms;
+        focusField(first);
+        return;
+      }
+
+      const button = $('[type="submit"]', registerForm);
+      runSubmit(registerForm, button, async function () {
+        await wait(1250);
+
+        state.email = registerEmail.value.trim();
+        store.set("email", state.email);
+        updateEmailLabels();
+
+        loginEmail.value = state.email;
+        clearFieldError(loginEmail);
+        showAlert("login", "success", "Your account is ready. Sign in to continue.");
+        showToast("Welcome to VANGOGH. Your account is ready.", "success");
+
+        registerForm.reset();
+        clearFormErrors(registerForm);
+        setTermsError("");
+        updateStrength(registerPassword);
+
+        go("login", { focus: false });
+        window.setTimeout(function () {
+          loginPassword.focus({ preventScroll: true });
+        }, 640);
+      });
+    });
+
+    /* ============================================================= forgot */
+    forgotForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      if (!validateEmailField(forgotEmail)) {
+        focusField(forgotEmail);
+        return;
+      }
+
+      state.email = forgotEmail.value.trim();
+      store.set("email", state.email);
+      updateEmailLabels();
+
+      const button = $('[type="submit"]', forgotForm);
+      runSubmit(forgotForm, button, async function () {
+        await wait(950);
+        go("verify");
+        showToast("Verification code sent to " + state.email + ".", "success");
+      });
+    });
+
+    /* ============================================================= verify */
+    verifyForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      const code = otpBoxes.map(function (box) { return box.value; }).join("");
+      if (code.length !== 6) {
+        setOtpError("Enter the full six-digit code.");
+        const empty = otpBoxes.find(function (box) { return !box.value; });
+        if (empty) empty.focus();
+        return;
+      }
+      setOtpError("");
+
+      const button = $('[type="submit"]', verifyForm);
+      runSubmit(verifyForm, button, async function () {
+        await wait(950);
+
+        if (code === "000000") {
+          setOtpError("That code isn't valid. Check your inbox and try again.");
+          showToast("That code didn't work. Please try again.", "error");
+          otpBoxes[0].focus();
+          otpBoxes.forEach(function (box) { box.select(); });
+          return;
+        }
+
+        state.verified = true;
+        store.set("verified", "1");
+        markDone(button, "Verified");
+        go("reset");
+        showToast("Email verified. Choose a new password.", "success");
+      });
+    });
+
+    /* ============================================================== reset */
+    resetForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+
+      const password = resetPassword.value;
+      let passwordOk = true;
+      if (!password) {
+        setFieldError(resetPassword, "Enter your new password.");
+        passwordOk = false;
+      } else if (password.length < 8) {
+        setFieldError(resetPassword, "Use at least 8 characters.");
+        passwordOk = false;
+      } else {
+        clearFieldError(resetPassword);
+      }
+
+      let confirmOk = true;
+      if (!resetConfirm.value) {
+        setFieldError(resetConfirm, "Confirm your new password.");
+        confirmOk = false;
+      } else if (resetConfirm.value !== password) {
+        setFieldError(resetConfirm, "Passwords do not match.");
+        confirmOk = false;
+      } else {
+        clearFieldError(resetConfirm);
+      }
+
+      if (!passwordOk || !confirmOk) {
+        focusField(passwordOk ? resetConfirm : resetPassword);
+        return;
+      }
+
+      const button = $('[type="submit"]', resetForm);
+      runSubmit(resetForm, button, async function () {
+        await wait(1150);
+
+        state.verified = false;
+        store.remove("verified");
+        if (state.email) loginEmail.value = state.email;
+        loginPassword.value = "";
+        clearAlert("login");
+
+        resetForm.reset();
+        clearFormErrors(resetForm);
+        updateStrength(resetPassword);
+
+        go("success");
+      });
+    });
+
+    /* ============================================================= links */
+    document.addEventListener("click", function (event) {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+
+      const nav = target.closest("[data-goto]");
+      if (nav) {
+        event.preventDefault();
+        go(nav.dataset.goto);
+        return;
+      }
+
+      const soon = target.closest("[data-soon]");
+      if (soon) {
+        event.preventDefault();
+        event.stopPropagation();
+        showToast("Terms and Privacy will open in the full app.", "info");
+      }
+    });
+
+    /* ================================================================ init */
+    (function init() {
+      updateEmailLabels();
+
+      try {
+        const remembered = localStorage.getItem("vg.rememberEmail");
+        if (remembered) {
+          loginEmail.value = remembered;
+          rememberMe.checked = true;
+        } else if (state.email) {
+          loginEmail.value = state.email;
+        }
+      } catch (error) { /* storage may be unavailable */ }
+
+      renderResend();
+
+      const initial = screenFromHash();
+      if (!screens.has(location.hash.replace(/^#\/?/, ""))) {
+        try {
+          history.replaceState(null, "", "#/" + initial);
+        } catch (error) {
+          location.hash = "#/" + initial;
+        }
+      }
+
+      go(initial, { push: false, immediate: true, focus: false });
+    })();
+  </script>
+</body>
+</html>
+
+
+

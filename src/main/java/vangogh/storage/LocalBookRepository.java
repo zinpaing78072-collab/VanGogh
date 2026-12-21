@@ -3,22 +3,36 @@ package vangogh.storage;
 import io.vavr.collection.List;
 import io.vavr.control.Either;
 import io.vavr.control.Option;
+import org.jooq.Condition;
+import org.jooq.DSLContext;
+import org.jooq.Field;
 import org.jooq.Record;
+import org.jooq.Table;
+import org.jooq.impl.DSL;
 import vangogh.error.FetchError;
 import vangogh.storage.model.LocalBook;
 import vangogh.storage.model.LocalBookDraft;
 
+import static org.jooq.impl.DSL.name;
+import static org.jooq.impl.DSL.table;
+import static vangogh.db.Tables.LOCAL_AUTHOR;
 import static vangogh.db.Tables.LOCAL_BOOK;
+import static vangogh.db.Tables.LOCAL_FOLDER;
 
 /**
  * The My Books index: one {@code local_book} row per user and book key.
  *
- * <p>The row is metadata plus a reference to a PDF. {@code folder} and
+ * <p>The row is metadata plus a reference to a PDF. {@code folder_id} and
  * {@code file} are absolute paths, never copies. The partial unique index on
  * {@code (user_id, file)} keeps two rows from claiming the same PDF while
  * unlinked rows (a null file) stay unaffected; a folder can be referenced by
  * several rows because a folder import and a single-file import may meet in the
  * same directory.
+ *
+ * <p>Repeated author names live once per user in {@code local_author}, and
+ * repeated folder paths share {@code local_folder} with My Music.
+ * {@code local_book} references both by foreign key; an empty author is no
+ * lookup row, and reads keep the empty-string author and null folder shape.
  *
  * <p>{@code UNIQUE(user_id, book_key)} makes adding the same catalogue book,
  * file or folder idempotent; the existing row and its link are left alone.
@@ -34,29 +48,26 @@ public final class LocalBookRepository {
     /** Every row for {@code userId}, newest addition first. */
     public Either<FetchError, List<LocalBook>> list(long userId) {
         return Database.attempt("localBook.list", () -> database.read(context ->
-                List.ofAll(context.selectFrom(LOCAL_BOOK)
-                        .where(LOCAL_BOOK.USER_ID.eq((int) userId))
-                        .orderBy(LOCAL_BOOK.ADDED_AT.desc(), LOCAL_BOOK.TITLE.asc())
-                        .fetch(LocalBookRepository::book))));
+                select(context, LOCAL_BOOK.USER_ID.eq((int) userId), true)));
     }
 
     public Either<FetchError, Option<LocalBook>> find(long userId, String key) {
         return Database.attempt("localBook.find", () -> database.read(context ->
-                Option.of(context.selectFrom(LOCAL_BOOK)
-                                .where(LOCAL_BOOK.USER_ID.eq((int) userId))
-                                .and(LOCAL_BOOK.BOOK_KEY.eq(key))
-                                .fetchOne())
-                        .map(LocalBookRepository::book)));
+                select(context,
+                        LOCAL_BOOK.USER_ID.eq((int) userId)
+                                .and(LOCAL_BOOK.BOOK_KEY.eq(key)),
+                        false)
+                        .headOption()));
     }
 
     /** The row already reading {@code file}, if one exists. */
     public Either<FetchError, Option<LocalBook>> byFile(long userId, String file) {
         return Database.attempt("localBook.byFile", () -> database.read(context ->
-                Option.of(context.selectFrom(LOCAL_BOOK)
-                                .where(LOCAL_BOOK.USER_ID.eq((int) userId))
-                                .and(LOCAL_BOOK.FILE.eq(file))
-                                .fetchOne())
-                        .map(LocalBookRepository::book)));
+                select(context,
+                        LOCAL_BOOK.USER_ID.eq((int) userId)
+                                .and(LOCAL_BOOK.FILE.eq(file)),
+                        false)
+                        .headOption()));
     }
 
     /**
@@ -66,32 +77,39 @@ public final class LocalBookRepository {
      */
     public Either<FetchError, Integer> add(long userId, LocalBookDraft draft,
                                            String folder, String file, long now) {
-        return Database.attempt("localBook.add", () -> database.write(context ->
-                context.insertInto(LOCAL_BOOK)
-                        .set(LOCAL_BOOK.USER_ID, (int) userId)
-                        .set(LOCAL_BOOK.BOOK_KEY, draft.key())
-                        .set(LOCAL_BOOK.TITLE, draft.title())
-                        .set(LOCAL_BOOK.AUTHOR, draft.author())
-                        .set(LOCAL_BOOK.YEAR, draft.year())
-                        .set(LOCAL_BOOK.COVER_URL, draft.coverUrl())
-                        .set(LOCAL_BOOK.FOLDER, folder)
-                        .set(LOCAL_BOOK.FILE, file)
-                        .set(LOCAL_BOOK.ADDED_AT, (int) now)
-                        .onConflict(LOCAL_BOOK.USER_ID, LOCAL_BOOK.BOOK_KEY)
-                        .doNothing()
-                        .execute()));
+        return Database.attempt("localBook.add", () -> database.write(context -> {
+            int owner = (int) userId;
+            Integer authorId = authorId(context, owner, draft.author());
+            Integer folderId = folderId(context, owner, folder);
+            return context.insertInto(LOCAL_BOOK)
+                    .set(LOCAL_BOOK.USER_ID, owner)
+                    .set(LOCAL_BOOK.BOOK_KEY, draft.key())
+                    .set(LOCAL_BOOK.TITLE, draft.title())
+                    .set(LOCAL_BOOK.AUTHOR_ID, authorId)
+                    .set(LOCAL_BOOK.YEAR, draft.year())
+                    .set(LOCAL_BOOK.COVER_URL, draft.coverUrl())
+                    .set(LOCAL_BOOK.FOLDER_ID, folderId)
+                    .set(LOCAL_BOOK.FILE, file)
+                    .set(LOCAL_BOOK.ADDED_AT, (int) now)
+                    .onConflict(LOCAL_BOOK.USER_ID, LOCAL_BOOK.BOOK_KEY)
+                    .doNothing()
+                    .execute();
+        }));
     }
 
     /** Points one row at a folder and the PDF selected inside it. */
     public Either<FetchError, Integer> link(long userId, String key,
                                             String folder, String file) {
-        return Database.attempt("localBook.link", () -> database.write(context ->
-                context.update(LOCAL_BOOK)
-                        .set(LOCAL_BOOK.FOLDER, folder)
-                        .set(LOCAL_BOOK.FILE, file)
-                        .where(LOCAL_BOOK.USER_ID.eq((int) userId))
-                        .and(LOCAL_BOOK.BOOK_KEY.eq(key))
-                        .execute()));
+        return Database.attempt("localBook.link", () -> database.write(context -> {
+            int owner = (int) userId;
+            Integer folderId = folderId(context, owner, folder);
+            return context.update(LOCAL_BOOK)
+                    .set(LOCAL_BOOK.FOLDER_ID, folderId)
+                    .set(LOCAL_BOOK.FILE, file)
+                    .where(LOCAL_BOOK.USER_ID.eq(owner))
+                    .and(LOCAL_BOOK.BOOK_KEY.eq(key))
+                    .execute();
+        }));
     }
 
     /** Makes one PDF the one the reader opens. */
@@ -137,20 +155,93 @@ public final class LocalBookRepository {
                         .execute()));
     }
 
+    // ------------------------------------------------------------- lookups
+
+    private static Integer authorId(DSLContext context, int userId, String name) {
+        if (name == null || name.isEmpty()) {
+            return null;
+        }
+        context.insertInto(LOCAL_AUTHOR)
+                .set(LOCAL_AUTHOR.USER_ID, userId)
+                .set(LOCAL_AUTHOR.NAME, name)
+                .onConflict(LOCAL_AUTHOR.USER_ID, LOCAL_AUTHOR.NAME)
+                .doNothing()
+                .execute();
+        return context.select(LOCAL_AUTHOR.LOCAL_AUTHOR_ID)
+                .from(LOCAL_AUTHOR)
+                .where(LOCAL_AUTHOR.USER_ID.eq(userId))
+                .and(LOCAL_AUTHOR.NAME.eq(name))
+                .fetchOne(LOCAL_AUTHOR.LOCAL_AUTHOR_ID);
+    }
+
+    private static Integer folderId(DSLContext context, int userId, String path) {
+        if (path == null) {
+            return null;
+        }
+        context.insertInto(LOCAL_FOLDER)
+                .set(LOCAL_FOLDER.USER_ID, userId)
+                .set(LOCAL_FOLDER.PATH, path)
+                .onConflict(LOCAL_FOLDER.USER_ID, LOCAL_FOLDER.PATH)
+                .doNothing()
+                .execute();
+        return context.select(LOCAL_FOLDER.LOCAL_FOLDER_ID)
+                .from(LOCAL_FOLDER)
+                .where(LOCAL_FOLDER.USER_ID.eq(userId))
+                .and(LOCAL_FOLDER.PATH.eq(path))
+                .fetchOne(LOCAL_FOLDER.LOCAL_FOLDER_ID);
+    }
+
+    // ------------------------------------------------------------- mapping
+
+    private static List<LocalBook> select(DSLContext context, Condition condition,
+                                          boolean newestFirst) {
+        Table<Record> author = table(name("local_author")).as("author");
+        Table<Record> folder = table(name("local_folder")).as("folder");
+        var query = context.select(
+                        LOCAL_BOOK.BOOK_KEY,
+                        LOCAL_BOOK.TITLE,
+                        col("author", "name", String.class).as("author_name"),
+                        LOCAL_BOOK.YEAR,
+                        LOCAL_BOOK.COVER_URL,
+                        col("folder", "path", String.class).as("folder_path"),
+                        LOCAL_BOOK.FILE,
+                        LOCAL_BOOK.ADDED_AT,
+                        LOCAL_BOOK.LAST_READ_AT,
+                        LOCAL_BOOK.LAST_PAGE,
+                        LOCAL_BOOK.PAGE_COUNT,
+                        LOCAL_BOOK.PROGRESS)
+                .from(LOCAL_BOOK)
+                .leftJoin(author)
+                .on(col("author", "local_author_id", Integer.class).eq(LOCAL_BOOK.AUTHOR_ID))
+                .leftJoin(folder)
+                .on(col("folder", "local_folder_id", Integer.class).eq(LOCAL_BOOK.FOLDER_ID))
+                .where(condition);
+        if (newestFirst) {
+            return List.ofAll(query
+                    .orderBy(LOCAL_BOOK.ADDED_AT.desc(), LOCAL_BOOK.TITLE.asc())
+                    .fetch(LocalBookRepository::book));
+        }
+        return List.ofAll(query.fetch(LocalBookRepository::book));
+    }
+
     private static LocalBook book(Record record) {
         return new LocalBook(
                 record.get(LOCAL_BOOK.BOOK_KEY),
                 record.get(LOCAL_BOOK.TITLE),
-                text(record.get(LOCAL_BOOK.AUTHOR)),
+                text(record.get("author_name", String.class)),
                 number(record.get(LOCAL_BOOK.YEAR)),
                 text(record.get(LOCAL_BOOK.COVER_URL)),
-                record.get(LOCAL_BOOK.FOLDER),
+                record.get("folder_path", String.class),
                 record.get(LOCAL_BOOK.FILE),
                 number(record.get(LOCAL_BOOK.ADDED_AT)),
                 number(record.get(LOCAL_BOOK.LAST_READ_AT)),
                 number(record.get(LOCAL_BOOK.LAST_PAGE)),
                 number(record.get(LOCAL_BOOK.PAGE_COUNT)),
                 decimal(record.get(LOCAL_BOOK.PROGRESS)));
+    }
+
+    private static <T> Field<T> col(String table, String column, Class<T> type) {
+        return DSL.field(name(table, column), type);
     }
 
     private static int number(Integer value) {

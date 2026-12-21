@@ -205,6 +205,27 @@ class LocalMovieControllerTest {
         assertEquals(0.5, watched.episodes().get(1).progress(), 1e-6);
         assertEquals(60, watched.movies().get(0).positionSeconds());
 
+        var reordered = (LocalMovieController.LocalMovieEpisodesReply) invoke(
+                registry, "reorderLocalMovieEpisodes",
+                java.util.Map.of("key", key,
+                        "paths", java.util.List.of(ten.toString(), two.toString())));
+        assertEquals("ok", reordered.status());
+        assertEquals(java.util.List.of(ten.toString(), two.toString()),
+                reordered.episodes().stream().map(episode -> episode.path()).toList());
+        assertEquals(1, reordered.episodes().get(0).ordinal());
+        assertEquals(2, reordered.episodes().get(1).ordinal());
+        assertEquals(0.5, reordered.episodes().get(0).progress(), 1e-6);
+        assertTrue(reordered.episodes().get(0).selected());
+
+        var removedEpisode = (LocalMovieController.LocalMovieEpisodesReply) invoke(
+                registry, "removeLocalMovieEpisode",
+                java.util.Map.of("key", key, "path", two.toString()));
+        assertEquals("ok", removedEpisode.status());
+        assertEquals(java.util.List.of(ten.toString()),
+                removedEpisode.episodes().stream().map(episode -> episode.path()).toList());
+        assertEquals(ten.toString(), removedEpisode.movies().get(0).file(),
+                "removing another episode keeps the selected one playing");
+
         var dropped = (LocalMovieController.LocalMovieDropReply) invoke(
                 registry, "resolveLocalMovieDrop",
                 java.util.Map.of("key", key, "name", "Episode 2.mp4"));
@@ -304,8 +325,9 @@ class LocalMovieControllerTest {
                 return io.vavr.control.Option.some("data:image/jpeg;base64,cG9zdGVy");
             }
         });
+        Path posterDir = temp.resolve("my-movie-posters");
         var controller = new LocalMovieController(service,
-                new vangogh.localmovies.LocalMoviePosters(database, tmdb));
+                new vangogh.localmovies.LocalMoviePosters(database, tmdb, posterDir));
         TestEventEmitter events = new TestEventEmitter();
         controller.setEventEmitter(events);
 
@@ -328,11 +350,14 @@ class LocalMovieControllerTest {
         assertEquals(key, payload.get("id"));
         assertEquals("data:image/jpeg;base64,cG9zdGVy", payload.get("dataUri"));
 
-        // The lookup wrote the image before the drain finished: a re-open reads
-        // the cache instead of searching TMDB again.
+        // The lookup wrote the URL row and saved the image before the drain
+        // finished: a re-open reads the file instead of searching TMDB again.
         assertTrue(new vangogh.storage.LocalMoviePosterRepository(database)
                 .byKey(new vangogh.storage.UserRepository(database).local().get().id(), key)
                 .get().isDefined());
+        try (var saved = Files.list(posterDir)) {
+            assertEquals(1, saved.count(), "the poster image is saved under ~/.van-gogh");
+        }
     }
 
     @Test

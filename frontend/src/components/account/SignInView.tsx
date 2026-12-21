@@ -46,13 +46,9 @@ export function SignInView() {
   return (
     <form className="account-form" id="signinForm" noValidate onSubmit={submit}>
       <header className="account-head">
-        <p className="account-eyebrow">Van Gogh</p>
         <h1 className="account-title" id="accountTitle">
           Welcome back
         </h1>
-        <p className="account-sub">
-          Sign in to the profile on this Mac. Your lists and favorites stayed here.
-        </p>
       </header>
 
       <div className="account-field">
@@ -83,11 +79,7 @@ export function SignInView() {
           type="password"
           ref={passwordRef}
           autoComplete="current-password"
-          aria-describedby="signinPasswordHint"
         />
-        <p className="account-hint" id="signinPasswordHint">
-          Checked on this device; the stored hash never leaves it.
-        </p>
       </div>
 
       <p

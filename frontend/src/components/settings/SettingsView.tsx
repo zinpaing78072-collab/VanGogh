@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "../../bridge/bridge";
 import type { LlmSettingsReply } from "../../bridge/types";
 import { closeSettings } from "../../app/actions";
@@ -11,7 +11,21 @@ import {
 import { useStore } from "../../app/store";
 import { cn } from "../../lib/cn";
 import { messageOf } from "../../lib/format";
-import { chooseTheme, openThemeCard, useTheme } from "../../theme/theme";
+import { SEEK_STEPS } from "../../lib/playerPrefs";
+import type { ReaderLayout, ReaderPaper } from "../../lib/readerPrefs";
+import { usePlayerPrefs } from "../../hooks/usePlayerPrefs";
+import { useReaderPrefs } from "../../hooks/useReaderPrefs";
+import {
+  BACKDROP_BLUR,
+  BACKDROP_BRIGHTNESS,
+  DEFAULT_BACKDROP,
+  chooseTheme,
+  openThemeCard,
+  saveBackdrop,
+  setBackdrop,
+  useTheme,
+  type BackdropTuning,
+} from "../../theme/theme";
 import {
   resetMiniPlayerPosition,
   setMiniStopOnClose,
@@ -19,11 +33,35 @@ import {
   showMiniPlayer,
   useMiniPlayer,
 } from "../mymusic/miniPlayer";
-import { usePlayerValue } from "../mymusic/transport";
+import { myMusicPlayer, usePlayerValue } from "../mymusic/transport";
+import { MUSIC_RATES } from "../mymusic/musicPrefs";
+import {
+  EQ_BANDS,
+  EQ_PRESETS,
+  setEqBand,
+  setEqEnabled,
+  setEqPreset,
+  useEqualizer,
+} from "../mymusic/equalizer";
+import {
+  clearLocalFiles,
+  importMusicFiles,
+  importMusicFolder,
+  useLocalLibrary,
+} from "../mymusic/localLibrary";
+import { VIZ_MODES } from "../mymusic/visualizer/visualizer";
+import {
+  setVisualizerHud,
+  setVisualizerMode,
+  useVisualizerPrefs,
+} from "../mymusic/visualizerPrefs";
 
 /**
- * Settings: Appearance (theme chips from the Java registry) and the AI
- * recommendations form backed by ~/.van-gogh/llm.conf.
+ * Settings: five tabs — General (Appearance, Background tuning, AI
+ * recommendations, Account), Movie (the movie player's preferences), Song
+ * (music volume and speed, the floating player, equalizer, visualizer defaults
+ * and local music library), Book (PDF reading defaults) and Game (game hiatus
+ * switches).
  *
  * The inputs are deliberately uncontrolled (refs + defaultValue). The preview
  * harness drives them the way a user's browser does — assign `.value`, dispatch
@@ -75,9 +113,6 @@ function AppearanceCard() {
           <h2 className="settings-section-title" id="themeCardTitle">
             Appearance
           </h2>
-          <p className="settings-section-sub">
-            One skin for the whole app — grid, song detail and this page.
-          </p>
         </div>
       </div>
 
@@ -104,9 +139,6 @@ function AppearanceCard() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Saved as soon as you pick one, and remembered on the next launch.
-        </p>
       </div>
 
       <p
@@ -125,6 +157,203 @@ function AppearanceCard() {
   );
 }
 
+const READER_LAYOUTS: { id: ReaderLayout; label: string }[] = [
+  { id: "width", label: "Fit width" },
+  { id: "page", label: "Fit page" },
+  { id: "strip", label: "Long strip" },
+];
+
+const READER_PAPERS: { id: ReaderPaper; label: string }[] = [
+  { id: "theme", label: "Theme" },
+  { id: "dark", label: "Dark" },
+  { id: "original", label: "Original" },
+];
+
+const BACKDROP_SAVE_DELAY_MS = 300;
+
+function BackgroundCard() {
+  const { theme, backdrops } = useTheme();
+  const tuning = backdrops[theme] ?? DEFAULT_BACKDROP;
+  const [error, setError] = useState("");
+  const timer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const change = (patch: Partial<BackdropTuning>) => {
+    const next = { ...tuning, ...patch };
+    setError("");
+    setBackdrop(theme, next);
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      void saveBackdrop(theme, next).catch((reason) => setError(messageOf(reason)));
+    }, BACKDROP_SAVE_DELAY_MS);
+  };
+
+  const brightness = Math.round(tuning.brightness * 100);
+  const blur = Math.round(tuning.blur);
+
+  return (
+    <section
+      className="settings-card"
+      id="backgroundCard"
+      aria-labelledby="backgroundCardTitle"
+    >
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="backgroundCardTitle">
+            Background
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <label className="settings-label" htmlFor="settingsBackdropBrightness">
+          Brightness
+        </label>
+        <div className="settings-range-row">
+          <input
+            className="settings-range"
+            id="settingsBackdropBrightness"
+            type="range"
+            min={BACKDROP_BRIGHTNESS.min * 100}
+            max={BACKDROP_BRIGHTNESS.max * 100}
+            step={BACKDROP_BRIGHTNESS.step * 100}
+            value={brightness}
+            aria-valuetext={`${brightness}%`}
+            onChange={(event) => change({ brightness: Number(event.target.value) / 100 })}
+          />
+          <output
+            className="settings-range-value"
+            id="settingsBackdropBrightnessValue"
+            htmlFor="settingsBackdropBrightness"
+          >
+            {brightness}%
+          </output>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <label className="settings-label" htmlFor="settingsBackdropBlur">
+          Blur
+        </label>
+        <div className="settings-range-row">
+          <input
+            className="settings-range"
+            id="settingsBackdropBlur"
+            type="range"
+            min={BACKDROP_BLUR.min}
+            max={BACKDROP_BLUR.max}
+            step={BACKDROP_BLUR.step}
+            value={blur}
+            aria-valuetext={`${blur}px`}
+            onChange={(event) => change({ blur: Number(event.target.value) })}
+          />
+          <output
+            className="settings-range-value"
+            id="settingsBackdropBlurValue"
+            htmlFor="settingsBackdropBlur"
+          >
+            {blur}px
+          </output>
+        </div>
+      </div>
+
+      <p
+        className={cn("settings-status", error && "is-error")}
+        id="backgroundStatus"
+        role="status"
+        aria-live="polite"
+      >
+        {error}
+      </p>
+    </section>
+  );
+}
+
+function ReadingCard() {
+  const [prefs, changePrefs] = useReaderPrefs();
+
+  return (
+    <section className="settings-card" id="readingCard" aria-labelledby="readingCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="readingCardTitle">
+            Reading
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="readerLayoutLabel">
+          Page fit
+        </span>
+        <div
+          className="provider-chips"
+          id="readerLayoutChips"
+          role="group"
+          aria-labelledby="readerLayoutLabel"
+        >
+          {READER_LAYOUTS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className="provider-chip"
+              data-reader-layout={option.id}
+              aria-pressed={prefs.layout === option.id}
+              onClick={() => changePrefs({ layout: option.id })}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="readerPaperLabel">
+          Paper
+        </span>
+        <div
+          className="provider-chips"
+          id="readerPaperChips"
+          role="group"
+          aria-labelledby="readerPaperLabel"
+        >
+          {READER_PAPERS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              className="provider-chip"
+              data-reader-paper={option.id}
+              aria-pressed={prefs.paper === option.id}
+              onClick={() => changePrefs({ paper: option.id })}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="readerFullWidthLabel">
+            Widen the PDF
+          </span>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="readerFullWidth"
+            aria-labelledby="readerFullWidthLabel"
+            checked={prefs.fullWidth}
+            onChange={(event) => changePrefs({ fullWidth: event.target.checked })}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+    </section>
+  );
+}
+
 function PlaybackCard() {
   const mini = useMiniPlayer();
   const hasTrack = usePlayerValue((player) => player.track !== null);
@@ -136,9 +365,6 @@ function PlaybackCard() {
           <h2 className="settings-section-title" id="playbackCardTitle">
             Playback
           </h2>
-          <p className="settings-section-sub">
-            The small player that stays on screen after you leave My Music.
-          </p>
         </div>
       </div>
 
@@ -147,9 +373,6 @@ function PlaybackCard() {
           <span className="settings-label" id="miniStopLabel">
             Stop music when the small player closes
           </span>
-          <p className="settings-hint">
-            When off, closing it only hides the window and playback keeps going.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -168,9 +391,6 @@ function PlaybackCard() {
           <span className="settings-label" id="miniVizLabel">
             Show the visualizer in the small player
           </span>
-          <p className="settings-hint">
-            The same spectrum as Now playing, sized for the floating window.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -218,9 +438,6 @@ function HiatusCard() {
           <h2 className="settings-section-title" id="hiatusCardTitle">
             Game hiatus
           </h2>
-          <p className="settings-section-sub">
-            What Van Gogh does while a game from My Games is running.
-          </p>
         </div>
       </div>
 
@@ -229,11 +446,6 @@ function HiatusCard() {
           <span className="settings-label" id="hiatusEnabledLabel">
             Hide Van Gogh while a game is running
           </span>
-          <p className="settings-hint">
-            The app is replaced by one flat Now playing panel, so the game keeps the
-            CPU and GPU. Show Van Gogh brings the app back for the rest of that session.
-            The Zzz button beside Settings parks the app by hand.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -252,10 +464,6 @@ function HiatusCard() {
           <span className="settings-label" id="hiatusMusicLabel">
             Keep music playing during hiatus
           </span>
-          <p className="settings-hint">
-            Off by default: hiatus pauses playback and stops the visualizer. Turn this on
-            to keep the song going for the whole session.
-          </p>
         </div>
         <label className="settings-switch">
           <input
@@ -286,7 +494,6 @@ function LlmForm() {
   const storedKeyRef = useRef(false);
   const [revealed, setRevealed] = useState(false);
   const [canReveal, setCanReveal] = useState(false);
-  const [configPath, setConfigPath] = useState("~/.van-gogh/llm.conf");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<Tone>({ text: "", tone: "" });
   const loadToken = useRef(0);
@@ -303,8 +510,6 @@ function LlmForm() {
         ? String(reply.temperature)
         : "";
     }
-    if (reply.configPath) setConfigPath(reply.configPath);
-
     setHasStoredKey(reply.hasApiKey === true);
     storedKeyRef.current = reply.hasApiKey === true;
     setRevealed(false);
@@ -401,7 +606,7 @@ function LlmForm() {
 
       paint(reply);
       setStatus({
-        text: "Saved. The next AI search uses these settings.",
+        text: "Saved.",
         tone: "ok",
       });
     } catch (error) {
@@ -419,9 +624,6 @@ function LlmForm() {
       <div className="settings-card-head">
         <div>
           <h2 className="settings-section-title">AI recommendations</h2>
-          <p className="settings-section-sub">
-            The model composes the picks; the content sources resolve them into cards.
-          </p>
         </div>
       </div>
 
@@ -447,10 +649,6 @@ function LlmForm() {
             </button>
           ))}
         </div>
-        <p className="settings-hint">
-          Groq is the fastest free tier. Any OpenAI-compatible endpoint works —
-          a preset only fills in the base URL.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -483,10 +681,6 @@ function LlmForm() {
           spellCheck={false}
           autoComplete="off"
         />
-        <p className="settings-hint">
-          The provider's model id. Free tiers rotate often, so a stale id fails on the
-          first AI search.
-        </p>
       </div>
 
       <div className="settings-field">
@@ -503,7 +697,6 @@ function LlmForm() {
             placeholder={hasStoredKey ? PLACEHOLDER_STORED : PLACEHOLDER_EMPTY}
             autoComplete="off"
             spellCheck={false}
-            aria-describedby="settingsKeyHint"
           />
           <button
             type="button"
@@ -518,10 +711,6 @@ function LlmForm() {
             {revealed ? "Hide" : "Show"}
           </button>
         </div>
-        <p className="settings-hint" id="settingsKeyHint">
-          Stored in <code id="settingsPath">{configPath}</code>, never in the repository.
-          Leave blank to keep the saved key.
-        </p>
       </div>
 
       <div className="settings-row">
@@ -540,7 +729,6 @@ function LlmForm() {
             ref={timeoutRef}
             defaultValue="30"
           />
-          <p className="settings-hint">10–300. Groq answers in a second or two.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTitles">
@@ -557,7 +745,6 @@ function LlmForm() {
             ref={titlesRef}
             defaultValue="10"
           />
-          <p className="settings-hint">1–50 picks, one catalog lookup each.</p>
         </div>
         <div className="settings-field">
           <label className="settings-label" htmlFor="settingsTemperature">
@@ -574,16 +761,7 @@ function LlmForm() {
             ref={temperatureRef}
             defaultValue="0.7"
           />
-          <p className="settings-hint">0–2. Higher invents more; 0.7 is the default.</p>
         </div>
-      </div>
-
-      <div className="settings-note">
-        <h3 className="settings-note-title">One source of truth</h3>
-        <p>
-          Saved here, read on the next AI search — no restart, and no environment
-          variable quietly overriding it.
-        </p>
       </div>
 
       <p
@@ -640,17 +818,13 @@ function AccountCard() {
           <h2 className="settings-section-title" id="accountCardTitle">
             Account
           </h2>
-          <p className="settings-section-sub">
-            The profile on this Mac. Signing out keeps your lists, favorites and
-            downloads here.
-          </p>
         </div>
       </div>
 
       <div className="settings-row">
         <div className="settings-field">
           <span className="settings-label">Signed in as</span>
-          <p className="settings-hint">
+          <p className="settings-account-line">
             <span id="accountSettingName">{user?.name ?? "—"}</span>
             {" · "}
             <span id="accountSettingEmail">{user?.email ?? "no address"}</span>
@@ -681,7 +855,430 @@ function AccountCard() {
   );
 }
 
+function MoviePlaybackCard() {
+  const [prefs, changePrefs] = usePlayerPrefs();
+  const volumePercent = Math.round(prefs.volume * 100);
+
+  return (
+    <section
+      className="settings-card"
+      id="moviePlaybackCard"
+      aria-labelledby="moviePlaybackCardTitle"
+    >
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="moviePlaybackCardTitle">
+            Movie playback
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="movieSeekStepLabel">
+          Seek step
+        </span>
+        <div
+          className="provider-chips"
+          id="movieSeekStepChips"
+          role="group"
+          aria-labelledby="movieSeekStepLabel"
+        >
+          {SEEK_STEPS.map((seconds) => (
+            <button
+              key={seconds}
+              type="button"
+              className="provider-chip"
+              data-seek-step={seconds}
+              aria-pressed={prefs.seekStep === seconds}
+              onClick={() => changePrefs({ seekStep: seconds })}
+            >
+              {seconds} seconds
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="movieAutoNextLabel">
+            Auto-play the next episode
+          </span>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="movieAutoNext"
+            aria-labelledby="movieAutoNextLabel"
+            checked={prefs.autoNext}
+            onChange={(event) => changePrefs({ autoNext: event.target.checked })}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-field">
+        <label className="settings-label" htmlFor="movieDefaultVolume">
+          Default volume
+        </label>
+        <div className="settings-range-row">
+          <input
+            className="settings-range"
+            id="movieDefaultVolume"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={volumePercent}
+            aria-valuetext={`${volumePercent}%`}
+            onChange={(event) => changePrefs({ volume: Number(event.target.value) / 100 })}
+          />
+          <output className="settings-range-value" id="movieDefaultVolumeValue">
+            {volumePercent}%
+          </output>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MusicPlaybackCard() {
+  const volume = usePlayerValue((player) => player.volume);
+  const rate = usePlayerValue((player) => player.rate);
+  const volumePercent = Math.round(volume * 100);
+
+  return (
+    <section
+      className="settings-card"
+      id="musicPlaybackCard"
+      aria-labelledby="musicPlaybackCardTitle"
+    >
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="musicPlaybackCardTitle">
+            Music playback
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <label className="settings-label" htmlFor="musicDefaultVolume">
+          Volume
+        </label>
+        <div className="settings-range-row">
+          <input
+            className="settings-range"
+            id="musicDefaultVolume"
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={volumePercent}
+            aria-valuetext={`${volumePercent}%`}
+            onChange={(event) => myMusicPlayer.setVolume(Number(event.target.value) / 100)}
+          />
+          <output
+            className="settings-range-value"
+            id="musicDefaultVolumeValue"
+            htmlFor="musicDefaultVolume"
+          >
+            {volumePercent}%
+          </output>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="musicRateLabel">
+          Playback speed
+        </span>
+        <div
+          className="provider-chips"
+          id="musicRateChips"
+          role="group"
+          aria-labelledby="musicRateLabel"
+        >
+          {MUSIC_RATES.map((value) => (
+            <button
+              key={value}
+              type="button"
+              className="provider-chip"
+              data-music-rate={value}
+              aria-pressed={Math.abs(rate - value) < 0.001}
+              onClick={() => myMusicPlayer.setRate(value)}
+            >
+              {value}×
+            </button>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function EqualizerCard() {
+  const eq = useEqualizer();
+  const presets = Object.keys(EQ_PRESETS);
+
+  return (
+    <section className="settings-card" id="equalizerCard" aria-labelledby="equalizerCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="equalizerCardTitle">
+            Equalizer
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="settingEqEnabledLabel">
+            Enable the equalizer
+          </span>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="settingEqEnabled"
+            aria-labelledby="settingEqEnabledLabel"
+            checked={eq.enabled}
+            onChange={(event) => setEqEnabled(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="eqPresetLabel">
+          Preset
+        </span>
+        <div
+          className="provider-chips"
+          id="eqPresetChips"
+          role="group"
+          aria-labelledby="eqPresetLabel"
+        >
+          {presets.map((name) => (
+            <button
+              key={name}
+              type="button"
+              className="provider-chip"
+              data-eq-preset={name}
+              aria-pressed={eq.preset === name}
+              onClick={() => setEqPreset(name)}
+            >
+              {name === "LateNight" ? "Late night" : name}
+            </button>
+          ))}
+          {eq.preset === "Custom" ? (
+            <button
+              type="button"
+              className="provider-chip"
+              data-eq-preset="Custom"
+              aria-pressed="true"
+              disabled
+            >
+              Custom
+            </button>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="eqBandsLabel">
+          Bands
+        </span>
+        <div className="eq-band-list" role="group" aria-labelledby="eqBandsLabel">
+          {EQ_BANDS.map((frequency, index) => {
+            const gain = eq.gains[index] ?? 0;
+            const label = frequency >= 1000 ? `${frequency / 1000} kHz` : `${frequency} Hz`;
+            return (
+              <div className="eq-band-row" key={frequency}>
+                <label className="eq-band-label" htmlFor={`settingEqBand${frequency}`}>
+                  {label}
+                </label>
+                <input
+                  className="settings-range"
+                  id={`settingEqBand${frequency}`}
+                  type="range"
+                  min={-12}
+                  max={12}
+                  step={1}
+                  value={gain}
+                  aria-label={`${frequency} Hz gain`}
+                  onChange={(event) => setEqBand(index, Number(event.target.value))}
+                />
+                <output className="settings-range-value">
+                  {gain > 0 ? "+" : ""}
+                  {gain} dB
+                </output>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function VisualizerCard() {
+  const viz = useVisualizerPrefs();
+
+  return (
+    <section className="settings-card" id="visualizerCard" aria-labelledby="visualizerCardTitle">
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="visualizerCardTitle">
+            Visualizer
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-field">
+        <span className="settings-label" id="visualizerModeLabel">
+          Default mode
+        </span>
+        <div
+          className="provider-chips"
+          id="visualizerModeChips"
+          role="group"
+          aria-labelledby="visualizerModeLabel"
+        >
+          {VIZ_MODES.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="provider-chip"
+              data-viz-mode={item.id}
+              aria-pressed={viz.mode === item.id}
+              title={item.hint}
+              onClick={() => setVisualizerMode(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="settings-toggle">
+        <div className="settings-toggle-copy">
+          <span className="settings-label" id="visualizerHudLabel">
+            Show the HUD on Now playing
+          </span>
+        </div>
+        <label className="settings-switch">
+          <input
+            type="checkbox"
+            id="visualizerHud"
+            aria-labelledby="visualizerHudLabel"
+            checked={viz.hud}
+            onChange={(event) => setVisualizerHud(event.target.checked)}
+          />
+          <span className="settings-switch-track" aria-hidden="true" />
+        </label>
+      </div>
+    </section>
+  );
+}
+
+function MusicLibraryCard() {
+  const local = useLocalLibrary();
+  const count = local.tracks.length;
+
+  const clear = async () => {
+    if (
+      !window.confirm("Remove every track from the local index?")
+    ) {
+      return;
+    }
+    await clearLocalFiles();
+    myMusicPlayer.clearQueue();
+  };
+
+  return (
+    <section
+      className="settings-card"
+      id="musicLibraryCard"
+      aria-labelledby="musicLibraryCardTitle"
+    >
+      <div className="settings-card-head">
+        <div>
+          <h2 className="settings-section-title" id="musicLibraryCardTitle">
+            Music library
+          </h2>
+        </div>
+      </div>
+
+      <div className="settings-toggle-actions">
+        <button
+          type="button"
+          className="settings-btn"
+          id="settingsMusicImportFolder"
+          onClick={() => void importMusicFolder()}
+        >
+          Import folder…
+        </button>
+        <button
+          type="button"
+          className="settings-btn"
+          id="settingsMusicAddFiles"
+          onClick={() => void importMusicFiles()}
+        >
+          Add files…
+        </button>
+        <button
+          type="button"
+          className="settings-btn"
+          id="settingsMusicClear"
+          disabled={count === 0}
+          onClick={() => void clear()}
+        >
+          Clear library
+        </button>
+      </div>
+
+      {local.error || local.progress ? (
+        <p
+          className={cn("settings-status", local.error && "is-error")}
+          id="musicLibraryStatus"
+          role="status"
+          aria-live="polite"
+        >
+          {local.error ?? local.progress}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+type SettingsTab = "general" | "movie" | "song" | "book" | "game";
+
+const SETTINGS_TABS: { id: SettingsTab; label: string }[] = [
+  { id: "general", label: "General" },
+  { id: "movie", label: "Movie" },
+  { id: "song", label: "Song" },
+  { id: "book", label: "Book" },
+  { id: "game", label: "Game" },
+];
+
 export function SettingsView({ hidden }: { hidden: boolean }) {
+  const [tab, setTab] = useState<SettingsTab>("general");
+
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const keys = ["ArrowLeft", "ArrowRight", "Home", "End"];
+    if (!keys.includes(event.key)) return;
+    event.preventDefault();
+    const current = SETTINGS_TABS.findIndex((item) => item.id === tab);
+    let next = current;
+    if (event.key === "ArrowLeft") next = (current - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length;
+    if (event.key === "ArrowRight") next = (current + 1) % SETTINGS_TABS.length;
+    if (event.key === "Home") next = 0;
+    if (event.key === "End") next = SETTINGS_TABS.length - 1;
+    const target = SETTINGS_TABS[next];
+    if (target) {
+      setTab(target.id);
+      document.getElementById(`settingsTab-${target.id}`)?.focus();
+    }
+  };
+
   return (
     <section
       className={cn("settings-view", hidden && "hidden")}
@@ -693,16 +1290,88 @@ export function SettingsView({ hidden }: { hidden: boolean }) {
           <h1 className="settings-title" id="settingsTitle">
             Settings
           </h1>
-          <p className="settings-subtitle">
-            How Van Gogh looks, plays music, and turns a search into recommendations.
-          </p>
         </header>
 
-        <AppearanceCard />
-        <PlaybackCard />
-        <HiatusCard />
-        <LlmForm />
-        <AccountCard />
+        <div
+          className="settings-tabs"
+          role="tablist"
+          aria-label="Settings sections"
+          onKeyDown={onTabKeyDown}
+        >
+          {SETTINGS_TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              className={cn("settings-tab", tab === item.id && "is-active")}
+              id={`settingsTab-${item.id}`}
+              data-settings-tab={item.id}
+              aria-controls={`settingsPanel-${item.id}`}
+              aria-selected={tab === item.id}
+              tabIndex={tab === item.id ? 0 : -1}
+              onClick={() => setTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          className="settings-panel"
+          id="settingsPanel-general"
+          role="tabpanel"
+          aria-labelledby="settingsTab-general"
+          hidden={tab !== "general"}
+        >
+          <AppearanceCard />
+          <BackgroundCard />
+          <LlmForm />
+          <AccountCard />
+        </div>
+
+        <div
+          className="settings-panel"
+          id="settingsPanel-movie"
+          role="tabpanel"
+          aria-labelledby="settingsTab-movie"
+          hidden={tab !== "movie"}
+        >
+          <MoviePlaybackCard />
+        </div>
+
+        <div
+          className="settings-panel"
+          id="settingsPanel-song"
+          role="tabpanel"
+          aria-labelledby="settingsTab-song"
+          hidden={tab !== "song"}
+        >
+          <MusicPlaybackCard />
+          <PlaybackCard />
+          <EqualizerCard />
+          <VisualizerCard />
+          <MusicLibraryCard />
+        </div>
+
+        <div
+          className="settings-panel"
+          id="settingsPanel-book"
+          role="tabpanel"
+          aria-labelledby="settingsTab-book"
+          hidden={tab !== "book"}
+        >
+          <ReadingCard />
+        </div>
+
+        <div
+          className="settings-panel"
+          id="settingsPanel-game"
+          role="tabpanel"
+          aria-labelledby="settingsTab-game"
+          hidden={tab !== "game"}
+        >
+          <HiatusCard />
+        </div>
       </div>
     </section>
   );

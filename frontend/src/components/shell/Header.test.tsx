@@ -53,7 +53,7 @@ describe("Header by screen", () => {
     });
   });
 
-  it("drops AI and Surprise on My Lists", () => {
+  it("drops AI and Surprise on My Saved", () => {
     act(() => openLibrary());
     const { container } = render(<Header domain="movie" />);
     expect(parts(container)).toMatchObject({
@@ -64,7 +64,7 @@ describe("Header by screen", () => {
     });
   });
 
-  it("drops AI and Surprise on Favorites", () => {
+  it("drops AI and Surprise on My Collections", () => {
     act(() => openFavorites());
     const { container } = render(<Header domain="movie" />);
     expect(parts(container)).toMatchObject({
@@ -86,7 +86,7 @@ describe("Header by screen", () => {
     });
   });
 
-  it("gives My Searches the same bar as My Lists", () => {
+  it("gives My Searches the same bar as My Saved", () => {
     act(() => openSearches());
     const { container } = render(<Header domain="movie" />);
     expect(parts(container)).toMatchObject({

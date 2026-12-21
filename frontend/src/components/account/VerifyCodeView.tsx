@@ -58,12 +58,11 @@ export function VerifyCodeView() {
   return (
     <form className="account-form" id="verifyForm" noValidate onSubmit={submit}>
       <header className="account-head">
-        <p className="account-eyebrow">Van Gogh</p>
         <h1 className="account-title" id="accountTitle">
           Check your inbox
         </h1>
         <p className="account-sub">
-          We sent a six-digit code to <strong>{email || "your email address"}</strong>.
+          Code sent to <strong>{email || "your email address"}</strong>.
         </p>
       </header>
 
@@ -83,11 +82,8 @@ export function VerifyCodeView() {
           ref={codeRef}
           placeholder="000000"
           autoFocus
-          aria-describedby="signupCodeHint signupCodeLine"
+          aria-describedby="signupCodeLine"
         />
-        <p className="account-hint" id="signupCodeHint">
-          The code expires ten minutes after it is sent.
-        </p>
       </div>
 
       <p

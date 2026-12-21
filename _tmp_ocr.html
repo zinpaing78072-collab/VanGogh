@@ -1,0 +1,20 @@
+<!doctype html>
+<html>
+<body>
+<img id="pic" src="image-attached.png" />
+<div id="out">pending</div>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
+<script>
+(async () => {
+  const img = document.getElementById('pic');
+  await new Promise((r) => { img.onload = r; if (img.complete) r(); });
+  const Tesseract = window.Tesseract;
+  if (!Tesseract) { document.getElementById('out').textContent = 'no tesseract'; return; }
+  try {
+    const res = await Tesseract.recognize(img, { lang: 'eng' });
+    document.getElementById('out').textContent = res.data.text;
+  } catch (e) { document.getElementById('out').textContent = 'ERR ' + e; }
+})();
+</script>
+</body>
+</html>

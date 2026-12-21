@@ -13,7 +13,6 @@ export interface Track {
   title: string;
   artist: string;
   album: string;
-  genre: string;
   year: number;
   /** Length in whole seconds. */
   duration: number;
@@ -117,7 +116,7 @@ export function filterTracks(
   return tracks.filter((track) => {
     if (album && track.album !== album) return false;
     if (!term) return true;
-    return [track.title, track.artist, track.album, track.genre, String(track.year)].some(
+    return [track.title, track.artist, track.album, String(track.year)].some(
       (value) => value.toLowerCase().includes(term)
     );
   });

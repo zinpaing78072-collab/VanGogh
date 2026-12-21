@@ -1,18 +1,18 @@
 ---
-title: "Favorites — collections over My Lists"
+title: "My Collections — collections over My Saved"
 date: 2026-11-30
 project: "[[VanGogh]]"
 tags: [favorites, collections, storage, sqlite, navigation]
 status: current
 ---
 
-# Favorites — collections over My Lists
+# My Collections — collections over My Saved
 
-Favorites is its own destination, not a filter on My Lists. Saved rows are filed
-into named **collections**; one row may hang in several collections, and
-**Unfiled** means "starred but in none of them". The star is an independent
-flag: a shelf holds a save, not a favorite, so an unstarred My Lists row can be
-filed too. The screen comes from
+My Collections is its own destination, not a filter on My Saved. Saved rows are filed
+into named **collections**; one row may hang in several collections. The star is an
+independent flag: a shelf holds a save, not a favorite, so an unstarred My Saved row
+can be filed too. Only filed rows appear on My Collections: a starred row that
+belongs to no shelf stays in My Saved until it is filed. The screen comes from
 `docs/prototypes/favorites/v2-constellation.html`, rebuilt as real page state and
 real SQLite rows.
 
@@ -45,7 +45,9 @@ Two tables join a saved row to the shelves that hold it
 - **Nothing changes on `saved` or `item`.** Membership is over a saved row, not
   over the star: un-starring keeps the row in its collections, while removing
   the bookmark (which drops the `saved` row) cascades the memberships away.
-  Deleting a collection leaves the `saved` rows alone.
+  Deleting a collection leaves the `saved` rows alone; members that end up in
+  no shelf remain in My Saved and disappear from My Collections until filed
+  again.
 - `accent` stores a **theme role name** (`pink`, `violet`, `cyan`, `lime`), never
   a hex value. `base.css` declares `--collection-*`; a theme may repaint the four
   names without touching a row.
@@ -62,27 +64,35 @@ library, only on an empty queue, and only once.
 
 ## Page
 
-- `components/library/FavoritesView.tsx` — the lanes screen. `Favorites` in the
-  sidebar opens it. A lane shows every filed member (starred or not); Unfiled
-  stays the starred rows that belong to no shelf, so a plain save lives in My
-  Lists. Lanes render in creation order with Unfiled last; each collection lane
-  has an Edit button and the index carries the `+ New collection` entry. Lanes
-  stay read-only: no per-card filing controls, no drag-and-drop, no filters or
-  search there.
+- `components/library/FavoritesView.tsx` — the lanes screen. `My Collections` in the
+  sidebar opens it. Only filed rows appear: a lane shows every member of its
+  collection (starred or not), while a starred row that belongs to no shelf
+  stays in My Saved. Lanes render in creation order, each with an Edit button,
+  and the index carries `All collections` (counted over filed rows) plus the
+  `+ New collection` entry. With no collections at all, the screen shows the
+  "No collections yet" empty state with `New collection` and `Go to My Saved`,
+  whether or not starred rows exist. Lanes stay read-only: no per-card filing
+  controls, no drag-and-drop, no filters or search there.
 - `components/library/CollectionView.tsx` — one shelf's page. Name, colour and
   description save behind one explicit button; a brand-new draft has to be named
   and saved before the membership checklist unlocks. The checklist lists the
   whole queue, not just the starred rows. Each tick writes immediately
-  (optimistic, like the star), the checklist searches My Lists, and Delete asks
-  inline, promising that items stay in My Lists and return to Unfiled.
-- Navigation retraces: Favorites → collection page → item detail. Back/Escape
-  restores the scroll of the page it returns to. The Favorites sidebar entry stays
+  (optimistic, like the star), the checklist searches saved items, and Delete asks
+  inline, promising that items stay saved in My Saved.
+- Navigation retraces: My Collections → collection page → item detail. Back/Escape
+  restores the scroll of the page it returns to. The My Collections sidebar entry stays
   lit on a collection page; switching form still leaves the last page on the first
   click.
+- Profile links into the same shelves: its Collections stat opens My Collections,
+  and its newest-four tiles open each collection's edit page with
+  `collectionReturn = "profile"`. From there Back/Escape returns to Profile at
+  Profile's previous scroll and the Back button reads `Profile`; a shelf opened
+  through My Collections keeps `My Collections` as its Back label.
 - `detailReturn` grew `"favorites"` and `"collection"`; `collectionReturn` is
-  where Escape goes from a collection page (Favorites). `openFavorites`,
-  `openCollection`, `closeCollection` and `focusCollection` live in
-  `app/actions.ts`.
+  where Escape goes from a collection page (`"favorites"` or `"profile"`).
+  `openFavorites`, `openCollection`, `closeCollection` and `focusCollection` live
+  in `app/actions.ts`; `LibraryItem.savedId` exposes the `saved` row id so
+  Profile can match `Collection.memberIds` (add order) to its latest member.
 - `styles/library.css` has the two screens (`.fav-*`, `.coll-*`) using role
   tokens only. Cards keep their natural shape: 2:3 posters, square covers, and a
   `display: flex; flex-direction: column; align-items: stretch` card so WebKit
@@ -100,7 +110,7 @@ right-click, so any card the reader can see opens the menu.
 
 - A tick writes immediately through `toggleCardCollection` in
   `hooks/useLibrary.ts`; an existing row only changes shelves.
-- An **unsaved** card is saved to My Lists first (`favorite: false`), then
+- An **unsaved** card is saved to My Saved first (`favorite: false`), then
   filed, so a card can join a shelf without being starred.
 - **New collection** saves the shelf through `createCollectionWith`, which
   folds the accent by shelf count and files the card into the id the reply
@@ -123,15 +133,18 @@ right-click, so any card the reader can see opens the menu.
 | `setCollectionMember` | `{ collectionId, key, member }` | whole page |
 
 `LibraryReply` gained `collections`; `LibraryItem` gained `collectionIds`, which
-is how the page knows an item's shelves without walking the join itself.
+is how the page knows an item's shelves without walking the join itself, plus
+`savedId`, the `saved` row id `Collection.memberIds` refers to.
 
 ## Tests
 
 `CollectionRepositoryTest` (many-to-many, duplicate names, cascades, user scope),
 `LibraryServiceTest` (filing a starred or unstarred save, un-star keeps
 memberships, seed-once, delete keeps items), `DatabaseTest` (bootstrap and seed,
-pragmas, pre-Flyway file baselined at V1), and
-`node preview/check.js` (lanes, index jump, rename/recolour, duplicate inline,
-draft lock, delete confirmation, filing an unstarred save, the right-click card
-menu on the grid and on a Home rail, the detail Collections action in all four
-forms, both detail round-trips).
+pragmas, pre-Flyway file baselined at V1), `FavoritesView.test.tsx` (no Unfiled
+lane or index chip, starred rows hidden until filed, empty state with no
+collections), and `node preview/check.js` (lanes, index jump, rename/recolour,
+duplicate inline, draft lock, delete confirmation, filing an unstarred save,
+unfiling hides a starred row from the lanes while keeping it saved, the
+right-click card menu on the grid and on a Home rail, the detail Collections
+action in all four forms, both detail round-trips).

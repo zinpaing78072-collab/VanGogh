@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveProfileEdit } from "../../app/actions";
+import { profileSaved } from "../../app/actions";
 import type { ProfileState } from "../../app/types";
+import { saveProfile } from "../../bridge/account";
 import {
   displayNameProblem,
   emailProblem,
   formatMemberDate,
+  isVideoBanner,
+  readBannerFile,
+  readImageFile,
   usernameProblem,
 } from "../../lib/profile";
-import { mockAuth } from "../../lib/mockAuth";
+import { messageOf } from "../../lib/format";
 import { cn } from "../../lib/cn";
 import { Icon } from "./icons";
 import { ProfileModal } from "./ProfileModal";
@@ -44,8 +48,13 @@ export function EditProfileModal({
   const usernameRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
+  const bannerInputRef = useRef<HTMLInputElement>(null);
   const [photo, setPhoto] = useState<string | null>(profile.photo);
+  const [banner, setBanner] = useState<string | null>(profile.banner);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [saving, setSaving] = useState(false);
+  /** The backend's refusal stays here: the stored profile is not touched. */
+  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     nameRef.current?.focus();
@@ -53,6 +62,7 @@ export function EditProfileModal({
   }, []);
 
   function clearError(field: keyof FieldErrors): void {
+    setFormError(null);
     setErrors((current) =>
       current[field] === undefined ? current : { ...current, [field]: undefined }
     );
@@ -62,25 +72,22 @@ export function EditProfileModal({
     photoInputRef.current?.click();
   }
 
-  function readPhoto(file: File | undefined): void {
-    if (!file) return;
-    if (!/^image\//.test(file.type)) {
-      notify("Choose an image file.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      notify("The image must be under 2 MB.");
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") setPhoto(reader.result);
-    };
-    reader.onerror = () => notify("That image could not be read.");
-    reader.readAsDataURL(file);
+  function chooseBanner(): void {
+    bannerInputRef.current?.click();
   }
 
-  function save(): void {
+  function readPhoto(file: File | undefined): void {
+    setFormError(null);
+    readImageFile(file, notify, setPhoto);
+  }
+
+  function readBanner(file: File | undefined): void {
+    setFormError(null);
+    readBannerFile(file, notify, setBanner);
+  }
+
+  async function save(): Promise<void> {
+    if (saving) return;
     const name = nameRef.current?.value.trim() ?? "";
     const username = usernameRef.current?.value.trim() ?? "";
     const email = emailRef.current?.value.trim() ?? "";
@@ -90,6 +97,7 @@ export function EditProfileModal({
       email: emailProblem(email) ?? undefined,
     };
     setErrors(next);
+    setFormError(null);
 
     if (next.name) {
       nameRef.current?.focus();
@@ -104,15 +112,24 @@ export function EditProfileModal({
       return;
     }
 
-    const fields = { name, username, email, photo };
-    saveProfileEdit(fields);
-    mockAuth.updateProfile(fields);
-    notify("Profile updated in this session.");
+    setSaving(true);
+    try {
+      const reply = await saveProfile(name, username, email, photo, banner);
+      if (reply.status === "ok" && reply.account) {
+        profileSaved(reply.account);
+        notify("Profile updated.");
+        return;
+      }
+      setFormError(reply.error || "Could not save profile.");
+    } catch (error) {
+      setFormError("Could not reach the account service: " + messageOf(error));
+    }
+    setSaving(false);
   }
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    save();
+    void save();
   }
 
   return (
@@ -120,11 +137,10 @@ export function EditProfileModal({
       titleId="editProfileTitle"
       dialogId="editProfileDialog"
       behind={behind}
-      onClose={onCancel}
+      onClose={saving ? () => undefined : onCancel}
     >
       <header className="pm-head">
         <div>
-          <p className="pm-kicker">Account</p>
           <h2 className="pm-title" id="editProfileTitle">
             Edit Profile
           </h2>
@@ -134,6 +150,7 @@ export function EditProfileModal({
           className="pm-close"
           data-close="edit"
           aria-label="Close edit profile"
+          disabled={saving}
           onClick={onCancel}
         >
           <Icon name="close" />
@@ -147,7 +164,6 @@ export function EditProfileModal({
               <h3 className="pm-section-title" id="personalTitle">
                 Personal information
               </h3>
-              <span className="pm-section-note">Shown on your profile</span>
             </div>
 
             <div className="pm-photo-row">
@@ -160,13 +176,11 @@ export function EditProfileModal({
               </div>
               <div className="pm-photo-copy">
                 <p className="pm-photo-title">Profile photo</p>
-                <p className="pm-photo-hint">
-                  JPG or PNG, up to 2 MB. Previewed in this session only.
-                </p>
                 <button
                   type="button"
                   className="pm-btn pm-btn-ghost pm-btn-sm"
                   id="changePhotoBtn"
+                  disabled={saving}
                   onClick={choosePhoto}
                 >
                   Change photo
@@ -177,8 +191,76 @@ export function EditProfileModal({
                   type="file"
                   accept="image/*"
                   hidden
+                  disabled={saving}
                   onChange={(event) => {
                     readPhoto(event.currentTarget.files?.[0]);
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </div>
+            </div>
+
+            <div className="pm-cover-row">
+              <div className={cn("pm-cover-preview", banner && "has-cover")}>
+                {banner ? (
+                  isVideoBanner(banner) ? (
+                    <video
+                      id="editBannerVideo"
+                      src={banner}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      aria-label="Cover preview"
+                    />
+                  ) : (
+                    <img id="editBannerImg" src={banner} alt="Cover preview" />
+                  )
+                ) : (
+                  <span className="pm-cover-empty" aria-hidden="true">
+                    ✶
+                  </span>
+                )}
+              </div>
+              <div className="pm-photo-copy">
+                <p className="pm-photo-title">Cover banner</p>
+                <p className="pm-photo-hint">
+                  An image up to 2 MB, or a short clip up to 8 MB. Sits across
+                  the top of your profile.
+                </p>
+                <div className="pm-cover-actions">
+                  <button
+                    type="button"
+                    className="pm-btn pm-btn-ghost pm-btn-sm"
+                    id="changeBannerBtn"
+                    disabled={saving}
+                    onClick={chooseBanner}
+                  >
+                    Change banner
+                  </button>
+                  {banner ? (
+                    <button
+                      type="button"
+                      className="pm-btn pm-btn-ghost pm-btn-sm"
+                      id="removeBannerBtn"
+                      disabled={saving}
+                      onClick={() => {
+                        setFormError(null);
+                        setBanner(null);
+                      }}
+                    >
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+                <input
+                  ref={bannerInputRef}
+                  id="bannerInput"
+                  type="file"
+                  accept="image/*,video/*"
+                  hidden
+                  disabled={saving}
+                  onChange={(event) => {
+                    readBanner(event.currentTarget.files?.[0]);
                     event.currentTarget.value = "";
                   }}
                 />
@@ -199,6 +281,7 @@ export function EditProfileModal({
                   maxLength={48}
                   autoComplete="name"
                   defaultValue={profile.name}
+                  disabled={saving}
                   aria-describedby="editDisplayNameError"
                   aria-invalid={errors.name ? true : undefined}
                   onInput={() => clearError("name")}
@@ -226,6 +309,7 @@ export function EditProfileModal({
                     autoComplete="username"
                     spellCheck={false}
                     defaultValue={profile.username}
+                    disabled={saving}
                     aria-describedby="editUsernameError"
                     aria-invalid={errors.username ? true : undefined}
                     onInput={() => clearError("username")}
@@ -249,13 +333,11 @@ export function EditProfileModal({
                   maxLength={120}
                   autoComplete="email"
                   defaultValue={profile.email}
-                  aria-describedby="editEmailHint editEmailError"
+                  disabled={saving}
+                  aria-describedby="editEmailError"
                   aria-invalid={errors.email ? true : undefined}
                   onInput={() => clearError("email")}
                 />
-                <span className="pm-hint" id="editEmailHint">
-                  Used for sign-in and account recovery.
-                </span>
                 <span className="pm-error" id="editEmailError">
                   {errors.email ?? ""}
                 </span>
@@ -281,14 +363,12 @@ export function EditProfileModal({
                 type="button"
                 className="pm-btn pm-btn-outline"
                 id="changePasswordBtn"
+                disabled={saving}
                 onClick={onOpenPassword}
               >
                 Change password
               </button>
             </div>
-            <p className="pm-security-note" id="securityNote">
-              Passwords are never shown. Verification runs against the local mock.
-            </p>
           </section>
 
           <section className="pm-section" aria-labelledby="accountTitle">
@@ -328,18 +408,28 @@ export function EditProfileModal({
       </div>
 
       <footer className="pm-foot">
-        <p className="pm-footnote">Demo &middot; saved to this session only.</p>
+        <span className="pm-error" id="editProfileError" role="alert">
+          {formError ?? ""}
+        </span>
         <div className="pm-actions">
-          <button type="button" className="pm-btn pm-btn-ghost" data-close="edit" onClick={onCancel}>
+          <button
+            type="button"
+            className="pm-btn pm-btn-ghost"
+            data-close="edit"
+            disabled={saving}
+            onClick={onCancel}
+          >
             Cancel
           </button>
           <button
             type="button"
             className="pm-btn pm-btn-primary"
             id="saveProfileBtn"
-            onClick={save}
+            disabled={saving}
+            aria-busy={saving || undefined}
+            onClick={() => void save()}
           >
-            Save changes
+            {saving ? "Saving…" : "Save changes"}
           </button>
         </div>
       </footer>

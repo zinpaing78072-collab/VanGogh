@@ -332,7 +332,10 @@
         id: 1,
         name: "John",
         email: "john@example.com",
-        createdAt: 1710408060
+        createdAt: 1710408060,
+        username: "john",
+        photo: null,
+        banner: null
     };
 
     /* The cached Home set: four rows of resolved cards, the same shapes the

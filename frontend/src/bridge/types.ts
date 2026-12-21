@@ -311,7 +311,13 @@ export interface LibraryItem {
   note: string;
   /** ISO instant; the queue sorts newest first. */
   savedAt: string;
-  /** The collections this favorite is filed into; empty means Unfiled. */
+  /**
+   * The saved row's primary key in the `saved` table. Collection `memberIds`
+   * are these ids; the Profile page uses the pair to find a shelf's latest
+   * addition without trusting display order.
+   */
+  savedId?: number;
+  /** The collections this favorite is filed into; empty means unfiled. */
   collectionIds: number[];
 }
 
@@ -338,7 +344,10 @@ export interface Collection {
   name: string;
   accent: CollectionAccent;
   blurb: string;
-  /** `saved` row ids; the page matches them through `LibraryItem.collectionIds`. */
+  /**
+   * `saved` row ids in add order (`added_at ASC, id ASC`): the last entry is
+   * the most recently added member, and a re-add moves an id to the end.
+   */
   memberIds: number[];
 }
 
@@ -406,6 +415,11 @@ export interface AccountView {
   email: string;
   /** Epoch seconds (the database's `created_at`), Java's `long`. */
   createdAt: number;
+  username: string | null;
+  /** Data URI for the stored avatar, or null for the placeholder icon. */
+  photo: string | null;
+  /** Data URI for the stored cover photo/video, or null for the theme band. */
+  banner: string | null;
 }
 
 /**
@@ -525,7 +539,6 @@ export interface LocalSong {
   artist: string | null;
   album: string | null;
   albumArtist: string | null;
-  genre: string | null;
   year: number;
   /** Length in milliseconds; 0 when unknown. */
   durationMs: number;
@@ -543,7 +556,6 @@ export interface LocalSongTag {
   artist: string;
   album: string;
   albumArtist: string;
-  genre: string;
   year: number;
   durationMs: number;
   trackNo: number;
@@ -1155,6 +1167,14 @@ export interface CommandMap {
     args: { key: string; path: string };
     reply: LocalMovieEpisodesReply;
   };
+  removeLocalMovieEpisode: {
+    args: { key: string; path: string };
+    reply: LocalMovieEpisodesReply;
+  };
+  reorderLocalMovieEpisodes: {
+    args: { key: string; paths: string[] };
+    reply: LocalMovieEpisodesReply;
+  };
   saveLocalMovieEpisodeProgress: {
     args: { key: string; path: string; position: number; duration: number };
     reply: LocalMovieEpisodesReply;
@@ -1207,6 +1227,16 @@ export interface CommandMap {
   requestSignIn: { args: { email: string; password: string }; reply: number };
   pollSignIn: { args: { generation: number }; reply: AccountReply };
   requestSignOut: { args: Record<string, never>; reply: AccountReply };
+  saveProfile: {
+    args: {
+      name: string;
+      username: string;
+      email: string;
+      photo: string | null;
+      banner: string | null;
+    };
+    reply: AccountReply;
+  };
   // my searches
   loadSavedSearches: { args: Record<string, never>; reply: SavedSearchReply };
   saveSavedSearch: { args: SavedSearchDraft; reply: SavedSearchReply };

@@ -52,13 +52,9 @@ export function SignUpView() {
   return (
     <form className="account-form" id="signupForm" noValidate onSubmit={submit}>
       <header className="account-head">
-        <p className="account-eyebrow">Van Gogh</p>
         <h1 className="account-title" id="accountTitle">
           Create your profile
         </h1>
-        <p className="account-sub">
-          One profile on this Mac. We mail a six-digit code to confirm it.
-        </p>
       </header>
 
       <div className="account-field">
@@ -105,11 +101,7 @@ export function SignUpView() {
           type="password"
           ref={passwordRef}
           autoComplete="new-password"
-          aria-describedby="signupPasswordHint"
         />
-        <p className="account-hint" id="signupPasswordHint">
-          Checked on this device; only a hash is stored.
-        </p>
       </div>
 
       <p

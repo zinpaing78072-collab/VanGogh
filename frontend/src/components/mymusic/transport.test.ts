@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Track } from "../../lib/music";
+import { resetMusicPrefsForTest } from "./musicPrefs";
 import { createPlayerStore, createTimerTransport } from "./transport";
 
 function track(id: string, duration: number): Track {
@@ -8,7 +9,6 @@ function track(id: string, duration: number): Track {
     title: id,
     artist: "Artist",
     album: "Album",
-    genre: "Genre",
     year: 2024,
     duration,
     path: "",
@@ -17,6 +17,7 @@ function track(id: string, duration: number): Track {
 }
 
 beforeEach(() => {
+  resetMusicPrefsForTest();
   vi.useFakeTimers();
 });
 
@@ -79,6 +80,21 @@ describe("timer transport", () => {
     transport.load(track("a", 0));
     transport.play();
     expect(transport.snapshot().playing).toBe(false);
+  });
+
+  it("opens at the saved volume and speed and persists changes", () => {
+    window.localStorage.setItem(
+      "vangogh.music-player",
+      JSON.stringify({ volume: 0.35, rate: 1.5 })
+    );
+    const transport = createTimerTransport();
+    expect(transport.snapshot()).toMatchObject({ volume: 0.35, rate: 1.5 });
+
+    transport.setVolume(0.6);
+    transport.setRate(0.75);
+    expect(
+      JSON.parse(window.localStorage.getItem("vangogh.music-player") || "{}")
+    ).toEqual({ volume: 0.6, rate: 0.75 });
   });
 });
 

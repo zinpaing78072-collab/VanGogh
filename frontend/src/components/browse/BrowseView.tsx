@@ -23,7 +23,7 @@ function SkeletonGrid({ domain }: { domain: DomainKey }) {
   const artClass = domain === "music" ? "card-cover" : "card-poster";
   return (
     <>
-      {Array.from({ length: 8 }, (_, index) => (
+      {Array.from({ length: 10 }, (_, index) => (
         <div
           key={index}
           className="movie-card skeleton-card"
