@@ -18,7 +18,7 @@ import {
 import type { DomainKey, QueryKind, SavedSearch } from "../app/types";
 import type { SavedSearchDraft, SearchScope } from "../bridge/types";
 import { DOMAINS } from "../bridge/domains";
-import { cardKey, formsForScope } from "../lib/savedSearch";
+import { formsForScope, mergeSavedSearchRun } from "../lib/savedSearch";
 import { messageOf } from "../lib/format";
 
 /**
@@ -181,11 +181,14 @@ async function rerunForm(
 }
 
 /**
- * Re-run an entry's query and replace its shelves and art in place.
+ * Re-run an entry's query and merge fresh cards in front of the saved shelves.
  *
- * All forms in scope must answer: a partial round would silently invent an
- * empty shelf, so a failure leaves the saved set exactly as it was and reports
- * above the page.
+ * Cards the entry already holds are never changed: their metadata and artwork
+ * stay frozen. Each form's genuinely new results go to the front with their
+ * fresh artwork, then the saved cards follow in their existing order. The
+ * entry's id and savedAt stay. All forms in scope must answer: a partial round
+ * would silently invent an empty shelf, so a failure leaves the saved set
+ * exactly as it was and reports above the page.
  */
 export async function rerunSavedSearch(entry: SavedSearch): Promise<SaveSearchOutcome> {
   if (!bridgeReady()) {
@@ -205,22 +208,7 @@ export async function rerunSavedSearch(entry: SavedSearch): Promise<SaveSearchOu
     );
     if (seq !== updateSeq) return { status: "error", error: "Update superseded." };
 
-    const shelves: Record<string, unknown[]> = {};
-    forms.forEach((form, index) => {
-      shelves[form] = results[index] ?? [];
-    });
-
-    // Keep an old poster for a card that came back without a fresh one: the
-    // same item is still in the set, and a frozen image beats a placeholder.
-    const art: Record<string, string> = {};
-    const fresh = capture ?? {};
-    forms.forEach((form) => {
-      for (const item of shelves[form] ?? []) {
-        const key = cardKey(form, item);
-        const uri = fresh[key] ?? entry.art[key];
-        if (uri) art[key] = uri;
-      }
-    });
+    const merged = mergeSavedSearchRun(entry, forms, results, capture ?? {});
 
     const outcome = await saveSearchEntry({
       id: entry.id,
@@ -228,13 +216,15 @@ export async function rerunSavedSearch(entry: SavedSearch): Promise<SaveSearchOu
       query: entry.query,
       scope: entry.scope,
       kind: entry.kind,
-      shelves,
-      art,
+      shelves: merged.shelves,
+      art: merged.art,
       replace: true,
     });
 
     if (outcome.status === "ok") {
-      setSearchesNotice("Results updated and frozen again.");
+      const added = merged.added;
+      const cards = `${added} new ${added === 1 ? "card" : "cards"}.`;
+      setSearchesNotice(added === 0 ? "No new cards this time." : `Added ${cards}`);
     } else if (outcome.status === "duplicate") {
       setSearchesNotice("A saved search already uses this name.");
     } else {

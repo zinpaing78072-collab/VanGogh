@@ -4187,7 +4187,7 @@ const TESTS = [
         }
     },
     {
-        name: "my searches: frozen sets, save, duplicate, replace, update",
+        name: "my searches: search-only save, trimmed set, duplicate replace, merge update",
         path: "/movie-page/index.html",
         run: async (page) => {
             await page.settleHome();
@@ -4204,14 +4204,45 @@ const TESTS = [
             })()`);
             const escape = () => page.evaluate(
                 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            const clickRow = (name) => page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent
+                        === ${JSON.stringify(name)});
+                if (!row) return false;
+                row.click();
+                return true;
+            })()`);
+            const rowDate = (name) => page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent
+                        === ${JSON.stringify(name)});
+                return row
+                    ? (row.querySelector(".search-row-date") || {}).textContent || ""
+                    : "";
+            })()`);
 
             const nav = JSON.parse(await page.evaluate(`JSON.stringify({
                 labels: [...document.querySelectorAll("#sidebarNav [data-nav]")]
                     .map(node => node.dataset.nav),
-                count: (document.querySelector('#sidebarNav [data-nav="searches"] .nav-count') || {})
-                    .textContent || ""
+                badge: !!document.querySelector('#sidebarNav [data-nav="searches"] .nav-count')
             })`));
-            const homeSave = await page.evaluate(
+            const homeTrending = JSON.parse(await page.evaluate(`JSON.stringify({
+                view: !document.getElementById("homeView").classList.contains("hidden"),
+                save: !!document.getElementById("saveHomeSearch")
+            })`));
+
+            // --- Home: Save is hidden on the default set, shown once a query runs
+            await page.evaluate(`document.getElementById("searchInput").value = "inception";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`(() => {
+                const view = document.getElementById("homeView");
+                const button = document.getElementById("saveHomeSearch");
+                return view.querySelectorAll(".skeleton-card").length === 0
+                    && [...view.querySelectorAll(".home-row-title")]
+                        .every((node) => node.textContent.indexOf("for") !== -1)
+                    && button !== null && !button.disabled;
+            })()`);
+            const homeSearchSave = await page.evaluate(
                 '!!document.getElementById("saveHomeSearch")');
             const genBefore = (await page.stats()).generation;
 
@@ -4239,6 +4270,58 @@ const TESTS = [
                 }))
             })`));
 
+            // --- the header search filters the saved list by name on submit
+            const genBeforeFilter = (await page.stats()).generation;
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "trend"; true');
+            const filterTyped = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent)
+            })`));
+            await page.evaluate('document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            const filtered = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = ""; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 2');
+            const cleared = await page.evaluate(
+                'document.querySelectorAll("#savedSearches .search-row").length');
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "zzz"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor('!!document.getElementById("savedSearchesEmpty")');
+            const noMatch = JSON.parse(await page.evaluate(`JSON.stringify({
+                message: (document.getElementById("savedSearchesEmpty") || {})
+                    .textContent || "",
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "dream"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            await escape();
+            await page.waitFor(
+                'document.getElementById("searchesView").classList.contains("hidden")');
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const reopened = JSON.parse(await page.evaluate(`JSON.stringify({
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                input: document.getElementById("searchInput").value,
+                empty: !!document.getElementById("savedSearchesEmpty"),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            const genAfterFilter = (await page.stats()).generation;
+
             // --- one saved set, painted from the frozen shelves
             await page.evaluate(
                 'document.querySelectorAll("#savedSearches .search-row")[0].click(); true');
@@ -4251,7 +4334,13 @@ const TESTS = [
                     .textContent || "",
                 head: !!document.querySelector("#searchSetView #backToSearches"),
                 update: !!document.getElementById("updateResultsBtn"),
+                eyebrow: !!document.querySelector("#searchSetView .searches-eyebrow"),
                 banner: !!document.querySelector("#searchSetView .snapshot-banner"),
+                meta: (document.querySelector("#searchSetView .searches-set-meta") || {})
+                    .textContent || "",
+                chips: document.querySelectorAll("#searchSetView .search-chip").length,
+                titles: [...document.querySelectorAll("#searchSetView .home-row-title")]
+                    .map(row => row.textContent.trim()),
                 header: !!document.getElementById("searchInput"),
                 ai: !!document.getElementById("aiToggle"),
                 rows: [...document.querySelectorAll("#searchSetView [data-saved-row]")]
@@ -4294,16 +4383,22 @@ const TESTS = [
             await page.waitFor(
                 '!document.getElementById("browseView").classList.contains("hidden")');
 
-            // --- save from a form tab: duplicate, then replace
+            // --- Save is hidden on a trending tab, shown once a query runs
             await page.selectForm("movie");
-            const saveEnabled = await page.evaluate(
-                '!document.getElementById("saveBrowseSearch").disabled');
+            const tabTrendingSave = await page.evaluate(
+                '!!document.getElementById("saveBrowseSearch")');
+            await page.search("inception");
+            const tabSearchSave = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const button = document.getElementById("saveBrowseSearch");
+                return { present: !!button, enabled: button ? !button.disabled : false };
+            })())`));
             await click("#saveBrowseSearch");
             await page.waitFor('!!document.getElementById("saveSearchDialog")');
             const dialog = JSON.parse(await page.evaluate(`JSON.stringify({
                 prefill: (document.getElementById("saveSearchName") || {}).value || "",
                 scope: (document.getElementById("saveSearchScope") || {}).textContent || ""
             })`));
+            await type("#saveSearchName", "Dreams and deserts");
             await click("#saveSearchSubmit");
             await page.waitFor("window.__preview.stats().searchesDuplicates >= 1");
             const duplicate = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -4325,25 +4420,29 @@ const TESTS = [
             await page.waitFor('!!document.getElementById("saveSearchDialog")');
             await type("#saveSearchName", "Rainy neon");
             await click("#saveSearchSubmit");
-            await page.waitFor("window.__preview.stats().searchesSaves >= 2");
+            await page.waitFor("window.__preview.stats().searchesSaves >= 3");
             await page.waitFor('!document.getElementById("saveSearchDialog")');
             const added = await page.stats();
 
-            // --- update re-runs the query and refreezes in place
+            // --- Update merges onto the seeded entry: Shawshank is new, old five stay
             await click('#sidebarNav [data-nav="searches"]');
             await page.waitFor(
                 '!document.getElementById("searchesView").classList.contains("hidden")');
-            await page.evaluate(`(() => {
-                const row = [...document.querySelectorAll("#savedSearches .search-row")]
-                    .find(node => node.querySelector(".search-row-name").textContent === "Rainy neon");
-                row.click();
-                return true;
-            })()`);
+            const trendingDateBefore = await rowDate("Trending now");
+            await clickRow("Trending now");
             await page.waitFor(
                 '!document.getElementById("searchSetView").classList.contains("hidden")');
             const genBeforeUpdate = (await page.stats()).generation;
             await click("#updateResultsBtn");
             await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            const updateDialog = JSON.parse(await page.evaluate(`JSON.stringify({
+                copy: (document.querySelector("#updateSearchDialog .pm-lede") || {})
+                    .textContent || "",
+                note: (document.querySelector("#updateSearchDialog .pm-hint") || {})
+                    .textContent || "",
+                primary: (document.querySelector("#updateSearchDialog .pm-btn-primary") || {})
+                    .textContent || ""
+            })`));
             // Escape stages: the dialog first, then the page.
             await escape();
             await page.waitFor('!document.getElementById("updateSearchDialog")');
@@ -4355,13 +4454,36 @@ const TESTS = [
             await page.waitFor("window.__preview.stats().searchesReplaces >= 2");
             await page.waitFor(
                 '!!document.querySelector("#searchSetView .searches-notice")');
-            const updated = JSON.parse(await page.evaluate(`JSON.stringify({
+            const merged = JSON.parse(await page.evaluate(`JSON.stringify({
                 notice: (document.querySelector("#searchSetView .searches-notice") || {})
                     .textContent || "",
-                rails: document.querySelectorAll("#searchSetView [data-saved-row]").length,
                 cards: document.querySelectorAll("#searchSetView .home-rail-card").length,
+                titles: [...document.querySelectorAll(
+                    "#searchSetView .home-rail-card .card-title")]
+                    .map(node => node.textContent.trim()),
                 generation: window.__preview.stats().generation,
-                updating: window.__preview.stats().searchesReplaces
+                replacing: window.__preview.stats().searchesReplaces
+            })`));
+
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const trendingDateAfter = await rowDate("Trending now");
+
+            // --- Updating a set with nothing new reports that instead of wiping
+            await clickRow("Rainy neon");
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            await click("#updateSearchDialog .pm-btn-primary");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 3");
+            await page.waitFor(
+                '!!document.querySelector("#searchSetView .searches-notice")');
+            const repeat = JSON.parse(await page.evaluate(`JSON.stringify({
+                notice: (document.querySelector("#searchSetView .searches-notice") || {})
+                    .textContent || "",
+                cards: document.querySelectorAll("#searchSetView .home-rail-card").length
             })`));
 
             const [first, second] = list.rows;
@@ -4369,9 +4491,13 @@ const TESTS = [
                 check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
-                check("the sidebar shows the saved-search count",
-                    nav.count === "2", nav.count),
-                check("Home carries the Save this search control", homeSave === true, homeSave),
+                check("the sidebar keeps My Searches free of a count badge",
+                    nav.badge === false, nav.badge),
+                check("Home hides Save while the default set is showing",
+                    homeTrending.view && !homeTrending.save,
+                    homeTrending.view + " / " + homeTrending.save),
+                check("Home shows Save once a query has results",
+                    homeSearchSave === true, homeSearchSave),
                 check("My Searches carries the My Saved bar, without AI or Surprise",
                     list.open && list.header && !list.ai && !list.surprise
                         && !list.newSearch && list.navActive,
@@ -4380,6 +4506,27 @@ const TESTS = [
                 check("the list paints one row per saved set with its count",
                     list.rows.length === 2 && list.count === "2",
                     list.rows.length + " rows, count " + list.count),
+                check("typing in My Searches does not filter until Search",
+                    filterTyped.names.length === 2,
+                    filterTyped.names.join("|")),
+                check("Search filters My Searches by saved search name",
+                    filtered.names.join("|") === "Trending now" && filtered.count === "2",
+                    filtered.names.join("|") + " / count " + filtered.count),
+                check("an empty Search clears the My Searches filter",
+                    cleared === 2, cleared),
+                check("no matching saved name shows the short empty message",
+                    noMatch.message.trim() === "No saved searches match."
+                        && noMatch.rows === 0 && noMatch.count === "2",
+                    noMatch.message.trim() + " / rows " + noMatch.rows
+                        + " / count " + noMatch.count),
+                check("reopening My Searches clears the filter and search box",
+                    reopened.rows === 2 && reopened.input === "" && !reopened.empty
+                        && reopened.count === "2",
+                    reopened.rows + " / input " + JSON.stringify(reopened.input)
+                        + " / count " + reopened.count),
+                check("filtering My Searches runs no content request",
+                    genAfterFilter === genBeforeFilter,
+                    genBeforeFilter + " -> " + genAfterFilter),
                 check("a Home entry claims four shelves and freezes them",
                     !!first && first.name === "Dreams and deserts"
                         && first.chips.indexOf("4 shelves") >= 0
@@ -4395,9 +4542,15 @@ const TESTS = [
                     !!first && /^Saved /.test(first.date), first ? first.date : "missing"),
                 check("opening a saved set paints it from the entry",
                     setPage.open && setPage.listHidden && setPage.title === "Dreams and deserts"
-                        && setPage.head && setPage.update && setPage.banner && setPage.header
+                        && setPage.head && setPage.update && setPage.header
                         && !setPage.ai,
                     setPage.title + " / bar " + setPage.header + " / AI " + setPage.ai),
+                check("the saved set page is name, date and shelves only",
+                    !setPage.eyebrow && !setPage.banner && setPage.chips === 0
+                        && /^Saved /.test(setPage.meta)
+                        && !/Query|cards|shelves|·/.test(setPage.meta)
+                        && setPage.titles.join("|") === "Movies|Music|Books",
+                    setPage.meta + " / " + setPage.titles.join("|")),
                 check("only the shelves with cards are painted",
                     setPage.rows.length === 3
                         && setPage.rows.every(row => row.cards === 2),
@@ -4417,11 +4570,12 @@ const TESTS = [
                     backToSet.setOpen && backToSet.detailHidden,
                     backToSet.setOpen + " / " + backToSet.detailHidden),
                 check("Escape leaves the set for the list", backToList === true, backToList),
-                check("Save is offered once a form's shelf is ready",
-                    saveEnabled === true, saveEnabled),
-                check("the Save dialog prefills the query and names the scope",
-                    dialog.prefill === "Trending now" && /Movies tab/.test(dialog.scope),
-                    dialog.prefill + " / " + dialog.scope),
+                check("a trending form tab hides Save",
+                    tabTrendingSave === false, tabTrendingSave),
+                check("a queried form tab shows Save prefilled with the query",
+                    tabSearchSave.present && tabSearchSave.enabled
+                        && dialog.prefill === "inception" && /Movies tab/.test(dialog.scope),
+                    tabSearchSave.present + " / " + dialog.prefill + " / " + dialog.scope),
                 check("a duplicate name asks before writing anything",
                     duplicate.warning && duplicate.stillOpen && duplicate.entries === 2,
                     duplicate.warning + " / " + duplicate.stillOpen + " / " + duplicate.entries),
@@ -4433,11 +4587,31 @@ const TESTS = [
                     added.savedSearches === 3, added.savedSearches),
                 check("Update asks before touching the frozen set",
                     afterDialogClose === true, afterDialogClose),
-                check("Update re-runs the query and refreezes the set",
-                    updated.generation > genBeforeUpdate && updated.rails >= 1
-                        && updated.cards >= 1 && /updated/i.test(updated.notice),
-                    updated.generation + " > " + genBeforeUpdate + " / rails " + updated.rails
-                        + " / cards " + updated.cards + " / " + updated.notice)
+                check("Update dialog explains the merge",
+                    /Any cards that come back new are added to the front of each shelf/
+                        .test(updateDialog.copy)
+                        && /its 5 saved cards are kept/.test(updateDialog.copy)
+                        && updateDialog.note.trim()
+                            === "New cards go to the front of each shelf; the cards already saved are kept."
+                        && updateDialog.primary.trim() === "Update results",
+                    updateDialog.primary.trim() + " / " + updateDialog.copy + " / "
+                        + updateDialog.note),
+                check("Update re-runs and prepends new cards while keeping saved ones",
+                    merged.generation > genBeforeUpdate
+                        && merged.notice.trim() === "Added 1 new card."
+                        && merged.cards === 6
+                        && merged.titles.join("|")
+                            === "The Shawshank Redemption|Inception|The Dark Knight|Interstellar|Pulp Fiction|The Godfather",
+                    merged.generation + " > " + genBeforeUpdate + " / " + merged.notice
+                        + " / " + merged.cards + " / " + merged.titles.join("|")),
+                check("Update keeps the saved date",
+                    /^Saved /.test(trendingDateBefore)
+                        && trendingDateAfter === trendingDateBefore,
+                    trendingDateBefore + " -> " + trendingDateAfter),
+                check("Update with no new cards reports that and keeps the cards",
+                    repeat.notice.trim() === "No new cards this time."
+                        && repeat.cards === 1,
+                    repeat.notice.trim() + " / " + repeat.cards)
             ];
         }
     },

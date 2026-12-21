@@ -106,7 +106,9 @@ export function BrowseView({ hidden }: BrowseViewProps) {
           <h2 className="section-title" id="sectionTitle">
             {browse.title}
           </h2>
-          <SaveSearchButton scope={domain} />
+          {browse.kind !== "trending" && browse.query.trim() !== "" ? (
+            <SaveSearchButton scope={domain} />
+          ) : null}
         </div>
         <div className="card-grid" id="movieGrid">
           {browse.status === "loading" ? <SkeletonGrid domain={domain} /> : null}

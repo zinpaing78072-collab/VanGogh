@@ -758,20 +758,38 @@ export function replaceSavedSearches(entries: SavedSearch[]): void {
 /** The list, restored at the scroll it was left at. */
 export function openSearches(): void {
   setState((state) =>
-    state.view === "searches"
+    state.view === "searches" && state.searches.nameFilter === ""
       ? state
       : {
           ...state,
           view: "searches",
-          searches: { ...state.searches, openId: null, notice: "" },
+          searches: { ...state.searches, openId: null, notice: "", nameFilter: "" },
         }
   );
   restorePageScroll(getState().searchesScroll);
 }
 
+/** Apply the My Searches name filter; an empty string shows the full list. */
+export function setSearchesFilter(filter: string): void {
+  const nameFilter = filter.trim();
+  setState((state) =>
+    state.searches.nameFilter === nameFilter
+      ? state
+      : { ...state, searches: { ...state.searches, nameFilter } }
+  );
+}
+
 /** Escape leaves the list for the browse grid. */
 export function closeSearches(): void {
-  setState((state) => (state.view !== "searches" ? state : { ...state, view: "browse" }));
+  setState((state) =>
+    state.view !== "searches"
+      ? state
+      : {
+          ...state,
+          view: "browse",
+          searches: { ...state.searches, nameFilter: "" },
+        }
+  );
 }
 
 /** One saved set: the list's scroll is kept for the way back. */
@@ -780,7 +798,7 @@ export function openSavedSet(id: string): void {
   setState((state) => ({
     ...state,
     view: "searchset",
-    searches: { ...state.searches, openId: id, notice: "" },
+    searches: { ...state.searches, openId: id, notice: "", nameFilter: "" },
     searchesScroll: state.view === "searches" ? scroll : state.searchesScroll,
     searchSetScroll: 0,
   }));
@@ -794,7 +812,7 @@ export function closeSavedSet(): void {
   setState((current) => ({
     ...current,
     view: "searches",
-    searches: { ...current.searches, openId: null, notice: "" },
+    searches: { ...current.searches, openId: null, notice: "", nameFilter: "" },
   }));
   restorePageScroll(state.searchesScroll);
 }

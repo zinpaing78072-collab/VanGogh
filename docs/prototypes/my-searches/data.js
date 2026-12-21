@@ -91,7 +91,8 @@
   }
 
   var live = {
-    query: "rainy night in tokyo",
+    kind: "trending",
+    query: "",
     scope: "home",
     builtAt: "2026-12-08T18:40:00",
     shelves: {

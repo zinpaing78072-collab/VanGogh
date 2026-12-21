@@ -180,11 +180,14 @@ contract.
   shelf (Shelf, Watching, Unwatched) and leave an open movie, and + carries the
   video/folder imports and the account menu. See `architecture.md`
   (My Movies - local videos).
-- **My Searches** — save a query's result set as it stands (all four shelves from
-  Home, the active shelf from a form) and reopen it offline: cards and artwork
-  are frozen together, a card still opens its live detail page, and **Update
-  results** re-runs the query in place behind a confirmation. Names are unique;
-  a duplicate offers Replace or Rename. See `docs/my-searches.md`.
+- **My Searches** — save an active query's result set as it stands (all four
+  shelves from Home, the active shelf from a form; trending/default pages have
+  no Save button) and reopen it offline: cards and artwork are frozen together,
+  a card still opens its live detail page, and **Update results** re-runs the
+  saved query behind a confirmation and merges fresh cards to the front of each
+  shelf while keeping every saved card. The saved set page shows only the name,
+  date, Update button and shelves. Names are unique; a duplicate offers Replace
+  (a full overwrite from the current page) or Rename. See `docs/my-searches.md`.
 - **Create and Projects** — one run sheet turns saved works, typed seeds or
   finished concepts into an original character, world, storyline, faction or
   conflict. Five fixed templates, up to five seeds, one optional angle, one

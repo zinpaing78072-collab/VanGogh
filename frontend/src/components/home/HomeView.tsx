@@ -301,7 +301,7 @@ export function HomeView({ hidden }: HomeViewProps) {
                 </p>
               ) : null}
             </div>
-            <SaveSearchButton scope="home" />
+            {mode === "search" ? <SaveSearchButton scope="home" /> : null}
           </div>
           {notice ? (
             <p className="home-notice" role="status">
