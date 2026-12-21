@@ -27,9 +27,9 @@ import java.util.function.Supplier;
  * returns a generation and the page drains {@link #pollSignUp} until it answers
  * something other than {@code pending}.
  *
- * <p>The four async commands — signup, resend, confirm and sign-in — share one
- * drain and one generation counter, because the page only ever has one form in
- * flight. Each worker wraps its service call and <em>always</em> parks an
+ * <p>The async commands — signup, resend, confirm, sign-in and password reset —
+ * share one drain and one generation counter, because the page only ever has
+ * one form in flight. Each worker wraps its service call and <em>always</em> parks an
  * outcome — a thrown error included — so the one-slot drain can never be left
  * pending forever. The controller owns that guarantee, not the sender:
  * {@link HttpEmailSender} has a path that can throw before it returns a value.
@@ -38,6 +38,12 @@ public class AccountController {
 
     /** Shown on the code screen once a mail was accepted. */
     private static final String CODE_SENT_NOTICE = "check your inbox for the code";
+    /** Shown on the reset screen: never confirms whether the address exists. */
+    private static final String RESET_CODE_SENT_NOTICE =
+            "if that address has an account, a code is on its way";
+    /** Shown on the sign-in form after a reset succeeded. */
+    private static final String RESET_DONE_NOTICE =
+            "your password has been updated — sign in with your new password";
 
     private final AccountService service;
     private final ExecutorService executor;
@@ -98,13 +104,39 @@ public class AccountController {
                         user -> new Outcome("ok", null, view(user), null)));
     }
 
-    /** Checks the password and opens the session; returns the generation to poll. */
+    /**
+     * Checks the password and opens the session; returns the generation to
+     * poll. {@code remember} false keeps the row for this run only, so the next
+     * launch asks for the password again.
+     */
     @KremaCommand
-    public int requestSignIn(String email, String password) {
-        return submit(() -> service.signIn(email, password)
+    public int requestSignIn(String email, String password, boolean remember) {
+        return submit(() -> service.signIn(email, password, remember)
                 .fold(AccountController::errorOutcome,
                         gate -> new Outcome("ok", null,
                                 gate.user() == null ? null : view(gate.user()), null)));
+    }
+
+    /** Mails a reset code; returns the generation to poll. */
+    @KremaCommand
+    public int requestPasswordReset(String email) {
+        return submit(() -> service.requestPasswordReset(email)
+                .fold(AccountController::errorOutcome,
+                        sent -> new Outcome("code-sent", null, null, RESET_CODE_SENT_NOTICE)));
+    }
+
+    /** Confirms a reset code and writes the new password; returns the generation to poll. */
+    @KremaCommand
+    public int requestConfirmPasswordReset(String email, String code, String password) {
+        return submit(() -> service.confirmPasswordReset(email, code, password)
+                .fold(AccountController::errorOutcome,
+                        done -> new Outcome("ok", null, null, RESET_DONE_NOTICE)));
+    }
+
+    /** Drains the reset slot, the page's own name for the shared drain. */
+    @KremaCommand
+    public AccountReply pollPasswordReset(int generation) {
+        return pollSignUp(generation);
     }
 
     /**

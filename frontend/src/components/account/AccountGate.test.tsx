@@ -34,7 +34,9 @@ let load: AccountReply;
 let signup: AccountReply;
 let resend: AccountReply;
 let confirm: (code: string) => AccountReply;
-let signIn: (email: string, password: string) => AccountReply;
+let signIn: (email: string, password: string, remember: boolean) => AccountReply;
+let resetRequest: AccountReply;
+let resetConfirm: (email: string, code: string, password: string) => AccountReply;
 let signOut: AccountReply;
 let calls: Array<{ command: string; args: unknown }>;
 let generation: number;
@@ -52,10 +54,19 @@ beforeEach(() => {
     code === "123456"
       ? reply("ok", { account: ACCOUNT })
       : reply("error", { error: "That code is wrong or has expired." });
-  signIn = (_email, password) =>
+  signIn = (_email, password, _remember) =>
     password === "Starry-Night-1889"
       ? reply("ok", { account: ACCOUNT })
       : reply("error", { error: "email or password is incorrect" });
+  resetRequest = reply("code-sent", {
+    notice: "if that address has an account, a code is on its way",
+  });
+  resetConfirm = (_email, code, password) =>
+    code === "654321" && password === "new-password-9"
+      ? reply("ok", {
+          notice: "your password has been updated — sign in with your new password",
+        })
+      : reply("error", { error: "that code is wrong or has expired" });
   signOut = reply("signed-out");
 
   window.krema = {
@@ -69,26 +80,38 @@ beforeEach(() => {
 
         case "requestSignUp":
         case "requestResendSignUpCode":
-        case "requestConfirmSignUp": {
+        case "requestConfirmSignUp":
+        case "requestPasswordReset":
+        case "requestConfirmPasswordReset": {
           generation += 1;
           const settled =
             command === "requestSignUp"
               ? signup
               : command === "requestResendSignUpCode"
                 ? resend
-                : confirm(String(fields.code ?? ""));
+                : command === "requestConfirmSignUp"
+                  ? confirm(String(fields.code ?? ""))
+                  : command === "requestPasswordReset"
+                    ? resetRequest
+                    : resetConfirm(
+                        String(fields.email ?? ""),
+                        String(fields.code ?? ""),
+                        String(fields.password ?? "")
+                      );
           slots.set(generation, [PENDING, PENDING, settled]);
           return generation;
         }
 
         case "pollSignUp":
+        case "pollPasswordReset":
           return slots.get(Number(fields.generation))?.shift() ?? PENDING;
 
         case "requestSignIn": {
           generation += 1;
           const settled = signIn(
             String(fields.email ?? ""),
-            String(fields.password ?? "")
+            String(fields.password ?? ""),
+            Boolean(fields.remember)
           );
           slots.set(generation, [PENDING, PENDING, settled]);
           return generation;
@@ -113,7 +136,10 @@ afterEach(() => {
 });
 
 /** Put the store on one gate screen, as the launch read would have. */
-function seed(status: "signup" | "verify" | "signed-out" | "error", pendingEmail = "") {
+function seed(
+  status: "signup" | "verify" | "signed-out" | "forgot" | "reset" | "error",
+  pendingEmail = ""
+) {
   setState((state) => ({
     ...state,
     account: { ...state.account, status, pendingEmail },
@@ -340,7 +366,11 @@ describe("AccountGate", () => {
 
     expect(calls[0]).toEqual({
       command: "requestSignIn",
-      args: { email: "vincent@example.com", password: "Starry-Night-1889" },
+      args: {
+        email: "vincent@example.com",
+        password: "Starry-Night-1889",
+        remember: false,
+      },
     });
 
     await waitFor(() => expect(getState().account.status).toBe("signed-in"), {
@@ -348,6 +378,127 @@ describe("AccountGate", () => {
     });
     expect(getState().account.user).toEqual(ACCOUNT);
     expect(calls.some((call) => call.command === "pollSignIn")).toBe(true);
+  });
+
+  it("sends remember true when the box is ticked", async () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "vincent@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "Starry-Night-1889" },
+    });
+    fireEvent.click(screen.getByLabelText("Remember me"));
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(calls[0]).toEqual({
+      command: "requestSignIn",
+      args: {
+        email: "vincent@example.com",
+        password: "Starry-Night-1889",
+        remember: true,
+      },
+    });
+    await waitFor(() => expect(getState().account.status).toBe("signed-in"), {
+      timeout: 4000,
+    });
+  });
+
+  it("forgot password mails a code, resets, and returns to sign-in with a notice", async () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    expect(screen.getByRole("heading", { name: /forgot your password/i })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "vincent@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /send reset code/i }));
+
+    await screen.findByRole("heading", { name: /set a new password/i }, { timeout: 4000 });
+    expect(calls[0]).toEqual({
+      command: "requestPasswordReset",
+      args: { email: "vincent@example.com" },
+    });
+    expect(getState().account.status).toBe("reset");
+    expect(getState().account.pendingEmail).toBe("vincent@example.com");
+
+    fireEvent.change(screen.getByLabelText("Six-digit code"), {
+      target: { value: "654321" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "new-password-9" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), {
+      target: { value: "new-password-9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /reset password/i }));
+
+    await screen.findByRole("heading", { name: /welcome back/i }, { timeout: 4000 });
+    expect(calls).toContainEqual({
+      command: "requestConfirmPasswordReset",
+      args: {
+        email: "vincent@example.com",
+        code: "654321",
+        password: "new-password-9",
+      },
+    });
+    expect(calls.some((call) => call.command === "pollPasswordReset")).toBe(true);
+    expect(getState().account.status).toBe("signed-out");
+    expect(screen.getByText(/password has been updated/i)).toBeTruthy();
+  });
+
+  it("keeps the reset form and reports a refused code", async () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /forgot password/i }));
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "vincent@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /send reset code/i }));
+    await screen.findByRole("heading", { name: /set a new password/i }, { timeout: 4000 });
+
+    fireEvent.change(screen.getByLabelText("Six-digit code"), {
+      target: { value: "000000" },
+    });
+    fireEvent.change(screen.getByLabelText("New password"), {
+      target: { value: "new-password-9" },
+    });
+    fireEvent.change(screen.getByLabelText("Confirm new password"), {
+      target: { value: "new-password-9" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /reset password/i }));
+
+    await screen.findByText("that code is wrong or has expired", {}, { timeout: 4000 });
+    expect(getState().account.status).toBe("reset");
+    expect((screen.getByLabelText("Six-digit code") as HTMLInputElement).value).toBe(
+      "000000"
+    );
+  });
+
+  it("resends a reset code and starts the cooldown on a real send", async () => {
+    seed("reset", "vincent@example.com");
+    setState((state) => ({
+      ...state,
+      account: { ...state.account, notice: "if that address has an account, a code is on its way" },
+    }));
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /resend code/i }));
+
+    await waitFor(
+      () =>
+        expect(
+          (screen.getByRole("button", { name: /resend in \d+s/i }) as HTMLButtonElement)
+            .disabled
+        ).toBe(true),
+      { timeout: 4000 }
+    );
+    expect(calls.some((call) => call.command === "requestPasswordReset")).toBe(true);
   });
 
   it("keeps the sign-in form and the address under a refusal", async () => {
