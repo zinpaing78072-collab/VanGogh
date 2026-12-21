@@ -6951,6 +6951,74 @@ const TESTS = [
                     Math.min(...widths_) >= 150, widths_.join(", "))
             ];
         }
+    },
+    {
+        name: "create: the page and picker hide their scrollbars, other views keep theirs",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            // The Create page carries both of the bars that used to show: the
+            // document's own and the inner saved-works picker's.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="create"]').click(); true`);
+            await page.waitFor(
+                `!document.getElementById("createView").classList.contains("hidden")`);
+            await page.waitFor(
+                `document.querySelectorAll("#createView .cg-seedgrid.is-scroll .cg-seed").length > 0`);
+
+            const create = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                return {
+                    htmlClass: document.documentElement.classList.contains("create-view-open"),
+                    root: getComputedStyle(document.documentElement).scrollbarWidth,
+                    body: getComputedStyle(document.body).scrollbarWidth,
+                    sidebar: getComputedStyle(document.getElementById("sidebarNav")).scrollbarWidth,
+                    picker: getComputedStyle(grid).scrollbarWidth,
+                    pickerOverflows: grid.scrollHeight > grid.clientHeight
+                };
+            })())`));
+
+            const scrolled = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                window.scrollTo(0, 240);
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                grid.scrollTop = 500;
+                return { page: window.scrollY, picker: grid.scrollTop };
+            })())`));
+
+            // Leaving Create gives every bar back.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(
+                `document.getElementById("createView") === null
+                    && !document.getElementById("browseView").classList.contains("hidden")`);
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                htmlClass: document.documentElement.classList.contains("create-view-open"),
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            return [
+                check("other views keep the page scrollbar", before.root === "auto",
+                    before.root),
+                check("Create marks <html> scroll-bar-free", create.htmlClass,
+                    create.htmlClass),
+                check("Create's document paints no scrollbar",
+                    create.root === "none" && create.body === "none",
+                    create.root + " / " + create.body),
+                check("Create's sidebar and picker paint no scrollbar",
+                    create.sidebar === "none" && create.picker === "none",
+                    create.sidebar + " / " + create.picker),
+                check("Create still scrolls with its bars hidden",
+                    scrolled.page > 0 && (!create.pickerOverflows || scrolled.picker > 0),
+                    scrolled.page + " / " + create.pickerOverflows + " / " + scrolled.picker),
+                check("leaving Create restores the page scrollbar",
+                    !after.htmlClass && after.root === "auto",
+                    after.htmlClass + " / " + after.root)
+            ];
+        }
     }
 ];
 
