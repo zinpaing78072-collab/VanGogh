@@ -164,7 +164,10 @@ drain.
 - The saved-works picker runs three columns at desktop width (four once the
   sidebar collapses) and shows six 60px rows (~400px) before it scrolls in
   place. Fewer items leave the panel at its natural height; the concept-seed
-  list above never scrolls.
+  list above never scrolls. While Create is on screen neither the page's own
+  scrollbar nor the picker's is painted (CreateView puts `create-view-open` on
+  `<html>` and `create.css` hides them); wheel, touchpad and keyboard scrolling
+  still work, and every other view keeps its bars.
 - Five fixed templates. One optional angle. One language (English or Burmese
   prose). One destination: an existing project or a new name that becomes a
   folder with the first concept. The template grid is one column until its

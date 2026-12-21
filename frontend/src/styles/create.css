@@ -273,6 +273,22 @@
   overscroll-behavior: contain;
 }
 
+/* Create paints no scrollbars while it is open — neither the page's own bar
+   nor the picker's. Wheel, touchpad and keyboard scrolling still work; every
+   other view keeps its bars. CreateView toggles the class on <html>. */
+html.create-view-open,
+html.create-view-open * {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.create-view-open::-webkit-scrollbar,
+html.create-view-open *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
 .cg-seed-extra { margin-bottom: 14px; }
 
 .cg-seed-extra > .cg-label {
