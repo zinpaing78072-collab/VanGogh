@@ -10,7 +10,7 @@ import { CardArtwork } from "../cards/CardShell";
 import { BookPlaceholder, CoverPlaceholder, PosterPlaceholder } from "../cards/Placeholder";
 import { useLibraryArt } from "../../hooks/useLibrary";
 import { cn } from "../../lib/cn";
-import { FORM_LABELS, itemKey, sortBySaved } from "../../lib/library";
+import { FORM_LABELS, filterCollections, itemKey, sortBySaved } from "../../lib/library";
 import { libraryCard } from "../../lib/libraryCard";
 
 /**
@@ -149,10 +149,13 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
     item.collectionIds.filter((id) => known.has(id));
   const filed = saved.filter((item) => shelvesOf(item).length > 0);
   const hasShelves = library.collections.length > 0;
+  const visibleCollections = filterCollections(library.collections, library.collectionFilter);
+  const visibleIds = new Set(visibleCollections.map((collection) => collection.id));
+  const visibleFiled = filed.filter((item) => item.collectionIds.some((id) => visibleIds.has(id)));
 
   const [activeJump, setActiveJump] = useState<string>("all");
   const jumpId =
-    activeJump !== "all" && !known.has(Number(activeJump))
+    activeJump !== "all" && !visibleIds.has(Number(activeJump))
       ? "all"
       : activeJump;
 
@@ -203,7 +206,13 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
         </div>
       ) : null}
 
-      {library.status !== "error" && hasShelves ? (
+      {library.status !== "error" && hasShelves && visibleCollections.length === 0 ? (
+        <div className="lib-empty" id="favoritesEmpty">
+          <strong>No collections match.</strong>
+        </div>
+      ) : null}
+
+      {library.status !== "error" && hasShelves && visibleCollections.length > 0 ? (
         <div className="fav-layout">
           <aside className="fav-index" id="favoritesIndex" aria-label="Collections">
             <p className="fav-index-label">Index</p>
@@ -213,9 +222,9 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
               className={cn(jumpId === "all" && "active")}
               onClick={() => jump("all")}
             >
-              All collections <span className="fav-n">{filed.length}</span>
+              All collections <span className="fav-n">{visibleFiled.length}</span>
             </button>
-            {library.collections.map((collection) => {
+            {visibleCollections.map((collection) => {
               const count = filed.filter((item) =>
                 shelvesOf(item).includes(collection.id)
               ).length;
@@ -248,7 +257,7 @@ export function FavoritesView({ hidden }: FavoritesViewProps) {
           </aside>
 
           <div className="fav-lanes" id="favoritesLanes">
-            {library.collections.map((collection) => (
+            {visibleCollections.map((collection) => (
               <Lane
                 key={collection.id}
                 id={collection.id}

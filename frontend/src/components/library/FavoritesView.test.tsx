@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getState, resetStore, setState } from "../../app/store";
+import { setCollectionFilter } from "../../app/actions";
 import type { Collection, LibraryItem } from "../../app/types";
 import { FavoritesView } from "./FavoritesView";
 
@@ -167,6 +168,40 @@ describe("FavoritesView", () => {
     const state = getState();
     expect(state.view).toBe("lists");
     expect(state.library.favoritesOnly).toBe(false);
+  });
+
+  it("filters collections by name and shows the no-match state", () => {
+    seedLibrary(ITEMS, SHELVES);
+    const { container } = render(<FavoritesView hidden={false} />);
+
+    act(() => setCollectionFilter("  reads  "));
+    expect(container.querySelectorAll("#favoritesLanes [data-lane]")).toHaveLength(1);
+    expect(container.querySelector('[data-lane="2"]')).not.toBeNull();
+    expect(container.querySelector('[data-lane="1"]')).toBeNull();
+    expect(container.querySelector("#favoritesIndex")?.textContent).not.toContain("Neon Noir");
+    expect(container.querySelector("#favoritesIndex")?.textContent).toContain(
+      "Late-Night Reads"
+    );
+
+    act(() => setCollectionFilter("zzz"));
+    const empty = container.querySelector("#favoritesEmpty");
+    expect(empty?.textContent).toContain("No collections match.");
+    expect(container.querySelector("#favoritesLanes")).toBeNull();
+    expect(container.querySelector("#favoritesIndex")).toBeNull();
+
+    act(() => setCollectionFilter(""));
+    expect(container.querySelectorAll("#favoritesLanes [data-lane]")).toHaveLength(2);
+    expect(container.querySelector("#favoritesEmpty")).toBeNull();
+  });
+
+  it("keeps the no-collections state even when a name filter is set", () => {
+    seedLibrary([], []);
+    act(() => setCollectionFilter("zzz"));
+    const { container } = render(<FavoritesView hidden={false} />);
+
+    const empty = container.querySelector("#favoritesEmpty");
+    expect(empty?.textContent).toContain("No collections yet");
+    expect(empty?.textContent).not.toContain("No collections match.");
   });
 
   it("drops a starred row from its lane when unfiled, keeping it in the store", () => {

@@ -19,6 +19,7 @@ import { cn } from "../../lib/cn";
 import {
   FORM_LABELS,
   STATUS_LABELS,
+  filterSavedItems,
   itemKey,
   nextStatus,
   shortSaved,
@@ -302,12 +303,15 @@ export function MyListsView({ hidden }: MyListsViewProps) {
   useLibraryArt(hidden, library.items.length);
 
   const visible = sortBySaved(
-    library.items.filter((item) => {
-      if (library.statusFilter !== "all" && item.status !== library.statusFilter) return false;
-      if (library.formFilter !== "all" && item.form !== library.formFilter) return false;
-      if (library.favoritesOnly && !item.favorite) return false;
-      return true;
-    })
+    filterSavedItems(
+      library.items.filter((item) => {
+        if (library.statusFilter !== "all" && item.status !== library.statusFilter) return false;
+        if (library.formFilter !== "all" && item.form !== library.formFilter) return false;
+        if (library.favoritesOnly && !item.favorite) return false;
+        return true;
+      }),
+      library.itemFilter
+    )
   );
 
   const counts: Record<LibraryStatusFilter, number> = {
@@ -375,7 +379,9 @@ export function MyListsView({ hidden }: MyListsViewProps) {
 
       {library.status !== "error" && visible.length === 0 ? (
         <div className="lib-empty" id="libraryEmpty">
-          <strong>Nothing in this status</strong>
+          <strong>
+            {library.itemFilter.trim() !== "" ? "No saved items match." : "Nothing in this status"}
+          </strong>
         </div>
       ) : null}
     </main>

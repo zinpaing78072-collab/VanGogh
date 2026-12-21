@@ -1,6 +1,7 @@
 import type {
   Book,
   BookDetail,
+  Collection,
   Game,
   GameDetail,
   LibraryDraft,
@@ -214,3 +215,22 @@ export const FORM_LABELS: Record<LibraryForm, string> = {
   book: "Books",
   game: "Games",
 };
+
+/** Trimmed, case-insensitive substring match on saved item titles. */
+export function filterSavedItems(items: LibraryItem[], nameFilter: string): LibraryItem[] {
+  const needle = nameFilter.trim().toLowerCase();
+  if (needle === "") return items;
+  return items.filter((item) => item.title.trim().toLowerCase().includes(needle));
+}
+
+/** Trimmed, case-insensitive substring match on collection names. */
+export function filterCollections(
+  collections: Collection[],
+  nameFilter: string
+): Collection[] {
+  const needle = nameFilter.trim().toLowerCase();
+  if (needle === "") return collections;
+  return collections.filter((collection) =>
+    collection.name.trim().toLowerCase().includes(needle)
+  );
+}

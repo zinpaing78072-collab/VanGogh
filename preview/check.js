@@ -3528,16 +3528,54 @@ const TESTS = [
                     .getAttribute("aria-pressed"),
                 detailOpen: !document.getElementById("movieView").classList.contains("hidden"),
                 search: !!document.getElementById("searchInput"),
+                searchValue: (document.getElementById("searchInput") || {}).value || "",
                 ai: !!document.getElementById("aiToggle"),
                 surprise: !!document.getElementById("surpriseBtn")
             })`));
 
             const click = (selector) => page.evaluate(`document.querySelector(${JSON.stringify(selector)}).click(); true`);
+            const type = (selector, value) => page.evaluate(`(() => {
+                const el = document.querySelector(${JSON.stringify(selector)});
+                const setter = Object.getOwnPropertyDescriptor(
+                    window.HTMLInputElement.prototype, "value").set;
+                setter.call(el, ${JSON.stringify(value)});
+                el.dispatchEvent(new Event("input", { bubbles: true }));
+                return el.value;
+            })()`);
             const ids = (state) => state.cards.map(card => card.id).join(",");
 
             await click('#sidebarNav [data-nav="lists"]');
             await page.waitFor("window.__preview.stats().libraryArtDone === true");
             const open = await view();
+
+            // The shared search box filters saved rows locally on submit.
+            const searchStatsBefore = await page.stats();
+            await type("#searchInput", "  dune ");
+            const typedSearch = await view();
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#libraryQueue .lib-qcard").length === 1');
+            const filteredSearch = await view();
+            await type("#searchInput", "zzz");
+            await click("#searchBtn");
+            await page.waitFor(
+                '(document.getElementById("libraryEmpty") || {}).textContent.indexOf("No saved items match") >= 0');
+            const missedSearch = await view();
+            await type("#searchInput", "");
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#libraryQueue .lib-qcard").length === 7');
+            const clearedSearch = await view();
+            const searchStatsAfter = await page.stats();
+
+            // Leaving and reopening My Saved clears the filter and the box.
+            await type("#searchInput", "dune");
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#libraryQueue .lib-qcard").length === 1');
+            await click('#sidebarNav [data-domain="movie"]');
+            await page.waitFor('!document.getElementById("browseView").classList.contains("hidden")');
+            await click('#sidebarNav [data-nav="lists"]');
+            await page.waitFor('!document.getElementById("listsView").classList.contains("hidden")');
+            await page.waitFor('document.querySelectorAll("#libraryQueue .lib-qcard").length === 7');
+            const reopenedSearch = await view();
 
             // The status dropdown filters in place and keeps the counts.
             await click("#libraryStatusButton");
@@ -3615,6 +3653,26 @@ const TESTS = [
                 check("My Saved keeps the search box but not AI or Surprise",
                     open.search && !open.ai && !open.surprise,
                     open.search + " / AI " + open.ai + " / Surprise " + open.surprise),
+                check("typing in the My Saved search box does not filter yet",
+                    typedSearch.cards.length === 7, typedSearch.cards.length),
+                check("Search filters My Saved rows by trimmed title substring",
+                    filteredSearch.cards.length === 1
+                        && filteredSearch.cards[0].title === "Dune"
+                        && filteredSearch.searchValue === "dune",
+                    ids(filteredSearch) + " / " + filteredSearch.searchValue),
+                check("a My Saved search miss shows the local empty state",
+                    missedSearch.cards.length === 0
+                        && missedSearch.empty.indexOf("No saved items match") >= 0,
+                    missedSearch.cards.length + " / " + missedSearch.empty),
+                check("an empty My Saved search clears the filter",
+                    clearedSearch.cards.length === 7, clearedSearch.cards.length),
+                check("My Saved filtering fires no content request",
+                    searchStatsAfter.generation === searchStatsBefore.generation
+                        && searchStatsAfter.libraryLoads === searchStatsBefore.libraryLoads,
+                    searchStatsBefore.generation + " -> " + searchStatsAfter.generation),
+                check("reopening My Saved clears the applied filter and box",
+                    reopenedSearch.cards.length === 7 && reopenedSearch.searchValue === "",
+                    reopenedSearch.cards.length + " / " + reopenedSearch.searchValue),
                 check("the queue paints every saved row", open.cards.length === 7, open.cards.length),
                 check("rows are newest-save first",
                     open.cards[0].title === "Dune" && open.cards[6].title === "Pulp Fiction",
@@ -3745,6 +3803,8 @@ const TESTS = [
                 listsActive: document.querySelector('#sidebarNav [data-nav="lists"]')
                     .classList.contains("active"),
                 search: !!document.getElementById("searchInput"),
+                searchValue: (document.getElementById("searchInput") || {}).value || "",
+                empty: (document.getElementById("favoritesEmpty") || {textContent: ""}).textContent.trim(),
                 ai: !!document.getElementById("aiToggle"),
                 surprise: !!document.getElementById("surpriseBtn"),
                 overflow: Math.max(0,
@@ -3785,6 +3845,37 @@ const TESTS = [
                 active: document.querySelector('#favoritesIndex [data-jump="1"]')
                     .classList.contains("active")
             })`));
+
+            // The shared search box filters collection names locally on submit.
+            const searchStatsBefore = await page.stats();
+            await type("#searchInput", "  night ");
+            const typedSearch = await lanes();
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#favoritesLanes [data-lane]").length === 1');
+            const filteredSearch = await lanes();
+            await type("#searchInput", "zzz");
+            await click("#searchBtn");
+            await page.waitFor(
+                '(document.getElementById("favoritesEmpty") || {}).textContent.indexOf("No collections match") >= 0');
+            const missedSearch = await lanes();
+            await type("#searchInput", "");
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#favoritesLanes [data-lane]").length === 4');
+            const clearedSearch = await lanes();
+            const searchStatsAfter = await page.stats();
+
+            // Opening a collection clears the filter; returning shows every lane.
+            await type("#searchInput", "reads");
+            await click("#searchBtn");
+            await page.waitFor('document.querySelectorAll("#favoritesLanes [data-lane]").length === 1');
+            await click('[data-collection-edit="2"]');
+            await page.waitFor(
+                '!document.getElementById("collectionView").classList.contains("hidden")');
+            await page.evaluate(
+                'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            await page.waitFor(
+                '!document.getElementById("favoritesView").classList.contains("hidden")');
+            const reopenedSearch = await lanes();
 
             // --- one shelf's page: rename, recolour, refile
             await click('[data-collection-edit="1"]');
@@ -3925,6 +4016,26 @@ const TESTS = [
                     open.indexNew, open.indexNew),
                 check("the index jump marks the chosen lane", jumped.active === true,
                     jumped.active),
+                check("typing in the My Collections search box does not filter yet",
+                    typedSearch.lanes === 4, typedSearch.lanes),
+                check("Search filters My Collections by trimmed name substring",
+                    filteredSearch.lanes === 1
+                        && filteredSearch.names[0].indexOf("Late-Night Reads") === 0
+                        && filteredSearch.searchValue === "night",
+                    filteredSearch.names.join(" | ") + " / " + filteredSearch.searchValue),
+                check("a My Collections search miss shows the local empty state",
+                    missedSearch.lanes === 0 && missedSearch.index.length === 0
+                        && missedSearch.empty.indexOf("No collections match") >= 0,
+                    missedSearch.lanes + " / " + missedSearch.empty),
+                check("an empty My Collections search clears the filter",
+                    clearedSearch.lanes === 4, clearedSearch.lanes),
+                check("My Collections filtering fires no content request",
+                    searchStatsAfter.generation === searchStatsBefore.generation
+                        && searchStatsAfter.libraryLoads === searchStatsBefore.libraryLoads,
+                    searchStatsBefore.generation + " -> " + searchStatsAfter.generation),
+                check("opening a collection clears the filter and the box",
+                    reopenedSearch.lanes === 4 && reopenedSearch.searchValue === "",
+                    reopenedSearch.lanes + " / " + reopenedSearch.searchValue),
                 check("posters keep 2:3 and covers stay square",
                     movieCard.ratio > 1.45 && movieCard.ratio < 1.55
                         && musicCard.ratio > 0.95 && musicCard.ratio < 1.05,

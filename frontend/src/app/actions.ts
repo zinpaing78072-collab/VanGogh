@@ -399,13 +399,18 @@ export function openLibrary(favoritesOnly = false): void {
       statusFilter: "all",
       formFilter: "all",
       favoritesOnly,
+      itemFilter: "",
     },
   }));
 }
 
 /** Escape leaves My Lists for the browse grid. */
 export function closeLibrary(): void {
-  setState((state) => (state.view !== "lists" ? state : { ...state, view: "browse" }));
+  setState((state) =>
+    state.view !== "lists"
+      ? state
+      : { ...state, view: "browse", library: { ...state.library, itemFilter: "" } }
+  );
 }
 
 // ------------------------------------------------------------------ my music
@@ -900,6 +905,26 @@ export function toggleLibraryFavoritesOnly(): void {
   }));
 }
 
+/** Apply the My Saved title filter; an empty string shows every saved row. */
+export function setLibraryItemFilter(filter: string): void {
+  const itemFilter = filter.trim();
+  setState((state) =>
+    state.library.itemFilter === itemFilter
+      ? state
+      : { ...state, library: { ...state.library, itemFilter } }
+  );
+}
+
+/** Apply the My Collections name filter; an empty string shows every collection. */
+export function setCollectionFilter(filter: string): void {
+  const collectionFilter = filter.trim();
+  setState((state) =>
+    state.library.collectionFilter === collectionFilter
+      ? state
+      : { ...state, library: { ...state.library, collectionFilter } }
+  );
+}
+
 // ------------------------------------------------- favorites and collections
 
 let pageScrollToken = 0;
@@ -916,12 +941,28 @@ function restorePageScroll(y: number): void {
 
 /** The Favorites screen: the shelves over the starred rows. */
 export function openFavorites(): void {
-  setState((state) => (state.view === "favorites" ? state : { ...state, view: "favorites" }));
+  setState((state) =>
+    state.view === "favorites" && state.library.collectionFilter === ""
+      ? state
+      : {
+          ...state,
+          view: "favorites",
+          library: { ...state.library, collectionFilter: "" },
+        }
+  );
   restorePageScroll(getState().favoritesScroll);
 }
 
 export function closeFavorites(): void {
-  setState((state) => (state.view !== "favorites" ? state : { ...state, view: "browse" }));
+  setState((state) =>
+    state.view !== "favorites"
+      ? state
+      : {
+          ...state,
+          view: "browse",
+          library: { ...state.library, collectionFilter: "" },
+        }
+  );
 }
 
 /**
@@ -941,6 +982,7 @@ export function openCollection(id: number | null): void {
         state.view === "favorites" ? scroll : state.favoritesScroll,
       profileScroll: fromProfile ? scroll : state.profileScroll,
       collectionScroll: 0,
+      library: { ...state.library, collectionFilter: "" },
     };
   });
   restorePageScroll(0);

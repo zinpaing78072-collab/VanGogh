@@ -1,6 +1,8 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  closeFavorites,
+  closeLibrary,
   focusCollection,
   openFavorites,
   openLibrary,
@@ -8,7 +10,7 @@ import {
   openSettings,
   resetSearches,
 } from "../../app/actions";
-import { resetStore } from "../../app/store";
+import { getState, resetStore } from "../../app/store";
 import { Header } from "./Header";
 
 beforeEach(() => resetStore());
@@ -95,6 +97,75 @@ describe("Header by screen", () => {
       ai: false,
       surprise: false,
     });
+  });
+
+  it("applies the My Saved title filter on Search and Enter without loading content", () => {
+    act(() => openLibrary());
+    const { container } = render(<Header domain="movie" />);
+    const input = container.querySelector<HTMLInputElement>("#searchInput");
+    const button = container.querySelector<HTMLButtonElement>("#searchBtn");
+    if (!input || !button) throw new Error("missing search bar");
+    input.value = "  dune  ";
+    expect(getState().library.itemFilter).toBe("");
+
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(getState().library.itemFilter).toBe("dune");
+    expect(input.value).toBe("dune");
+    expect(getState().sessions.movie.browse.query).toBe("");
+    expect(getState().sessions.movie.browse.status).toBe("idle");
+
+    input.value = "inception";
+    act(() => {
+      fireEvent.keyDown(input, { key: "Enter" });
+    });
+    expect(getState().library.itemFilter).toBe("inception");
+
+    input.value = "";
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(getState().library.itemFilter).toBe("");
+  });
+
+  it("applies the My Collections name filter without loading content and clears on reopen", () => {
+    act(() => openFavorites());
+    const { container } = render(<Header domain="movie" />);
+    const input = container.querySelector<HTMLInputElement>("#searchInput");
+    const button = container.querySelector<HTMLButtonElement>("#searchBtn");
+    if (!input || !button) throw new Error("missing search bar");
+    input.value = "  reads ";
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(getState().library.collectionFilter).toBe("reads");
+    expect(input.value).toBe("reads");
+    expect(getState().sessions.movie.browse.query).toBe("");
+    expect(getState().sessions.movie.browse.status).toBe("idle");
+
+    act(() => closeFavorites());
+    act(() => openFavorites());
+    expect(getState().library.collectionFilter).toBe("");
+    expect(input.value).toBe("");
+  });
+
+  it("clears the My Saved filter when leaving and reopening the page", () => {
+    act(() => openLibrary());
+    const { container } = render(<Header domain="movie" />);
+    const input = container.querySelector<HTMLInputElement>("#searchInput");
+    const button = container.querySelector<HTMLButtonElement>("#searchBtn");
+    if (!input || !button) throw new Error("missing search bar");
+    input.value = "dune";
+    act(() => {
+      fireEvent.click(button);
+    });
+    expect(getState().library.itemFilter).toBe("dune");
+
+    act(() => closeLibrary());
+    act(() => openLibrary());
+    expect(getState().library.itemFilter).toBe("");
+    expect(input.value).toBe("");
   });
 
   it("keeps only the quick actions on Settings", () => {

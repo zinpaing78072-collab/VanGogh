@@ -178,8 +178,8 @@ export type LibraryFormFilter = "all" | LibraryForm;
 
 /**
  * My Lists: one library across the four forms. The items and their artwork are
- * IPC-backed; the three filters are page state, kept here so the sidebar's
- * Favorites entry can open the same view pre-filtered.
+ * IPC-backed; the filters are page state, kept here so the sidebar's Favorites
+ * entry can open the same view pre-filtered.
  */
 export interface LibraryState {
   status: Status;
@@ -192,6 +192,10 @@ export interface LibraryState {
   statusFilter: LibraryStatusFilter;
   formFilter: LibraryFormFilter;
   favoritesOnly: boolean;
+  /** The applied My Saved title filter; empty shows every saved row. */
+  itemFilter: string;
+  /** The applied My Collections name filter; empty shows every collection. */
+  collectionFilter: string;
 }
 
 /** One Home rail: its own status, cards and error line. */

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Book, Game, Movie, Song } from "../bridge/types";
+import type { Collection, LibraryItem } from "../app/types";
 import {
   bookCardDraft,
+  filterCollections,
+  filterSavedItems,
   gameCardDraft,
   movieCardDraft,
   songCardDraft,
@@ -109,5 +112,58 @@ describe("browse card → library row", () => {
 
   it("falls back to subjects when the card has no page count", () => {
     expect(bookCardDraft({ ...BOOK, pages: 0 }).meta).toBe("Science fiction");
+  });
+});
+
+function saved(id: string, title: string, creator = "Creator"): LibraryItem {
+  return {
+    id,
+    form: "movie",
+    title,
+    creator,
+    year: 2020,
+    meta: "",
+    rating: "",
+    artUrl: "",
+    overview: "",
+    watchlist: true,
+    favorite: false,
+    status: "want",
+    progress: 0,
+    note: "",
+    savedAt: "2026-11-22T20:00:00Z",
+    collectionIds: [],
+  };
+}
+
+function collection(id: number, name: string): Collection {
+  return { id, name, accent: "pink", blurb: "", memberIds: [] };
+}
+
+describe("local library filters", () => {
+  const items = [
+    saved("1", "Dune", "Frank Herbert"),
+    saved("2", "Inception", "Christopher Nolan"),
+    saved("3", "Late-Night Dune"),
+  ];
+
+  it("filters saved items by trimmed, case-insensitive title substring", () => {
+    expect(filterSavedItems(items, "  dUnE  ").map((item) => item.id)).toEqual(["1", "3"]);
+    expect(filterSavedItems(items, "nolan")).toEqual([]);
+  });
+
+  it("shows every saved item for an empty or blank filter", () => {
+    expect(filterSavedItems(items, "")).toBe(items);
+    expect(filterSavedItems(items, "   ")).toBe(items);
+  });
+
+  it("filters collections by trimmed, case-insensitive name substring", () => {
+    const shelves = [
+      collection(1, "Neon Noir"),
+      collection(2, "Late-Night Reads"),
+    ];
+    expect(filterCollections(shelves, "  night ").map((shelf) => shelf.id)).toEqual([2]);
+    expect(filterCollections(shelves, "zzz")).toEqual([]);
+    expect(filterCollections(shelves, "")).toBe(shelves);
   });
 });

@@ -186,6 +186,8 @@ export function initialState(): AppState {
       statusFilter: "all",
       formFilter: "all",
       favoritesOnly: false,
+      itemFilter: "",
+      collectionFilter: "",
     },
     sessions: {
       movie: emptySession("Trending Movies"),
