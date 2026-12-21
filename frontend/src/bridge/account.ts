@@ -34,14 +34,41 @@ export function requestConfirmSignUp(code: string): Promise<number> {
   return invoke("requestConfirmSignUp", { code });
 }
 
-/** Checks the password and opens the session; the reply is the poll generation. */
-export function requestSignIn(email: string, password: string): Promise<number> {
-  return invoke("requestSignIn", { email, password });
+/**
+ * Checks the password and opens the session; the reply is the poll generation.
+ * `remember` false keeps the row for this run only, so the next launch asks
+ * for the password again.
+ */
+export function requestSignIn(
+  email: string,
+  password: string,
+  remember: boolean
+): Promise<number> {
+  return invoke("requestSignIn", { email, password, remember });
 }
 
 /** Drains the sign-in slot; the same one slot and generation as signup. */
 export function pollSignIn(generation: number): Promise<AccountReply> {
   return invoke("pollSignIn", { generation });
+}
+
+/** Mails a reset code to a claimed address; the reply is the poll generation. */
+export function requestPasswordReset(email: string): Promise<number> {
+  return invoke("requestPasswordReset", { email });
+}
+
+/** Redeems the reset code and writes the new password. */
+export function requestConfirmPasswordReset(
+  email: string,
+  code: string,
+  password: string
+): Promise<number> {
+  return invoke("requestConfirmPasswordReset", { email, code, password });
+}
+
+/** Drains the reset slot; the same one slot and generation as signup. */
+export function pollPasswordReset(generation: number): Promise<AccountReply> {
+  return invoke("pollPasswordReset", { generation });
 }
 
 /**

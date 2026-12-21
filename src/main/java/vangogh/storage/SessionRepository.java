@@ -27,7 +27,8 @@ public final class SessionRepository {
     /** The one stored row; {@code none()} means logged out. */
     public Either<FetchError, Option<SessionRow>> read() {
         return Database.attempt("session.read", () -> database.read(context ->
-                Option.of(context.select(SESSION.ID, SESSION.USER_ID, SESSION.CREATED_AT)
+                Option.of(context.select(SESSION.ID, SESSION.USER_ID, SESSION.CREATED_AT,
+                                SESSION.REMEMBER)
                                 .from(SESSION)
                                 .where(SESSION.ID.eq(SESSION_ID))
                                 .fetchOne())
@@ -40,18 +41,31 @@ public final class SessionRepository {
      * {@link FetchError.Storage} like any other constraint.
      */
     public Either<FetchError, SessionRow> write(long userId, long now) {
+        return write(userId, now, true);
+    }
+
+    /**
+     * Opens the session for {@code userId}, replacing any previous row, and
+     * returns the stored row. {@code remember} is false for a sign-in that
+     * asked not to be kept: the row still serves this run, and the next launch
+     * clears it and asks again.
+     */
+    public Either<FetchError, SessionRow> write(long userId, long now, boolean remember) {
         if (!isEpochSeconds(now)) {
             return badTimestamp("session.write", now);
         }
+        int flag = remember ? 1 : 0;
         return Database.attempt("session.write", () -> database.write(context -> {
             context.insertInto(SESSION)
                     .set(SESSION.ID, SESSION_ID)
                     .set(SESSION.USER_ID, (int) userId)
                     .set(SESSION.CREATED_AT, (int) now)
+                    .set(SESSION.REMEMBER, flag)
                     .onConflict(SESSION.ID)
                     .doUpdate()
                     .set(SESSION.USER_ID, (int) userId)
                     .set(SESSION.CREATED_AT, (int) now)
+                    .set(SESSION.REMEMBER, flag)
                     .execute();
             return requireRow(context);
         }));
@@ -83,7 +97,7 @@ public final class SessionRepository {
     }
 
     private static SessionRow requireRow(DSLContext context) {
-        return Option.of(context.select(SESSION.USER_ID, SESSION.CREATED_AT)
+        return Option.of(context.select(SESSION.USER_ID, SESSION.CREATED_AT, SESSION.REMEMBER)
                         .from(SESSION)
                         .where(SESSION.ID.eq(SESSION_ID))
                         .fetchOne())
@@ -94,6 +108,7 @@ public final class SessionRepository {
     private static SessionRow toRow(Record row) {
         return new SessionRow(
                 row.get(SESSION.USER_ID),
-                row.get(SESSION.CREATED_AT));
+                row.get(SESSION.CREATED_AT),
+                row.get(SESSION.REMEMBER) != 0);
     }
 }

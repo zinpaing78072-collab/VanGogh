@@ -329,6 +329,146 @@ class AccountServiceTest {
     }
 
     @Test
+    void signInWithoutRememberClearsTheSessionOnTheNextLaunch() {
+        claim();
+        assertTrue(service.signOut().get());
+
+        assertTrue(service.signIn(EMAIL, PASSWORD, false).isRight());
+        assertEquals(false, sessions.read().get().get().remember(),
+                "the session is live for this run, marked not to persist");
+        assertEquals(AccountService.Kind.SIGNED_OUT, service.current().get().kind(),
+                "the next launch asks again");
+        assertTrue(sessions.read().get().isEmpty(), "the unremembered row is gone");
+    }
+
+    @Test
+    void aRememberedSignInKeepsTheSessionForTheNextLaunch() {
+        claim();
+        assertTrue(service.signOut().get());
+
+        assertTrue(service.signIn(EMAIL, PASSWORD, true).isRight());
+
+        assertEquals(AccountService.Kind.SIGNED_IN, service.current().get().kind());
+        assertEquals(AccountService.Kind.SIGNED_IN, service.current().get().kind(),
+                "a remembered row is not consumed by the launch read");
+    }
+
+    @Test
+    void passwordResetMailsACodeAndWritesTheNewPassword() {
+        claim();
+        assertTrue(service.signOut().get());
+        int before = mail.sent().size();
+
+        assertTrue(service.requestPasswordReset(" Ada@Example.COM ").get());
+        assertEquals(before + 1, mail.sent().size());
+        Sent sent = mail.sent().getLast();
+        assertEquals(EMAIL, sent.to());
+        assertTrue(sent.subject().toLowerCase().contains("reset"), sent.subject());
+        String code = sixDigits(sent.body());
+
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmPasswordReset(EMAIL, WRONG_CODE,
+                        "new-password-9")).reason());
+        assertTrue(service.confirmPasswordReset(EMAIL, code, "new-password-9").get());
+
+        assertEquals(FetchError.Auth.Reason.INVALID_CREDENTIALS,
+                authError(service.signIn(EMAIL, PASSWORD)).reason());
+        assertTrue(service.signIn(EMAIL, "new-password-9").isRight());
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmPasswordReset(EMAIL, code,
+                        "another-pass-9")).reason(),
+                "the code is single-use");
+    }
+
+    @Test
+    void anUnknownResetAddressSendsNothingButAnswersTheSame() {
+        int before = mail.sent().size();
+
+        assertTrue(service.requestPasswordReset("nobody@example.com").get());
+        assertTrue(service.requestPasswordReset("not-an-email").isLeft(),
+                "malformed input is still rejected");
+        assertEquals(before, mail.sent().size());
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmPasswordReset("nobody@example.com", "123456",
+                        "new-password-9")).reason());
+    }
+
+    @Test
+    void aWeakNewPasswordLeavesTheResetCodeUnspent() {
+        claim();
+        assertTrue(service.signOut().get());
+        assertTrue(service.requestPasswordReset(EMAIL).get());
+        String code = sixDigits(mail.sent().getLast().body());
+
+        FetchError.Auth weak = authError(service.confirmPasswordReset(EMAIL, code, "short"));
+        assertEquals(FetchError.Auth.Reason.WEAK_PASSWORD, weak.reason());
+        assertEquals(0, liveCode().attempts(), "a weak password is not a wrong guess");
+        assertTrue(service.confirmPasswordReset(EMAIL, code, "long-enough-9").isRight());
+    }
+
+    @Test
+    void resetCodesObeyTheCooldownCapAndExpiry() {
+        claim();
+        assertTrue(service.signOut().get());
+        assertTrue(service.requestPasswordReset(EMAIL).get());
+        String first = sixDigits(mail.sent().getLast().body());
+
+        assertBadInput("resend", service.requestPasswordReset(EMAIL));
+        assertEquals(2, mail.sent().size(), "nothing is mailed inside the reset cooldown");
+
+        clock.set(NOW + OtpCode.TTL_SECONDS + 1);
+        assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                authError(service.confirmPasswordReset(EMAIL, first, "new-password-9")).reason(),
+                "an expired reset code is not a guess");
+
+        // The signup row and the first reset already count as two of the five
+        // hourly sends; three more fit, then the cap refuses the next one.
+        long at = NOW + OtpCode.TTL_SECONDS + 1;
+        for (int send = 3; send <= OtpCode.SEND_CAP_PER_HOUR; send++) {
+            clock.set(at);
+            assertTrue(service.requestPasswordReset(EMAIL).isRight(), "reset " + send);
+            at += OtpCode.RESEND_COOLDOWN_SECONDS + 1;
+        }
+        clock.set(at);
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.requestPasswordReset(EMAIL)).reason());
+    }
+
+    @Test
+    void theFifthWrongResetGuessLocksTheCodeAndResetClosesTheSession() {
+        claim();
+        assertTrue(service.requestPasswordReset(EMAIL).get());
+        String code = sixDigits(mail.sent().getLast().body());
+
+        for (int attempt = 1; attempt < OtpCode.MAX_ATTEMPTS; attempt++) {
+            assertEquals(FetchError.Auth.Reason.CODE_INVALID,
+                    authError(service.confirmPasswordReset(EMAIL, WRONG_CODE,
+                            "new-password-9")).reason(),
+                    "guesses do not spend the code while it is accepted");
+            assertTrue(codes.latestUnconsumed(users.local().get().id()).get().isDefined());
+            // Advance past each cooldown-free guess only; the code is live.
+        }
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.confirmPasswordReset(EMAIL, WRONG_CODE,
+                        "new-password-9")).reason());
+        assertEquals(FetchError.Auth.Reason.TOO_MANY_ATTEMPTS,
+                authError(service.confirmPasswordReset(EMAIL, code,
+                        "new-password-9")).reason(),
+                "the locked code rejects even the right digits");
+        assertFalse(sessions.read().get().isEmpty(),
+                "a failed reset leaves the session alone");
+
+        // A fresh code after lock is still refused inside the 60 s cooldown;
+        // once it passes, the new code works and ends the old session.
+        clock.set(NOW + OtpCode.RESEND_COOLDOWN_SECONDS + 1);
+        assertTrue(service.requestPasswordReset(EMAIL).get());
+        String fresh = sixDigits(mail.sent().getLast().body());
+        assertTrue(service.confirmPasswordReset(EMAIL, fresh, "new-password-9").isRight());
+        assertTrue(sessions.read().get().isEmpty(), "a reset signs out any old session");
+        assertEquals(AccountService.Kind.SIGNED_OUT, service.current().get().kind());
+    }
+
+    @Test
     void signupDerivesAHandleFromTheEmailWhenTheNameIsUnusable() {
         assertTrue(service.requestSignUp("ada@example.com", "!!", PASSWORD).isRight());
         var fromEmail = service.confirmSignUp(sixDigits(mail.sent().getLast().body()));
