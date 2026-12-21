@@ -1741,6 +1741,63 @@ function openCreateAt(patch: (create: AppState["create"]) => AppState["create"])
   );
 }
 
+/** Sign in's Forgot password? link: the reset-request form. */
+export function accountForgotPassword(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "forgot",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+
+/** The reset code went out: the reset form, carrying the address. */
+export function accountResetCodeSent(email: string, notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "reset",
+      pendingEmail: email,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** The new password was written: back to sign-in with the success notice. */
+export function accountPasswordReset(notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** Back from the forgot / reset screens: the clean sign-in form. */
+export function accountBackToSignIn(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+
 /** A resend landed: stay on the code screen and say what happened. */
 export function accountNotice(notice: string): void {
   setState((state) =>

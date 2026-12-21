@@ -207,13 +207,15 @@ contract.
   vector alt of each, swapped live from Settings. The header's sun control and
   Settings' Background card tune the backdrop's brightness and blur per skin.
   See `docs/themes.md`.
-- **Accounts, first-run signup.** One profile per machine: name, email and
-  password, confirmed by a six-digit code mailed over SMTP. A code lasts
-  ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
-  five per hour. A relaunch resumes the stored session; Settings → Account signs
-  out, and the gate then asks for the email and password. Edit Profile saves the
-  name, username, email, photo and cover banner to the account row; see
-  `docs/account.md`.
+- **Accounts, first-run signup and reset.** One profile per machine: name,
+  email and password, confirmed by a six-digit code mailed over SMTP. A code
+  lasts ten minutes, dies after five wrong guesses, and resends are paced at
+  60 s and five per hour. Sign-in has **Remember me** (checked keeps the session
+  across relaunches; unchecked asks again next launch) and **Forgot password?**
+  mails a reset code, lets the user set a policy-checked new password without
+  signing in, and returns to sign-in. Settings → Account signs out; Edit
+  Profile saves the name, username, email, photo and cover banner to the
+  account row; see `docs/account.md`.
 - **Settings** is split into five tabs: **General** (Appearance - `theme.conf`,
   Background brightness and blur per skin (the same pair as the header's sun
   control), AI recommendations - `~/.van-gogh/llm.conf`, Account), **Movie**
@@ -259,7 +261,7 @@ Course presentation is the goal; these are decisions, not options:
   ride on real tables later.
 
 **Accounts:** slice 2 ships first-run signup and the stored session, and slice 3
-has started with sign-in, sign-out and profile editing; still slice 3:
-change-password and the ask-on-launch `autoResume` setting; slice 4 adds
-password reset. **Backlog:**
+has started with sign-in (Remember me), sign-out, profile editing and
+`Forgot password?` reset; still slice 3: change-password and a file-level
+`autoResume` setting. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

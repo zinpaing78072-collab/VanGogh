@@ -13,8 +13,9 @@ six-digit code mailed over **SMTP**. The same transport covers a local Mailpit
 sink, a consumer mailbox with an app password and any relay, so there is no API
 key to hold and no second provider to wire.
 
-This slice ships signup, sign-in, sign-out and profile editing (identity, photo
-and cover banner persisted on the account row); password reset is slice 4.
+This ships signup, sign-in with Remember me, sign-out, password reset
+(`Forgot password?` on the sign-in form) and profile editing (identity, photo
+and cover banner persisted on the account row).
 
 ## Quick start
 
@@ -151,10 +152,10 @@ Other failures render the server's own reply:
 | `mail send failed: … PKIX / certificate` | TLS could not be established; try `smtpTls = ssl` on port 465 or fix the machine's trust store |
 
 If the signup form says `that email already has an account`, the one profile
-row is already claimed. Sign in with the password instead; if it is forgotten,
-slice 4's reset is not built yet, so the recovery is to sign out and try again,
-or move `~/.van-gogh/vangogh.db` aside (which also loses lists and favourites).
-Do not hand-edit the row.
+row is already claimed. Sign in with the password instead, or use
+`Forgot password?` on the sign-in form to mail a reset code to the address.
+Moving `~/.van-gogh/vangogh.db` aside also starts over, but loses lists and
+favourites. Do not hand-edit the row.
 
 ## Where the state lives
 
@@ -169,19 +170,24 @@ WAL mode), migrated by Flyway from `db/migration`:
   signup. `photo` and `banner` store the page's `data:` URIs (images up to 2 MB,
   cover clips up to 8 MB) as text.
 - `password_reset` — one row per mailed code: the HMAC hash, `created_at`,
-  `expires_at`, `attempts` and `consumed_at`. Signup reuses this table: a *live
-  signup code* exists only while `user.email IS NULL`, and slice 4 will reuse it
-  for reset codes once the profile is claimed. Spent rows are never deleted —
-  they are what the hourly send cap counts.
+  `expires_at`, `attempts` and `consumed_at`. Signup and password reset share
+  this table and the same per-user rules: a *live signup code* exists only while
+  `user.email IS NULL`; reset codes are issued against the claimed row. A new
+  send supersedes the old unconsumed row. Spent rows are never deleted — they
+  are what the hourly send cap counts.
 - `session` — `CHECK (id = 1)`, so it is a switch, not a history: one row means
-  logged in, no row means logged out. Signing out deletes it.
+  logged in, no row means logged out. `V17__session_remember.sql` adds
+  `remember` (`1` for existing rows and signups). Signing out and a successful
+  password reset delete the row.
 
 ## Signing in, signing out, and the session rule
 
-A confirmed signup writes the session row. Settings → Account → **Sign out**
-deletes it, and the gate then opens on the sign-in form (email and password).
-A relaunch reads the row back and opens straight into the app — there is no
-ask-on-launch yet.
+A confirmed signup writes a remembered session row. Settings → Account →
+**Sign out** deletes it, and the gate then opens on the sign-in form (email and
+password). Sign-in carries a **Remember me** checkbox (unchecked by default):
+checked opens the same remembered row and the next launch resumes straight into
+the app; unchecked still serves the current run but the next launch clears the
+row and asks for email and password again.
 
 What the two flows promise:
 
@@ -198,9 +204,35 @@ What the two flows promise:
   and password hash), so the gate starts signup again; the next send supersedes
   the old code.
 
-Still slice 3: ask-on-launch plus the `autoResume` opt-in (`account.conf`) and
-change-password wired to the stored hash (the profile dialog's password step is
-still a local mock). Slice 4 adds password reset.
+Still slice 3: change-password wired to the stored hash (the profile dialog's
+password step is still a local mock) and a file-level `autoResume` opt-in in
+`account.conf`; the per-sign-in Remember me checkbox is today's ask-on-launch
+control. Password reset is implemented below.
+
+## Forgot password (reset)
+
+`Forgot password?` on the sign-in form opens the reset-request form. It takes
+only the email; an unknown or unclaimed address answers the same `code-sent`
+notice (`if that address has an account, a code is on its way`) without sending
+anything, so the form never says which addresses exist. A claimed address gets
+a six-digit code by mail, and the page moves to the reset form (`ResetPasswordView`)
+with the address, code, new password and confirmation fields; `Resend code`
+obeys the same 60 s cooldown.
+
+Reset codes follow the signup OTP rules in `OtpCode`: 10-minute TTL, 5 wrong
+guesses then locked, single-use, new code supersedes old, 60 s resend cooldown,
+and the hourly send cap shared with signup rows. The code is stored only as a
+salted HMAC, never in the clear. The new password must pass `PasswordPolicy`
+(8–128 characters, breach-list check) and is stored as an Argon2id hash through
+`PasswordHasher`; a weak password leaves the code unspent and is not counted as
+a wrong guess. A successful reset closes any open session and does **not** sign
+the user in — the gate returns to sign-in with a `your password has been updated
+— sign in with your new password` notice.
+
+The bridge commands are async (`requestPasswordReset` →
+`requestConfirmPasswordReset`) and park one outcome drained by
+`pollPasswordReset`, sharing the controller's one slot and generation counter
+with signup and sign-in.
 
 ## Editing the profile
 
@@ -229,12 +261,16 @@ A successful save closes the editor and shows `Profile updated.`
 
 ## Development bypass
 
-Press **F8** on any gate screen — splash, error, signup, code or sign-in — to
-open the shell without the password. The bypass is page-side only: it writes no
-`user` or `session` row, so a relaunch returns to the gate, and Settings →
-Account → Sign out still ends the dev session. It exists so a screen behind the
-gate can be worked on without a mailbox; it is not a way to skip signup for
-good.
+Press **Ctrl+Shift+D** on any gate screen — splash, error, signup, code or
+sign-in — to open the shell without the password. Plain **F8** works too when
+the webview receives it, but macOS maps the bare key to a media function by
+default (`com.apple.keyboard.fnState = 0`), so `fn+F8` or the Ctrl+Shift+D combo
+is the reliable trigger.
+
+The bypass is page-side only: it writes no `user` or `session` row, so a
+relaunch returns to the gate, and Settings → Account → Sign out still ends the
+dev session. It exists so a screen behind the gate can be worked on without a
+mailbox; it is not a way to skip signup for good.
 
 ## Testing without an outside provider
 

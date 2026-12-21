@@ -1224,8 +1224,17 @@ export interface CommandMap {
   requestResendSignUpCode: { args: Record<string, never>; reply: number };
   requestConfirmSignUp: { args: { code: string }; reply: number };
   pollSignUp: { args: { generation: number }; reply: AccountReply };
-  requestSignIn: { args: { email: string; password: string }; reply: number };
+  requestSignIn: {
+    args: { email: string; password: string; remember: boolean };
+    reply: number;
+  };
   pollSignIn: { args: { generation: number }; reply: AccountReply };
+  requestPasswordReset: { args: { email: string }; reply: number };
+  requestConfirmPasswordReset: {
+    args: { email: string; code: string; password: string };
+    reply: number;
+  };
+  pollPasswordReset: { args: { generation: number }; reply: AccountReply };
   requestSignOut: { args: Record<string, never>; reply: AccountReply };
   saveProfile: {
     args: {

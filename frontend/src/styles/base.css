@@ -1956,6 +1956,35 @@ html[data-hiatus="true"] .app-shell * {
     margin: 0;
 }
 
+.account-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.account-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-soft);
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.account-check input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+.account-check input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+}
+
 /* The form's one message line: empty by default, tinted when it speaks. The
    line always occupies its height so the card does not jump on an error. */
 .account-line {

@@ -881,6 +881,16 @@ async function submitSignUpForm(page, name) {
     await page.waitFor(`document.getElementById("signupCode") !== null`);
 }
 
+/** Open the reset-code screen the way the user does: sign-in -> Forgot -> send. */
+async function openResetScreen(page, email = "john@example.com") {
+    await page.waitFor(`document.getElementById("signinForm") !== null`);
+    await page.evaluate(`document.getElementById("signinForgot").click(); true`);
+    await page.waitFor(`document.getElementById("forgotForm") !== null`);
+    await typeInto(page, "forgotEmail", email);
+    await page.evaluate(`document.getElementById("forgotSubmit").click(); true`);
+    await page.waitFor(`document.getElementById("resetForm") !== null`, 4000);
+}
+
 const TESTS = [
     {
         name: "account: first run opens signup and nothing else mounts",
@@ -1162,6 +1172,180 @@ const TESTS = [
                         && accepted.stats.accountSignIns === 2,
                     accepted.shell + " / gate gone " + accepted.gateGone
                         + " / sign-ins " + accepted.stats.accountSignIns)
+            ];
+        }
+    },
+    {
+        name: "account: Remember me rides on the sign-in request",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const box = JSON.parse(await page.evaluate(`JSON.stringify({
+                remember: !!document.getElementById("signinRemember"),
+                checked: (document.getElementById("signinRemember") || {}).checked,
+                forgot: !!document.getElementById("signinForgot"),
+                forgotText: ((document.getElementById("signinForgot") || {}).textContent || "").trim()
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinRemember").click(); true`);
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const done = JSON.parse(await page.evaluate(`JSON.stringify({
+                checked: document.getElementById("signinRemember") === null,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the sign-in form has an unchecked Remember me box and a Forgot password? link",
+                    box.remember && box.checked === false && box.forgot
+                        && box.forgotText === "Forgot password?",
+                    box.remember + " / checked " + box.checked + " / " + box.forgotText),
+                check("ticking Remember me sends remember true",
+                    done.stats.accountRememberedSignIns === 1
+                        && done.stats.accountUnrememberedSignIns === 0
+                        && done.stats.accountSignIns === 1,
+                    done.stats.accountRememberedSignIns + " remembered / "
+                        + done.stats.accountUnrememberedSignIns + " unremembered")
+            ];
+        }
+    },
+    {
+        name: "account: forgot password mails a code and resets the password",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+            await page.evaluate(`document.getElementById("signinForgot").click(); true`);
+            await page.waitFor(`document.getElementById("forgotForm") !== null`);
+
+            const forgot = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("accountTitle").textContent.trim(),
+                email: !!document.getElementById("forgotEmail"),
+                back: !!document.getElementById("forgotBack"),
+                signinGone: document.getElementById("signinForm") === null,
+                shell: document.getElementById("sidebarNav") !== null
+            })`));
+
+            await typeInto(page, "forgotEmail", "john@example.com");
+            await page.evaluate(`document.getElementById("forgotSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("resetForm") !== null`, 4000);
+
+            const reset = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("accountTitle").textContent.trim(),
+                notice: document.getElementById("resetNotice").textContent.trim(),
+                code: !!document.getElementById("resetCode"),
+                password: !!document.getElementById("resetPassword"),
+                confirm: !!document.getElementById("resetConfirm"),
+                resend: document.getElementById("resetResend").textContent.trim(),
+                back: !!document.getElementById("resetBack"),
+                stats: window.__preview.stats()
+            })`));
+
+            await typeInto(page, "resetCode", "000000");
+            await typeInto(page, "resetPassword", "new-password-9");
+            await typeInto(page, "resetConfirm", "new-password-9");
+            await page.evaluate(`document.getElementById("resetSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("resetError").textContent.length > 0`, 4000);
+
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("resetError").textContent.trim(),
+                code: document.getElementById("resetCode").value,
+                form: !!document.getElementById("resetForm"),
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            await typeInto(page, "resetCode", "654321");
+            await typeInto(page, "resetPassword", "new-password-9");
+            await typeInto(page, "resetConfirm", "new-password-9");
+            await page.evaluate(`document.getElementById("resetSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`, 4000);
+
+            const done = JSON.parse(await page.evaluate(`JSON.stringify({
+                backOnSignIn: !!document.getElementById("signinForm"),
+                notice: document.getElementById("signinNotice").textContent.trim(),
+                shell: document.getElementById("sidebarNav") !== null,
+                stats: window.__preview.stats()
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinError").textContent.length > 0`, 4000);
+
+            const oldRefused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signinError").textContent.trim(),
+                form: !!document.getElementById("signinForm")
+            })`));
+
+            await typeInto(page, "signinPassword", "new-password-9");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const signedIn = JSON.parse(await page.evaluate(`JSON.stringify({
+                shell: document.getElementById("sidebarNav") !== null,
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            return [
+                check("Forgot password? replaces sign-in with the email form",
+                    forgot.title === "Forgot your password?" && forgot.email
+                        && forgot.back && forgot.signinGone && !forgot.shell,
+                    forgot.title + " / form gone " + forgot.signinGone),
+                check("sending the reset mail opens the reset code form",
+                    reset.title === "Set a new password" && reset.code && reset.password
+                        && reset.confirm && reset.resend === "Resend code" && reset.back
+                        && reset.stats.accountPasswordResets === 1
+                        && reset.stats.accountStatus === "code-sent",
+                    reset.title + " / " + reset.notice + " / resets "
+                        + reset.stats.accountPasswordResets),
+                check("the reset form never says whether the address exists",
+                    reset.notice === "if that address has an account, a code is on its way",
+                    reset.notice),
+                check("a wrong reset code reports and keeps the typed digits",
+                    refused.error === "that code is wrong or has expired"
+                        && refused.code === "000000" && refused.form
+                        && refused.status === "error",
+                    refused.error + " / " + refused.code + " / " + refused.status),
+                check("a valid reset code returns to sign-in with a success notice",
+                    done.backOnSignIn && !done.shell
+                        && done.notice === "your password has been updated — sign in with your new password"
+                        && done.stats.accountPasswordResetConfirms === 2
+                        && done.stats.accountStatus === "ok",
+                    done.notice + " / shell " + done.shell + " / confirms "
+                        + done.stats.accountPasswordResetConfirms),
+                check("the old password stops working and the new one signs in",
+                    oldRefused.error === "email or password is incorrect"
+                        && oldRefused.form && signedIn.shell && signedIn.status === "ok",
+                    oldRefused.error + " / signed in " + signedIn.shell)
+            ];
+        }
+    },
+    {
+        name: "account: reset code resend starts the 60 s cooldown",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await openResetScreen(page);
+            await page.evaluate(`document.getElementById("resetResend").click(); true`);
+            await page.waitFor(
+                `document.getElementById("resetResend").textContent.trim().indexOf("Resend in ") === 0`,
+                4000);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.getElementById("resetResend").textContent.trim(),
+                disabled: document.getElementById("resetResend").disabled,
+                form: !!document.getElementById("resetForm"),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("Resend code mails another reset code and disables on a cooldown",
+                    after.form && after.disabled && /^Resend in \d+s$/.test(after.label)
+                        && after.stats.accountPasswordResets === 2,
+                    after.label + " / disabled " + after.disabled + " / resets "
+                        + after.stats.accountPasswordResets)
             ];
         }
     },
@@ -7123,6 +7307,74 @@ const TESTS = [
                     columns.join(" ")),
                 check("neon cards are never squeezed below the default skin's floor",
                     Math.min(...widths_) >= 150, widths_.join(", "))
+            ];
+        }
+    },
+    {
+        name: "create: the page and picker hide their scrollbars, other views keep theirs",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            // The Create page carries both of the bars that used to show: the
+            // document's own and the inner saved-works picker's.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="create"]').click(); true`);
+            await page.waitFor(
+                `!document.getElementById("createView").classList.contains("hidden")`);
+            await page.waitFor(
+                `document.querySelectorAll("#createView .cg-seedgrid.is-scroll .cg-seed").length > 0`);
+
+            const create = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                return {
+                    htmlClass: document.documentElement.classList.contains("create-view-open"),
+                    root: getComputedStyle(document.documentElement).scrollbarWidth,
+                    body: getComputedStyle(document.body).scrollbarWidth,
+                    sidebar: getComputedStyle(document.getElementById("sidebarNav")).scrollbarWidth,
+                    picker: getComputedStyle(grid).scrollbarWidth,
+                    pickerOverflows: grid.scrollHeight > grid.clientHeight
+                };
+            })())`));
+
+            const scrolled = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                window.scrollTo(0, 240);
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                grid.scrollTop = 500;
+                return { page: window.scrollY, picker: grid.scrollTop };
+            })())`));
+
+            // Leaving Create gives every bar back.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(
+                `document.getElementById("createView") === null
+                    && !document.getElementById("browseView").classList.contains("hidden")`);
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                htmlClass: document.documentElement.classList.contains("create-view-open"),
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            return [
+                check("other views keep the page scrollbar", before.root === "auto",
+                    before.root),
+                check("Create marks <html> scroll-bar-free", create.htmlClass,
+                    create.htmlClass),
+                check("Create's document paints no scrollbar",
+                    create.root === "none" && create.body === "none",
+                    create.root + " / " + create.body),
+                check("Create's sidebar and picker paint no scrollbar",
+                    create.sidebar === "none" && create.picker === "none",
+                    create.sidebar + " / " + create.picker),
+                check("Create still scrolls with its bars hidden",
+                    scrolled.page > 0 && (!create.pickerOverflows || scrolled.picker > 0),
+                    scrolled.page + " / " + create.pickerOverflows + " / " + scrolled.picker),
+                check("leaving Create restores the page scrollbar",
+                    !after.htmlClass && after.root === "auto",
+                    after.htmlClass + " / " + after.root)
             ];
         }
     }

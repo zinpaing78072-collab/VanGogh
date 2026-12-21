@@ -21,8 +21,8 @@ import java.util.regex.Pattern;
 
 /**
  * The account flow: decide which screen the gate shows, mail a six-digit code,
- * claim the one profile row when the code comes back, and sign the claimed
- * profile in and out.
+ * claim the one profile row when the code comes back, sign the claimed profile
+ * in and out, and reset a forgotten password with a mailed code.
  *
  * <p>Every method is synchronous and touches the database or the mail provider,
  * so a caller runs it on its IO thread; the only mutable state is
@@ -39,6 +39,9 @@ public final class AccountService {
 
     /** The mail's subject; the body is built around the code. */
     private static final String SUBJECT = "Your Van Gogh confirmation code";
+
+    /** The password-reset mail; the body carries the same six-digit code. */
+    private static final String RESET_SUBJECT = "Your Van Gogh password reset code";
 
     private static final int MAX_EMAIL_LENGTH = 254;
     private static final int MAX_NAME_LENGTH = 80;
@@ -107,8 +110,11 @@ public final class AccountService {
      * database cannot crash the gate.
      */
     public Either<FetchError, Gate> current() {
-        return sessions.read().flatMap(session ->
-                session.fold(this::withoutSession, this::withSession));
+        return sessions.read().flatMap(session -> session.fold(
+                this::withoutSession,
+                row -> row.remember()
+                        ? withSession(row)
+                        : sessions.clear().flatMap(cleared -> withoutSession())));
     }
 
     /**
@@ -185,6 +191,15 @@ public final class AccountService {
      * says which addresses exist.
      */
     public Either<FetchError, Gate> signIn(String email, String password) {
+        return signIn(email, password, true);
+    }
+
+    /**
+     * Signs the claimed profile in. {@code remember} false still opens the
+     * session for this run, but marks it so the next launch clears it and asks
+     * for the password again.
+     */
+    public Either<FetchError, Gate> signIn(String email, String password, boolean remember) {
         if (password == null || password.isBlank()) {
             return Either.left(wrongCredentials());
         }
@@ -192,7 +207,54 @@ public final class AccountService {
                 () -> Either.<FetchError, Gate>left(wrongCredentials()),
                 credentials -> !hasher.verify(password, credentials.passwordHash())
                         ? Either.<FetchError, Gate>left(wrongCredentials())
-                        : refreshAndOpen(credentials, password)));
+                        : refreshAndOpen(credentials, password, remember)));
+    }
+
+    /**
+     * Mails a six-digit reset code to a claimed address. An unknown or
+     * unclaimed address answers the same success without sending anything, so
+     * the form never says which addresses exist. The send cap and resend
+     * cooldown match the signup code rules.
+     */
+    public Either<FetchError, Boolean> requestPasswordReset(String email) {
+        return validEmail(email).flatMap(normalised -> users.credentials(normalised)
+                .flatMap(found -> found.fold(
+                        () -> Either.<FetchError, Boolean>right(true),
+                        credentials -> {
+                            long now = epochSeconds();
+                            return resetSendAllowed(credentials.id(), now).flatMap(allowed ->
+                                    allowed ? sendResetCode(credentials.id(), normalised, now)
+                                            : Either.left(tooManyAttempts("passwordReset.send")));
+                        })));
+    }
+
+    /**
+     * Redeems a reset code and writes the new password. The code follows the
+     * same expiry and attempt rules as signup; a valid code is consumed before
+     * the hash is written, and the session is closed so an old state cannot
+     * outlive the credential. A successful reset does not sign the user in.
+     */
+    public Either<FetchError, Boolean> confirmPasswordReset(String email, String code,
+                                                            String newPassword) {
+        if (code == null || !SIX_DIGITS.matcher(code.strip()).matches()) {
+            return Either.left(auth("passwordReset.confirm",
+                    FetchError.Auth.Reason.CODE_INVALID));
+        }
+        return validEmail(email).flatMap(normalised -> policy.check(newPassword)
+                .flatMap(accepted -> users.credentials(normalised)
+                        .flatMap(found -> found.fold(
+                                () -> Either.<FetchError, Boolean>left(auth("passwordReset.confirm",
+                                        FetchError.Auth.Reason.CODE_INVALID)),
+                                credentials -> {
+                                    long now = epochSeconds();
+                                    return codes.latestUnconsumed(credentials.id())
+                                            .flatMap(live -> live.fold(
+                                                    () -> Either.<FetchError, Boolean>left(
+                                                            auth("passwordReset.confirm",
+                                                                    FetchError.Auth.Reason.CODE_INVALID)),
+                                                    row -> verifyAndReset(row, code.strip(),
+                                                            accepted, now)));
+                                }))));
     }
 
     /**
@@ -243,11 +305,12 @@ public final class AccountService {
      * A hash issued with older parameters is rewritten on a good password, so
      * raising the cost reaches the rows that already exist.
      */
-    private Either<FetchError, Gate> refreshAndOpen(Credentials credentials, String password) {
+    private Either<FetchError, Gate> refreshAndOpen(Credentials credentials, String password,
+                                                     boolean remember) {
         Either<FetchError, User> user = hasher.needsRehash(credentials.passwordHash())
                 ? users.setPassword(credentials.id(), hasher.hash(password))
                 : users.local();
-        return user.flatMap(found -> sessions.write(found.id(), epochSeconds())
+        return user.flatMap(found -> sessions.write(found.id(), epochSeconds(), remember)
                 .map(row -> new Gate(Kind.SIGNED_IN, found)));
     }
 
@@ -268,6 +331,50 @@ public final class AccountService {
     private Either<FetchError, Boolean> sendsAllowed(long userId, long now) {
         return codes.sendsInLastHour(userId, now)
                 .map(sends -> sends < OtpCode.SEND_CAP_PER_HOUR);
+    }
+
+    /**
+     * Reset sends share the hourly cap with signup rows, and a live reset code
+     * cannot be re-mailed until the 60 s cooldown passes.
+     */
+    private Either<FetchError, Boolean> resetSendAllowed(long userId, long now) {
+        return codes.latestUnconsumed(userId).flatMap(live -> live.fold(
+                () -> sendsAllowed(userId, now),
+                row -> now - row.createdAt() < OtpCode.RESEND_COOLDOWN_SECONDS
+                        ? Either.<FetchError, Boolean>left(badInputError("resend",
+                                "wait a minute before requesting another code"))
+                        : sendsAllowed(userId, now)));
+    }
+
+    private Either<FetchError, Boolean> sendResetCode(long userId, String email, long now) {
+        String code = OtpCode.generate(RANDOM);
+        return mail.send(email, RESET_SUBJECT, resetBody(code))
+                .flatMap(sent -> codes.issue(userId, OtpCode.hash(code), now,
+                        OtpCode.TTL_SECONDS))
+                .map(issued -> true);
+    }
+
+    private Either<FetchError, Boolean> verifyAndReset(ResetCode row, String code,
+                                                       String newPassword, long now) {
+        if (row.expiresAt() <= now) {
+            return Either.left(auth("passwordReset.confirm",
+                    FetchError.Auth.Reason.CODE_INVALID));
+        }
+        if (row.attempts() >= OtpCode.MAX_ATTEMPTS) {
+            return Either.left(tooManyAttempts("passwordReset.confirm"));
+        }
+        if (!OtpCode.verify(code, row.codeHash())) {
+            return codes.recordAttempt(row.id()).flatMap(ignored ->
+                    Either.left(row.attempts() + 1 >= OtpCode.MAX_ATTEMPTS
+                            ? tooManyAttempts("passwordReset.confirm")
+                            : auth("passwordReset.confirm",
+                                    FetchError.Auth.Reason.CODE_INVALID)));
+        }
+        return codes.consume(row.id(), now).flatMap(consumed -> consumed
+                ? users.setPassword(row.userId(), hasher.hash(newPassword))
+                        .flatMap(updated -> sessions.clear().map(cleared -> true))
+                : Either.<FetchError, Boolean>left(auth("passwordReset.confirm",
+                        FetchError.Auth.Reason.CODE_INVALID)));
     }
 
     /**
@@ -453,6 +560,15 @@ public final class AccountService {
     private static String body(String code) {
         return "Your Van Gogh confirmation code is " + code + ". It expires in "
                 + (OtpCode.TTL_SECONDS / 60) + " minutes.";
+    }
+
+    private static String resetBody(String code) {
+        return "Your Van Gogh password reset code is " + code + ". It expires in "
+                + (OtpCode.TTL_SECONDS / 60) + " minutes.";
+    }
+
+    private static FetchError badInputError(String field, String reason) {
+        return new FetchError.BadInput(field, reason);
     }
 
     private static <T> Either<FetchError, T> badInput(String field, String reason) {

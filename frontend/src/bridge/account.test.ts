@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   loadAccount,
+  pollPasswordReset,
   pollSignIn,
   pollSignUp,
+  requestConfirmPasswordReset,
   requestConfirmSignUp,
+  requestPasswordReset,
   requestResendSignUpCode,
   requestSignIn,
   requestSignOut,
@@ -45,6 +48,7 @@ beforeEach(() => {
       return command === "loadAccount"
         || command === "pollSignUp"
         || command === "pollSignIn"
+        || command === "pollPasswordReset"
         ? reply
         : 42;
     },
@@ -122,18 +126,71 @@ describe("pollSignUp", () => {
 });
 
 describe("requestSignIn", () => {
-  it("sends email then password, the order the controller binds by name", async () => {
-    await expect(requestSignIn("ada@example.com", "correct horse")).resolves.toBe(42);
+  it("sends email, password and remember in the controller's parameter order", async () => {
+    await expect(
+      requestSignIn("ada@example.com", "correct horse", true)
+    ).resolves.toBe(42);
 
     expect(calls).toEqual([
       {
         command: "requestSignIn",
-        args: { email: "ada@example.com", password: "correct horse" },
+        args: { email: "ada@example.com", password: "correct horse", remember: true },
       },
     ]);
     expect(Object.keys(calls[0]?.args as Record<string, unknown>)).toEqual([
       "email",
       "password",
+      "remember",
+    ]);
+  });
+
+  it("carries an unchecked box as remember false", async () => {
+    await requestSignIn("ada@example.com", "correct horse", false);
+
+    expect(calls[0]?.args).toMatchObject({ remember: false });
+  });
+});
+
+describe("requestPasswordReset", () => {
+  it("sends the address under the email key", async () => {
+    await expect(requestPasswordReset("ada@example.com")).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      { command: "requestPasswordReset", args: { email: "ada@example.com" } },
+    ]);
+  });
+});
+
+describe("requestConfirmPasswordReset", () => {
+  it("sends email, code and password in the controller's order", async () => {
+    await expect(
+      requestConfirmPasswordReset("ada@example.com", "428913", "new-password-9")
+    ).resolves.toBe(42);
+
+    expect(calls).toEqual([
+      {
+        command: "requestConfirmPasswordReset",
+        args: {
+          email: "ada@example.com",
+          code: "428913",
+          password: "new-password-9",
+        },
+      },
+    ]);
+    expect(Object.keys(calls[0]?.args as Record<string, unknown>)).toEqual([
+      "email",
+      "code",
+      "password",
+    ]);
+  });
+});
+
+describe("pollPasswordReset", () => {
+  it("drains the shared slot by generation", async () => {
+    await expect(pollPasswordReset(11)).resolves.toBe(reply);
+
+    expect(calls).toEqual([
+      { command: "pollPasswordReset", args: { generation: 11 } },
     ]);
   });
 });

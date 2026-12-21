@@ -62,6 +62,16 @@ class SessionRepositoryTest {
     }
 
     @Test
+    void anUnrememberedWriteReadsBackNotRemembered() {
+        SessionRow written = sessions.write(Database.LOCAL_USER_ID, NOW, false).get();
+
+        assertFalse(written.remember());
+        assertFalse(sessions.read().get().get().remember());
+        assertTrue(sessions.write(Database.LOCAL_USER_ID, NOW, true).get().remember(),
+                "a later remembered write replaces the flag");
+    }
+
+    @Test
     void clearRemovesTheRowAndARepeatStillSucceeds() {
         sessions.write(Database.LOCAL_USER_ID, NOW).get();
 

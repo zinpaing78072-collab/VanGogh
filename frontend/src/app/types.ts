@@ -165,7 +165,15 @@ export interface ProfileState {
  * `busy` disables the active form's submit while its drain runs.
  */
 export interface AccountState {
-  status: "loading" | "signed-in" | "signup" | "verify" | "signed-out" | "error";
+  status:
+    | "loading"
+    | "signed-in"
+    | "signup"
+    | "verify"
+    | "signed-out"
+    | "forgot"
+    | "reset"
+    | "error";
   user: AccountView | null;
   pendingEmail: string;
   error: string | null;
