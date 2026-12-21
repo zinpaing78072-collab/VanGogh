@@ -229,12 +229,16 @@ A successful save closes the editor and shows `Profile updated.`
 
 ## Development bypass
 
-Press **F8** on any gate screen — splash, error, signup, code or sign-in — to
-open the shell without the password. The bypass is page-side only: it writes no
-`user` or `session` row, so a relaunch returns to the gate, and Settings →
-Account → Sign out still ends the dev session. It exists so a screen behind the
-gate can be worked on without a mailbox; it is not a way to skip signup for
-good.
+Press **Ctrl+Shift+D** on any gate screen — splash, error, signup, code or
+sign-in — to open the shell without the password. Plain **F8** works too when
+the webview receives it, but macOS maps the bare key to a media function by
+default (`com.apple.keyboard.fnState = 0`), so `fn+F8` or the Ctrl+Shift+D combo
+is the reliable trigger.
+
+The bypass is page-side only: it writes no `user` or `session` row, so a
+relaunch returns to the gate, and Settings → Account → Sign out still ends the
+dev session. It exists so a screen behind the gate can be worked on without a
+mailbox; it is not a way to skip signup for good.
 
 ## Testing without an outside provider
 
