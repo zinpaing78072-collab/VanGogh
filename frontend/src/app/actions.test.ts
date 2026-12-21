@@ -6,6 +6,8 @@ import {
   browseTitle,
   cancelProfileEdit,
   closeCollection,
+  closeFavorites,
+  closeLibrary,
   closeMyMusic,
   closeProfile,
   closeProfilePassword,
@@ -46,7 +48,9 @@ import {
   resetSearches,
   saveScroll,
   setBrowseArtwork,
+  setCollectionFilter,
   setDetailArt,
+  setLibraryItemFilter,
   startBrowse,
   startHomeSearch,
   startProfileEdit,
@@ -906,5 +910,38 @@ describe("collections and Profile navigation", () => {
       view: "lists",
       library: { favoritesOnly: true },
     });
+  });
+
+  it("stores trimmed library filters and clears them on leave or reopen", () => {
+    syncFrames();
+    openLibrary();
+    setLibraryItemFilter("  dune  ");
+    expect(getState().library.itemFilter).toBe("dune");
+
+    closeLibrary();
+    expect(getState()).toMatchObject({ view: "browse", library: { itemFilter: "" } });
+
+    setLibraryItemFilter("inception");
+    openLibrary();
+    expect(getState().library.itemFilter).toBe("");
+
+    openFavorites();
+    setCollectionFilter("  reads ");
+    expect(getState().library.collectionFilter).toBe("reads");
+
+    openCollection(2);
+    expect(getState()).toMatchObject({
+      view: "collection",
+      library: { collectionFilter: "" },
+    });
+
+    closeCollection();
+    setCollectionFilter("noir");
+    closeFavorites();
+    expect(getState()).toMatchObject({ view: "browse", library: { collectionFilter: "" } });
+
+    setCollectionFilter("noir");
+    openFavorites();
+    expect(getState().library.collectionFilter).toBe("");
   });
 });

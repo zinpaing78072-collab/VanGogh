@@ -71,8 +71,12 @@ library, only on an empty queue, and only once.
   and the index carries `All collections` (counted over filed rows) plus the
   `+ New collection` entry. With no collections at all, the screen shows the
   "No collections yet" empty state with `New collection` and `Go to My Saved`,
-  whether or not starred rows exist. Lanes stay read-only: no per-card filing
-  controls, no drag-and-drop, no filters or search there.
+  whether or not starred rows exist. The shared header search box filters the
+  collections by name substring (trimmed, case-insensitive) only on Search or
+  Enter; an empty submit clears it, no match shows `No collections match.`, and
+  opening a collection or leaving/reopening My Collections clears the filter and
+  box. Filtering is local (`LibraryState.collectionFilter`) and never requests
+  content. Lanes stay read-only: no per-card filing controls and no drag-and-drop.
 - `components/library/CollectionView.tsx` — one shelf's page. Name, colour and
   description save behind one explicit button; a brand-new draft has to be named
   and saved before the membership checklist unlocks. The checklist lists the

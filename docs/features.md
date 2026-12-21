@@ -59,8 +59,8 @@ contract.
   a fresh set. See `docs/llm-engine.md`.
 - **Detail page from every card**, as in-page overlays: trailer (YouTube embed)
   and book sample (Internet Archive reader).
-- **My Saved** — one SQLite-backed queue across all four forms. See
-  `docs/my-lists.md`.
+- **My Saved** — one SQLite-backed queue across all four forms, with local
+  title search and status/form/favorite filters. See `docs/my-lists.md`.
 - **My Music** — a local library indexed in `local_song`. Import a folder
   (recursively, junctions followed) or add files through the native picker;
   every path is referenced where it lives, never copied into the app.
@@ -82,8 +82,9 @@ contract.
   library is the empty-index fallback, not a second library. See
   `docs/prototypes/music_player/` for the review prototype.
 - **My Collections** — a destination of its own: the saved rows filed into named
-  collections, with many-to-many membership; only filed rows show there, and with
-  no collections the screen offers creating one or going to My Saved.
+  collections, with many-to-many membership and local collection-name search;
+  only filed rows show there, and with no collections the screen offers creating
+  one or going to My Saved.
   A collection's page has the full checklist; a browse card's right-click menu
   files it in place (and can create a shelf inline), and every detail page
   carries the same menu behind a Collections action. Filing never happens on a

@@ -74,6 +74,12 @@ without a network call. A row without a bundled file stays on the artwork stream
   its natural shape (2:3 films/books/games, 1:1 albums). Per row: favorite,
   advance (want → progress → done → want), remove; the row click opens that form's
   detail, and `detailReturn` brings Back/Escape back to the queue.
+- The shared header search box on My Saved filters the local queue by saved-title
+  substring (trimmed, case-insensitive) only when submitted with Search or Enter;
+  typing alone does nothing. An empty submit clears the filter, a miss shows
+  `No saved items match.`, and leaving or reopening My Saved clears both the
+  filter and the box. The filter never requests content or reloads the library;
+  the state lives in `LibraryState.itemFilter`.
 - The "already on this form" no-op applies only to Browse and Detail: the form
   button under My Saved still leaves the queue on the first click, and leaving
   does not overwrite the covered form's saved scroll.
@@ -95,5 +101,6 @@ without a network call. A row without a bundled file stays on the artwork stream
 ## Tests
 
 `LibraryServiceTest` (round-trip, ordering, toggle keeps `savedAt`, seed-once),
-`LibraryControllerTest` (reply shapes, artwork drain), and `node preview/check.js`
-(filters, counts, actions, detail round-trip, artwork slots).
+`LibraryControllerTest` (reply shapes, artwork drain), `MyListsView.test.tsx`,
+`lib/library.test.ts` (local filters), and `node preview/check.js`
+(filters, counts, actions, search, detail round-trip, artwork slots).

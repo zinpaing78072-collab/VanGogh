@@ -6,6 +6,8 @@ import {
   openProfile,
   openSettings,
   restoreHomeSet,
+  setCollectionFilter,
+  setLibraryItemFilter,
   setSearchesFilter,
   startProfileEdit,
   toggleAi,
@@ -57,13 +59,18 @@ export function Header({ domain }: HeaderProps) {
   const showQueryExtras = searchMode === "full";
   const profile = useStore((state) => state.profile);
   // On Home the box mirrors Home's query; on a tab it mirrors that form's.
+  // Library and My Searches pages mirror their local list filters.
   const onHome = view === "home" || (view === "detail" && detailReturn === "home");
   const storedQuery = useStore((state) =>
     state.view === "searches"
       ? state.searches.nameFilter
-      : onHome
-        ? state.home.query
-        : state.sessions[state.activeDomain].browse.query
+      : state.view === "lists"
+        ? state.library.itemFilter
+        : state.view === "favorites"
+          ? state.library.collectionFilter
+          : onHome
+            ? state.home.query
+            : state.sessions[state.activeDomain].browse.query
   );
   // The reset bumps a counter as well: the user may have typed without
   // submitting, so an empty store query alone would not clear the field.
@@ -90,6 +97,16 @@ export function Header({ domain }: HeaderProps) {
     if (view === "searches") {
       if (inputRef.current) inputRef.current.value = term;
       setSearchesFilter(term);
+      return;
+    }
+    if (view === "lists") {
+      if (inputRef.current) inputRef.current.value = term;
+      setLibraryItemFilter(term);
+      return;
+    }
+    if (view === "favorites") {
+      if (inputRef.current) inputRef.current.value = term;
+      setCollectionFilter(term);
       return;
     }
     const kind = term === "" ? "trending" : ai ? "recommend" : "search";
