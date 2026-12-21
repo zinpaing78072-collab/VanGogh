@@ -13,10 +13,12 @@ import { VerifyCodeView } from "./VerifyCodeView";
  * The gate owns the frame and the loading/error states; the three forms own their
  * fields and messages.
  *
- * F8 is the development bypass: it opens the shell without a password and
- * without touching the database, so the next launch still reads the real
- * session. It listens on the window because every gate screen — splash, error,
- * signup, code and sign-in — is covered by the same card.
+ * The development bypass opens the shell without a password and without
+ * touching the database, so the next launch still reads the real session.
+ * F8 works when the webview receives it, but macOS maps the bare F-key to a
+ * media key by default (`com.apple.keyboard.fnState = 0`), so Ctrl+Shift+D is
+ * the reliable trigger. It listens on the window because every gate screen —
+ * splash, error, signup, code and sign-in — is covered by the same card.
  */
 export function AccountGate() {
   const status = useStore((state) => state.account.status);
@@ -24,8 +26,16 @@ export function AccountGate() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "F8" || event.repeat) return;
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.repeat) return;
+      const plainF8 =
+        event.key === "F8" && !event.altKey && !event.ctrlKey && !event.metaKey;
+      const devCombo =
+        event.key.toLowerCase() === "d" &&
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.altKey &&
+        !event.metaKey;
+      if (!plainF8 && !devCombo) return;
       event.preventDefault();
       devBypass();
     };

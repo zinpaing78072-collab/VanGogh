@@ -302,6 +302,30 @@ describe("AccountGate", () => {
     expect(calls).toEqual([]);
   });
 
+  it("opens the shell on Ctrl+Shift+D when macOS consumes the F-key", () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.keyDown(window, { key: "D", ctrlKey: true, shiftKey: true });
+
+    expect(getState().account.status).toBe("signed-in");
+    expect(getState().account.user).toMatchObject({
+      name: "Dev",
+      email: "dev@localhost",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("ignores Ctrl+D without Shift so normal shortcuts stay inert", () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.keyDown(window, { key: "d", ctrlKey: true });
+
+    expect(getState().account.status).toBe("signed-out");
+    expect(calls).toEqual([]);
+  });
+
   it("signs in through requestSignIn and drains to the shell", async () => {
     seed("signed-out");
     render(<AccountGate />);
