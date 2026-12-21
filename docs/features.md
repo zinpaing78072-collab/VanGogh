@@ -181,11 +181,14 @@ contract.
   shelf (Shelf, Watching, Unwatched) and leave an open movie, and + carries the
   video/folder imports and the account menu. See `architecture.md`
   (My Movies - local videos).
-- **My Searches** — save a query's result set as it stands (all four shelves from
-  Home, the active shelf from a form) and reopen it offline: cards and artwork
-  are frozen together, a card still opens its live detail page, and **Update
-  results** re-runs the query in place behind a confirmation. Names are unique;
-  a duplicate offers Replace or Rename. See `docs/my-searches.md`.
+- **My Searches** — save an active query's result set as it stands (all four
+  shelves from Home, the active shelf from a form; trending/default pages have
+  no Save button) and reopen it offline: cards and artwork are frozen together,
+  a card still opens its live detail page, and **Update results** re-runs the
+  saved query behind a confirmation and merges fresh cards to the front of each
+  shelf while keeping every saved card. The saved set page shows only the name,
+  date, Update button and shelves. Names are unique; a duplicate offers Replace
+  (a full overwrite from the current page) or Rename. See `docs/my-searches.md`.
 - **Create and Projects** — one run sheet turns saved works, typed seeds or
   finished concepts into an original character, world, storyline, faction or
   conflict. Five fixed templates, up to five seeds, one optional angle, one
@@ -205,13 +208,15 @@ contract.
   vector alt of each, swapped live from Settings. The header's sun control and
   Settings' Background card tune the backdrop's brightness and blur per skin.
   See `docs/themes.md`.
-- **Accounts, first-run signup.** One profile per machine: name, email and
-  password, confirmed by a six-digit code mailed over SMTP. A code lasts
-  ten minutes, dies after five wrong guesses, and resends are paced at 60 s and
-  five per hour. A relaunch resumes the stored session; Settings → Account signs
-  out, and the gate then asks for the email and password. Edit Profile saves the
-  name, username, email, photo and cover banner to the account row; see
-  `docs/account.md`.
+- **Accounts, first-run signup and reset.** One profile per machine: name,
+  email and password, confirmed by a six-digit code mailed over SMTP. A code
+  lasts ten minutes, dies after five wrong guesses, and resends are paced at
+  60 s and five per hour. Sign-in has **Remember me** (checked keeps the session
+  across relaunches; unchecked asks again next launch) and **Forgot password?**
+  mails a reset code, lets the user set a policy-checked new password without
+  signing in, and returns to sign-in. Settings → Account signs out; Edit
+  Profile saves the name, username, email, photo and cover banner to the
+  account row; see `docs/account.md`.
 - **Settings** is split into five tabs: **General** (Appearance - `theme.conf`,
   Background brightness and blur per skin (the same pair as the header's sun
   control), AI recommendations - `~/.van-gogh/llm.conf`, Account), **Movie**
@@ -257,7 +262,7 @@ Course presentation is the goal; these are decisions, not options:
   ride on real tables later.
 
 **Accounts:** slice 2 ships first-run signup and the stored session, and slice 3
-has started with sign-in, sign-out and profile editing; still slice 3:
-change-password and the ask-on-launch `autoResume` setting; slice 4 adds
-password reset. **Backlog:**
+has started with sign-in (Remember me), sign-out, profile editing and
+`Forgot password?` reset; still slice 3: change-password and a file-level
+`autoResume` setting. **Backlog:**
 recent-search chips, list export, "already enjoyed" marks, loading/empty polish.

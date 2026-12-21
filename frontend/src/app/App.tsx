@@ -93,7 +93,6 @@ export function App() {
 function Shell() {
   const view = useStore((state) => state.view);
   const domain = useStore((state) => state.activeDomain);
-  const searchesCount = useStore((state) => state.searches.entries.length);
   const { collapsed, toggle } = useNarrowSidebar();
   const hiatusActive = useHiatusActive();
   const hiatusPrefs = useHiatusState();
@@ -129,7 +128,7 @@ function Shell() {
   // One library read per page load: a detail page's save buttons need to know
   // whether their record is already saved.
   useLibrary();
-  // One saved-search read per page load: the list and the sidebar count.
+  // One saved-search read per page load: the My Searches list.
   useSavedSearches();
   // Create's project list and its generation drains.
   useCreate();
@@ -192,7 +191,6 @@ function Shell() {
           onHiatus={() => guardCreateExit(enterHiatus)}
           onCreate={openCreate}
           onProjects={openProjects}
-          searchesCount={searchesCount}
         />
 
         <div className="main-column">

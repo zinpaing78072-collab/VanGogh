@@ -881,6 +881,16 @@ async function submitSignUpForm(page, name) {
     await page.waitFor(`document.getElementById("signupCode") !== null`);
 }
 
+/** Open the reset-code screen the way the user does: sign-in -> Forgot -> send. */
+async function openResetScreen(page, email = "john@example.com") {
+    await page.waitFor(`document.getElementById("signinForm") !== null`);
+    await page.evaluate(`document.getElementById("signinForgot").click(); true`);
+    await page.waitFor(`document.getElementById("forgotForm") !== null`);
+    await typeInto(page, "forgotEmail", email);
+    await page.evaluate(`document.getElementById("forgotSubmit").click(); true`);
+    await page.waitFor(`document.getElementById("resetForm") !== null`, 4000);
+}
+
 const TESTS = [
     {
         name: "account: first run opens signup and nothing else mounts",
@@ -1162,6 +1172,180 @@ const TESTS = [
                         && accepted.stats.accountSignIns === 2,
                     accepted.shell + " / gate gone " + accepted.gateGone
                         + " / sign-ins " + accepted.stats.accountSignIns)
+            ];
+        }
+    },
+    {
+        name: "account: Remember me rides on the sign-in request",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+
+            const box = JSON.parse(await page.evaluate(`JSON.stringify({
+                remember: !!document.getElementById("signinRemember"),
+                checked: (document.getElementById("signinRemember") || {}).checked,
+                forgot: !!document.getElementById("signinForgot"),
+                forgotText: ((document.getElementById("signinForgot") || {}).textContent || "").trim()
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinRemember").click(); true`);
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const done = JSON.parse(await page.evaluate(`JSON.stringify({
+                checked: document.getElementById("signinRemember") === null,
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("the sign-in form has an unchecked Remember me box and a Forgot password? link",
+                    box.remember && box.checked === false && box.forgot
+                        && box.forgotText === "Forgot password?",
+                    box.remember + " / checked " + box.checked + " / " + box.forgotText),
+                check("ticking Remember me sends remember true",
+                    done.stats.accountRememberedSignIns === 1
+                        && done.stats.accountUnrememberedSignIns === 0
+                        && done.stats.accountSignIns === 1,
+                    done.stats.accountRememberedSignIns + " remembered / "
+                        + done.stats.accountUnrememberedSignIns + " unremembered")
+            ];
+        }
+    },
+    {
+        name: "account: forgot password mails a code and resets the password",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await page.waitFor(`document.getElementById("signinForm") !== null`);
+            await page.evaluate(`document.getElementById("signinForgot").click(); true`);
+            await page.waitFor(`document.getElementById("forgotForm") !== null`);
+
+            const forgot = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("accountTitle").textContent.trim(),
+                email: !!document.getElementById("forgotEmail"),
+                back: !!document.getElementById("forgotBack"),
+                signinGone: document.getElementById("signinForm") === null,
+                shell: document.getElementById("sidebarNav") !== null
+            })`));
+
+            await typeInto(page, "forgotEmail", "john@example.com");
+            await page.evaluate(`document.getElementById("forgotSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("resetForm") !== null`, 4000);
+
+            const reset = JSON.parse(await page.evaluate(`JSON.stringify({
+                title: document.getElementById("accountTitle").textContent.trim(),
+                notice: document.getElementById("resetNotice").textContent.trim(),
+                code: !!document.getElementById("resetCode"),
+                password: !!document.getElementById("resetPassword"),
+                confirm: !!document.getElementById("resetConfirm"),
+                resend: document.getElementById("resetResend").textContent.trim(),
+                back: !!document.getElementById("resetBack"),
+                stats: window.__preview.stats()
+            })`));
+
+            await typeInto(page, "resetCode", "000000");
+            await typeInto(page, "resetPassword", "new-password-9");
+            await typeInto(page, "resetConfirm", "new-password-9");
+            await page.evaluate(`document.getElementById("resetSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("resetError").textContent.length > 0`, 4000);
+
+            const refused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("resetError").textContent.trim(),
+                code: document.getElementById("resetCode").value,
+                form: !!document.getElementById("resetForm"),
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            await typeInto(page, "resetCode", "654321");
+            await typeInto(page, "resetPassword", "new-password-9");
+            await typeInto(page, "resetConfirm", "new-password-9");
+            await page.evaluate(`document.getElementById("resetSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`, 4000);
+
+            const done = JSON.parse(await page.evaluate(`JSON.stringify({
+                backOnSignIn: !!document.getElementById("signinForm"),
+                notice: document.getElementById("signinNotice").textContent.trim(),
+                shell: document.getElementById("sidebarNav") !== null,
+                stats: window.__preview.stats()
+            })`));
+
+            await typeInto(page, "signinEmail", "john@example.com");
+            await typeInto(page, "signinPassword", "Starry-Night-1889");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("signinError").textContent.length > 0`, 4000);
+
+            const oldRefused = JSON.parse(await page.evaluate(`JSON.stringify({
+                error: document.getElementById("signinError").textContent.trim(),
+                form: !!document.getElementById("signinForm")
+            })`));
+
+            await typeInto(page, "signinPassword", "new-password-9");
+            await page.evaluate(`document.getElementById("signinSubmit").click(); true`);
+            await page.waitFor(`document.getElementById("sidebarNav") !== null`, 4000);
+
+            const signedIn = JSON.parse(await page.evaluate(`JSON.stringify({
+                shell: document.getElementById("sidebarNav") !== null,
+                status: window.__preview.stats().accountStatus
+            })`));
+
+            return [
+                check("Forgot password? replaces sign-in with the email form",
+                    forgot.title === "Forgot your password?" && forgot.email
+                        && forgot.back && forgot.signinGone && !forgot.shell,
+                    forgot.title + " / form gone " + forgot.signinGone),
+                check("sending the reset mail opens the reset code form",
+                    reset.title === "Set a new password" && reset.code && reset.password
+                        && reset.confirm && reset.resend === "Resend code" && reset.back
+                        && reset.stats.accountPasswordResets === 1
+                        && reset.stats.accountStatus === "code-sent",
+                    reset.title + " / " + reset.notice + " / resets "
+                        + reset.stats.accountPasswordResets),
+                check("the reset form never says whether the address exists",
+                    reset.notice === "if that address has an account, a code is on its way",
+                    reset.notice),
+                check("a wrong reset code reports and keeps the typed digits",
+                    refused.error === "that code is wrong or has expired"
+                        && refused.code === "000000" && refused.form
+                        && refused.status === "error",
+                    refused.error + " / " + refused.code + " / " + refused.status),
+                check("a valid reset code returns to sign-in with a success notice",
+                    done.backOnSignIn && !done.shell
+                        && done.notice === "your password has been updated — sign in with your new password"
+                        && done.stats.accountPasswordResetConfirms === 2
+                        && done.stats.accountStatus === "ok",
+                    done.notice + " / shell " + done.shell + " / confirms "
+                        + done.stats.accountPasswordResetConfirms),
+                check("the old password stops working and the new one signs in",
+                    oldRefused.error === "email or password is incorrect"
+                        && oldRefused.form && signedIn.shell && signedIn.status === "ok",
+                    oldRefused.error + " / signed in " + signedIn.shell)
+            ];
+        }
+    },
+    {
+        name: "account: reset code resend starts the 60 s cooldown",
+        path: "/movie-page/index.html?scenario=signin",
+        run: async (page) => {
+            await openResetScreen(page);
+            await page.evaluate(`document.getElementById("resetResend").click(); true`);
+            await page.waitFor(
+                `document.getElementById("resetResend").textContent.trim().indexOf("Resend in ") === 0`,
+                4000);
+
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                label: document.getElementById("resetResend").textContent.trim(),
+                disabled: document.getElementById("resetResend").disabled,
+                form: !!document.getElementById("resetForm"),
+                stats: window.__preview.stats()
+            })`));
+
+            return [
+                check("Resend code mails another reset code and disables on a cooldown",
+                    after.form && after.disabled && /^Resend in \d+s$/.test(after.label)
+                        && after.stats.accountPasswordResets === 2,
+                    after.label + " / disabled " + after.disabled + " / resets "
+                        + after.stats.accountPasswordResets)
             ];
         }
     },
@@ -4114,7 +4298,7 @@ const TESTS = [
         }
     },
     {
-        name: "my searches: frozen sets, save, duplicate, replace, update",
+        name: "my searches: search-only save, trimmed set, duplicate replace, merge update",
         path: "/movie-page/index.html",
         run: async (page) => {
             await page.settleHome();
@@ -4131,14 +4315,45 @@ const TESTS = [
             })()`);
             const escape = () => page.evaluate(
                 'document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true');
+            const clickRow = (name) => page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent
+                        === ${JSON.stringify(name)});
+                if (!row) return false;
+                row.click();
+                return true;
+            })()`);
+            const rowDate = (name) => page.evaluate(`(() => {
+                const row = [...document.querySelectorAll("#savedSearches .search-row")]
+                    .find(node => node.querySelector(".search-row-name").textContent
+                        === ${JSON.stringify(name)});
+                return row
+                    ? (row.querySelector(".search-row-date") || {}).textContent || ""
+                    : "";
+            })()`);
 
             const nav = JSON.parse(await page.evaluate(`JSON.stringify({
                 labels: [...document.querySelectorAll("#sidebarNav [data-nav]")]
                     .map(node => node.dataset.nav),
-                count: (document.querySelector('#sidebarNav [data-nav="searches"] .nav-count') || {})
-                    .textContent || ""
+                badge: !!document.querySelector('#sidebarNav [data-nav="searches"] .nav-count')
             })`));
-            const homeSave = await page.evaluate(
+            const homeTrending = JSON.parse(await page.evaluate(`JSON.stringify({
+                view: !document.getElementById("homeView").classList.contains("hidden"),
+                save: !!document.getElementById("saveHomeSearch")
+            })`));
+
+            // --- Home: Save is hidden on the default set, shown once a query runs
+            await page.evaluate(`document.getElementById("searchInput").value = "inception";
+                document.getElementById("searchBtn").click(); true`);
+            await page.waitFor(`(() => {
+                const view = document.getElementById("homeView");
+                const button = document.getElementById("saveHomeSearch");
+                return view.querySelectorAll(".skeleton-card").length === 0
+                    && [...view.querySelectorAll(".home-row-title")]
+                        .every((node) => node.textContent.indexOf("for") !== -1)
+                    && button !== null && !button.disabled;
+            })()`);
+            const homeSearchSave = await page.evaluate(
                 '!!document.getElementById("saveHomeSearch")');
             const genBefore = (await page.stats()).generation;
 
@@ -4166,6 +4381,58 @@ const TESTS = [
                 }))
             })`));
 
+            // --- the header search filters the saved list by name on submit
+            const genBeforeFilter = (await page.stats()).generation;
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "trend"; true');
+            const filterTyped = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent)
+            })`));
+            await page.evaluate('document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            const filtered = JSON.parse(await page.evaluate(`JSON.stringify({
+                names: [...document.querySelectorAll("#savedSearches .search-row .search-row-name")]
+                    .map(node => node.textContent),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = ""; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 2');
+            const cleared = await page.evaluate(
+                'document.querySelectorAll("#savedSearches .search-row").length');
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "zzz"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor('!!document.getElementById("savedSearchesEmpty")');
+            const noMatch = JSON.parse(await page.evaluate(`JSON.stringify({
+                message: (document.getElementById("savedSearchesEmpty") || {})
+                    .textContent || "",
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            await page.evaluate(
+                'document.getElementById("searchInput").value = "dream"; document.getElementById("searchBtn").click(); true');
+            await page.waitFor(
+                'document.querySelectorAll("#savedSearches .search-row").length === 1');
+            await escape();
+            await page.waitFor(
+                'document.getElementById("searchesView").classList.contains("hidden")');
+            await click('#sidebarNav [data-nav="searches"]');
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const reopened = JSON.parse(await page.evaluate(`JSON.stringify({
+                rows: document.querySelectorAll("#savedSearches .search-row").length,
+                input: document.getElementById("searchInput").value,
+                empty: !!document.getElementById("savedSearchesEmpty"),
+                count: (document.querySelector("#searchesView .searches-count") || {})
+                    .textContent || ""
+            })`));
+            const genAfterFilter = (await page.stats()).generation;
+
             // --- one saved set, painted from the frozen shelves
             await page.evaluate(
                 'document.querySelectorAll("#savedSearches .search-row")[0].click(); true');
@@ -4178,7 +4445,13 @@ const TESTS = [
                     .textContent || "",
                 head: !!document.querySelector("#searchSetView #backToSearches"),
                 update: !!document.getElementById("updateResultsBtn"),
+                eyebrow: !!document.querySelector("#searchSetView .searches-eyebrow"),
                 banner: !!document.querySelector("#searchSetView .snapshot-banner"),
+                meta: (document.querySelector("#searchSetView .searches-set-meta") || {})
+                    .textContent || "",
+                chips: document.querySelectorAll("#searchSetView .search-chip").length,
+                titles: [...document.querySelectorAll("#searchSetView .home-row-title")]
+                    .map(row => row.textContent.trim()),
                 header: !!document.getElementById("searchInput"),
                 ai: !!document.getElementById("aiToggle"),
                 rows: [...document.querySelectorAll("#searchSetView [data-saved-row]")]
@@ -4221,16 +4494,22 @@ const TESTS = [
             await page.waitFor(
                 '!document.getElementById("browseView").classList.contains("hidden")');
 
-            // --- save from a form tab: duplicate, then replace
+            // --- Save is hidden on a trending tab, shown once a query runs
             await page.selectForm("movie");
-            const saveEnabled = await page.evaluate(
-                '!document.getElementById("saveBrowseSearch").disabled');
+            const tabTrendingSave = await page.evaluate(
+                '!!document.getElementById("saveBrowseSearch")');
+            await page.search("inception");
+            const tabSearchSave = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const button = document.getElementById("saveBrowseSearch");
+                return { present: !!button, enabled: button ? !button.disabled : false };
+            })())`));
             await click("#saveBrowseSearch");
             await page.waitFor('!!document.getElementById("saveSearchDialog")');
             const dialog = JSON.parse(await page.evaluate(`JSON.stringify({
                 prefill: (document.getElementById("saveSearchName") || {}).value || "",
                 scope: (document.getElementById("saveSearchScope") || {}).textContent || ""
             })`));
+            await type("#saveSearchName", "Dreams and deserts");
             await click("#saveSearchSubmit");
             await page.waitFor("window.__preview.stats().searchesDuplicates >= 1");
             const duplicate = JSON.parse(await page.evaluate(`JSON.stringify({
@@ -4252,25 +4531,29 @@ const TESTS = [
             await page.waitFor('!!document.getElementById("saveSearchDialog")');
             await type("#saveSearchName", "Rainy neon");
             await click("#saveSearchSubmit");
-            await page.waitFor("window.__preview.stats().searchesSaves >= 2");
+            await page.waitFor("window.__preview.stats().searchesSaves >= 3");
             await page.waitFor('!document.getElementById("saveSearchDialog")');
             const added = await page.stats();
 
-            // --- update re-runs the query and refreezes in place
+            // --- Update merges onto the seeded entry: Shawshank is new, old five stay
             await click('#sidebarNav [data-nav="searches"]');
             await page.waitFor(
                 '!document.getElementById("searchesView").classList.contains("hidden")');
-            await page.evaluate(`(() => {
-                const row = [...document.querySelectorAll("#savedSearches .search-row")]
-                    .find(node => node.querySelector(".search-row-name").textContent === "Rainy neon");
-                row.click();
-                return true;
-            })()`);
+            const trendingDateBefore = await rowDate("Trending now");
+            await clickRow("Trending now");
             await page.waitFor(
                 '!document.getElementById("searchSetView").classList.contains("hidden")');
             const genBeforeUpdate = (await page.stats()).generation;
             await click("#updateResultsBtn");
             await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            const updateDialog = JSON.parse(await page.evaluate(`JSON.stringify({
+                copy: (document.querySelector("#updateSearchDialog .pm-lede") || {})
+                    .textContent || "",
+                note: (document.querySelector("#updateSearchDialog .pm-hint") || {})
+                    .textContent || "",
+                primary: (document.querySelector("#updateSearchDialog .pm-btn-primary") || {})
+                    .textContent || ""
+            })`));
             // Escape stages: the dialog first, then the page.
             await escape();
             await page.waitFor('!document.getElementById("updateSearchDialog")');
@@ -4282,13 +4565,36 @@ const TESTS = [
             await page.waitFor("window.__preview.stats().searchesReplaces >= 2");
             await page.waitFor(
                 '!!document.querySelector("#searchSetView .searches-notice")');
-            const updated = JSON.parse(await page.evaluate(`JSON.stringify({
+            const merged = JSON.parse(await page.evaluate(`JSON.stringify({
                 notice: (document.querySelector("#searchSetView .searches-notice") || {})
                     .textContent || "",
-                rails: document.querySelectorAll("#searchSetView [data-saved-row]").length,
                 cards: document.querySelectorAll("#searchSetView .home-rail-card").length,
+                titles: [...document.querySelectorAll(
+                    "#searchSetView .home-rail-card .card-title")]
+                    .map(node => node.textContent.trim()),
                 generation: window.__preview.stats().generation,
-                updating: window.__preview.stats().searchesReplaces
+                replacing: window.__preview.stats().searchesReplaces
+            })`));
+
+            await escape();
+            await page.waitFor(
+                '!document.getElementById("searchesView").classList.contains("hidden")');
+            const trendingDateAfter = await rowDate("Trending now");
+
+            // --- Updating a set with nothing new reports that instead of wiping
+            await clickRow("Rainy neon");
+            await page.waitFor(
+                '!document.getElementById("searchSetView").classList.contains("hidden")');
+            await click("#updateResultsBtn");
+            await page.waitFor('!!document.getElementById("updateSearchDialog")');
+            await click("#updateSearchDialog .pm-btn-primary");
+            await page.waitFor("window.__preview.stats().searchesReplaces >= 3");
+            await page.waitFor(
+                '!!document.querySelector("#searchSetView .searches-notice")');
+            const repeat = JSON.parse(await page.evaluate(`JSON.stringify({
+                notice: (document.querySelector("#searchSetView .searches-notice") || {})
+                    .textContent || "",
+                cards: document.querySelectorAll("#searchSetView .home-rail-card").length
             })`));
 
             const [first, second] = list.rows;
@@ -4296,9 +4602,13 @@ const TESTS = [
                 check("the sidebar keeps My Searches right under My Collections",
                     nav.labels.indexOf("searches") === nav.labels.indexOf("favorites") + 1,
                     nav.labels.join(" | ")),
-                check("the sidebar shows the saved-search count",
-                    nav.count === "2", nav.count),
-                check("Home carries the Save this search control", homeSave === true, homeSave),
+                check("the sidebar keeps My Searches free of a count badge",
+                    nav.badge === false, nav.badge),
+                check("Home hides Save while the default set is showing",
+                    homeTrending.view && !homeTrending.save,
+                    homeTrending.view + " / " + homeTrending.save),
+                check("Home shows Save once a query has results",
+                    homeSearchSave === true, homeSearchSave),
                 check("My Searches carries the My Saved bar, without AI or Surprise",
                     list.open && list.header && !list.ai && !list.surprise
                         && !list.newSearch && list.navActive,
@@ -4307,6 +4617,27 @@ const TESTS = [
                 check("the list paints one row per saved set with its count",
                     list.rows.length === 2 && list.count === "2",
                     list.rows.length + " rows, count " + list.count),
+                check("typing in My Searches does not filter until Search",
+                    filterTyped.names.length === 2,
+                    filterTyped.names.join("|")),
+                check("Search filters My Searches by saved search name",
+                    filtered.names.join("|") === "Trending now" && filtered.count === "2",
+                    filtered.names.join("|") + " / count " + filtered.count),
+                check("an empty Search clears the My Searches filter",
+                    cleared === 2, cleared),
+                check("no matching saved name shows the short empty message",
+                    noMatch.message.trim() === "No saved searches match."
+                        && noMatch.rows === 0 && noMatch.count === "2",
+                    noMatch.message.trim() + " / rows " + noMatch.rows
+                        + " / count " + noMatch.count),
+                check("reopening My Searches clears the filter and search box",
+                    reopened.rows === 2 && reopened.input === "" && !reopened.empty
+                        && reopened.count === "2",
+                    reopened.rows + " / input " + JSON.stringify(reopened.input)
+                        + " / count " + reopened.count),
+                check("filtering My Searches runs no content request",
+                    genAfterFilter === genBeforeFilter,
+                    genBeforeFilter + " -> " + genAfterFilter),
                 check("a Home entry claims four shelves and freezes them",
                     !!first && first.name === "Dreams and deserts"
                         && first.chips.indexOf("4 shelves") >= 0
@@ -4322,9 +4653,15 @@ const TESTS = [
                     !!first && /^Saved /.test(first.date), first ? first.date : "missing"),
                 check("opening a saved set paints it from the entry",
                     setPage.open && setPage.listHidden && setPage.title === "Dreams and deserts"
-                        && setPage.head && setPage.update && setPage.banner && setPage.header
+                        && setPage.head && setPage.update && setPage.header
                         && !setPage.ai,
                     setPage.title + " / bar " + setPage.header + " / AI " + setPage.ai),
+                check("the saved set page is name, date and shelves only",
+                    !setPage.eyebrow && !setPage.banner && setPage.chips === 0
+                        && /^Saved /.test(setPage.meta)
+                        && !/Query|cards|shelves|·/.test(setPage.meta)
+                        && setPage.titles.join("|") === "Movies|Music|Books",
+                    setPage.meta + " / " + setPage.titles.join("|")),
                 check("only the shelves with cards are painted",
                     setPage.rows.length === 3
                         && setPage.rows.every(row => row.cards === 2),
@@ -4344,11 +4681,12 @@ const TESTS = [
                     backToSet.setOpen && backToSet.detailHidden,
                     backToSet.setOpen + " / " + backToSet.detailHidden),
                 check("Escape leaves the set for the list", backToList === true, backToList),
-                check("Save is offered once a form's shelf is ready",
-                    saveEnabled === true, saveEnabled),
-                check("the Save dialog prefills the query and names the scope",
-                    dialog.prefill === "Trending now" && /Movies tab/.test(dialog.scope),
-                    dialog.prefill + " / " + dialog.scope),
+                check("a trending form tab hides Save",
+                    tabTrendingSave === false, tabTrendingSave),
+                check("a queried form tab shows Save prefilled with the query",
+                    tabSearchSave.present && tabSearchSave.enabled
+                        && dialog.prefill === "inception" && /Movies tab/.test(dialog.scope),
+                    tabSearchSave.present + " / " + dialog.prefill + " / " + dialog.scope),
                 check("a duplicate name asks before writing anything",
                     duplicate.warning && duplicate.stillOpen && duplicate.entries === 2,
                     duplicate.warning + " / " + duplicate.stillOpen + " / " + duplicate.entries),
@@ -4360,11 +4698,31 @@ const TESTS = [
                     added.savedSearches === 3, added.savedSearches),
                 check("Update asks before touching the frozen set",
                     afterDialogClose === true, afterDialogClose),
-                check("Update re-runs the query and refreezes the set",
-                    updated.generation > genBeforeUpdate && updated.rails >= 1
-                        && updated.cards >= 1 && /updated/i.test(updated.notice),
-                    updated.generation + " > " + genBeforeUpdate + " / rails " + updated.rails
-                        + " / cards " + updated.cards + " / " + updated.notice)
+                check("Update dialog explains the merge",
+                    /Any cards that come back new are added to the front of each shelf/
+                        .test(updateDialog.copy)
+                        && /its 5 saved cards are kept/.test(updateDialog.copy)
+                        && updateDialog.note.trim()
+                            === "New cards go to the front of each shelf; the cards already saved are kept."
+                        && updateDialog.primary.trim() === "Update results",
+                    updateDialog.primary.trim() + " / " + updateDialog.copy + " / "
+                        + updateDialog.note),
+                check("Update re-runs and prepends new cards while keeping saved ones",
+                    merged.generation > genBeforeUpdate
+                        && merged.notice.trim() === "Added 1 new card."
+                        && merged.cards === 6
+                        && merged.titles.join("|")
+                            === "The Shawshank Redemption|Inception|The Dark Knight|Interstellar|Pulp Fiction|The Godfather",
+                    merged.generation + " > " + genBeforeUpdate + " / " + merged.notice
+                        + " / " + merged.cards + " / " + merged.titles.join("|")),
+                check("Update keeps the saved date",
+                    /^Saved /.test(trendingDateBefore)
+                        && trendingDateAfter === trendingDateBefore,
+                    trendingDateBefore + " -> " + trendingDateAfter),
+                check("Update with no new cards reports that and keeps the cards",
+                    repeat.notice.trim() === "No new cards this time."
+                        && repeat.cards === 1,
+                    repeat.notice.trim() + " / " + repeat.cards)
             ];
         }
     },
@@ -7060,6 +7418,74 @@ const TESTS = [
                     columns.join(" ")),
                 check("neon cards are never squeezed below the default skin's floor",
                     Math.min(...widths_) >= 150, widths_.join(", "))
+            ];
+        }
+    },
+    {
+        name: "create: the page and picker hide their scrollbars, other views keep theirs",
+        path: "/movie-page/index.html",
+        run: async (page) => {
+            await page.settle();
+            const before = JSON.parse(await page.evaluate(`JSON.stringify({
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            // The Create page carries both of the bars that used to show: the
+            // document's own and the inner saved-works picker's.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-nav="create"]').click(); true`);
+            await page.waitFor(
+                `!document.getElementById("createView").classList.contains("hidden")`);
+            await page.waitFor(
+                `document.querySelectorAll("#createView .cg-seedgrid.is-scroll .cg-seed").length > 0`);
+
+            const create = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                return {
+                    htmlClass: document.documentElement.classList.contains("create-view-open"),
+                    root: getComputedStyle(document.documentElement).scrollbarWidth,
+                    body: getComputedStyle(document.body).scrollbarWidth,
+                    sidebar: getComputedStyle(document.getElementById("sidebarNav")).scrollbarWidth,
+                    picker: getComputedStyle(grid).scrollbarWidth,
+                    pickerOverflows: grid.scrollHeight > grid.clientHeight
+                };
+            })())`));
+
+            const scrolled = JSON.parse(await page.evaluate(`JSON.stringify((() => {
+                window.scrollTo(0, 240);
+                const grid = document.querySelector("#createView .cg-seedgrid.is-scroll");
+                grid.scrollTop = 500;
+                return { page: window.scrollY, picker: grid.scrollTop };
+            })())`));
+
+            // Leaving Create gives every bar back.
+            await page.evaluate(
+                `document.querySelector('#sidebarNav [data-domain="movie"]').click(); true`);
+            await page.waitFor(
+                `document.getElementById("createView") === null
+                    && !document.getElementById("browseView").classList.contains("hidden")`);
+            const after = JSON.parse(await page.evaluate(`JSON.stringify({
+                htmlClass: document.documentElement.classList.contains("create-view-open"),
+                root: getComputedStyle(document.documentElement).scrollbarWidth
+            })`));
+
+            return [
+                check("other views keep the page scrollbar", before.root === "auto",
+                    before.root),
+                check("Create marks <html> scroll-bar-free", create.htmlClass,
+                    create.htmlClass),
+                check("Create's document paints no scrollbar",
+                    create.root === "none" && create.body === "none",
+                    create.root + " / " + create.body),
+                check("Create's sidebar and picker paint no scrollbar",
+                    create.sidebar === "none" && create.picker === "none",
+                    create.sidebar + " / " + create.picker),
+                check("Create still scrolls with its bars hidden",
+                    scrolled.page > 0 && (!create.pickerOverflows || scrolled.picker > 0),
+                    scrolled.page + " / " + create.pickerOverflows + " / " + scrolled.picker),
+                check("leaving Create restores the page scrollbar",
+                    !after.htmlClass && after.root === "auto",
+                    after.htmlClass + " / " + after.root)
             ];
         }
     }

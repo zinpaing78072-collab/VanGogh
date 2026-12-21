@@ -254,11 +254,11 @@ class AccountControllerTest {
         assertEquals("signed-out", controller.loadAccount().status(), "the row is gone");
 
         AccountReply wrong = drainSignIn(controller,
-                controller.requestSignIn(EMAIL, "not-the-password"));
+                controller.requestSignIn(EMAIL, "not-the-password", true));
         assertEquals("error", wrong.status());
         assertEquals("email or password is incorrect", wrong.error());
 
-        AccountReply back = drainSignIn(controller, controller.requestSignIn(EMAIL, PASSWORD));
+        AccountReply back = drainSignIn(controller, controller.requestSignIn(EMAIL, PASSWORD, true));
         assertEquals("ok", back.status());
         assertNotNull(back.account());
         assertEquals(EMAIL, back.account().email());
@@ -313,6 +313,84 @@ class AccountControllerTest {
         }
     }
 
+    @Test
+    void aSignInWithoutRememberIsClearedOnTheNextLaunch() throws Exception {
+        AccountController controller = controller(recording());
+        claim(controller);
+        controller.requestSignOut();
+
+        AccountReply reply = drainSignIn(controller,
+                controller.requestSignIn(EMAIL, PASSWORD, false));
+        assertEquals("ok", reply.status(), "the current run is signed in");
+
+        // A fresh controller over the same database is the next launch.
+        AccountController nextLaunch = controller(recording());
+        assertEquals("signed-out", nextLaunch.loadAccount().status(),
+                "an unremembered session asks again");
+        assertTrue(new SessionRepository(database).read().get().isEmpty(),
+                "the row is cleared by the launch read");
+    }
+
+    @Test
+    void aRememberedSignInSurvivesTheNextLaunch() throws Exception {
+        AccountController controller = controller(recording());
+        claim(controller);
+        controller.requestSignOut();
+
+        assertEquals("ok",
+                drainSignIn(controller, controller.requestSignIn(EMAIL, PASSWORD, true)).status());
+
+        assertEquals("ok", controller(recording()).loadAccount().status());
+    }
+
+    @Test
+    void passwordResetRequestsACodeAndConfirmsANewPassword() throws Exception {
+        AccountController controller = controller(recording());
+        claim(controller);
+        controller.requestSignOut();
+
+        AccountReply sent = drainReset(controller,
+                controller.requestPasswordReset(EMAIL));
+        assertEquals("code-sent", sent.status());
+        assertEquals("if that address has an account, a code is on its way", sent.notice());
+        assertEquals(2, mailed.size(), "the reset mail joined the signup mail");
+
+        String code = sixDigits(mailed.getLast());
+        AccountReply bad = drainReset(controller,
+                controller.requestConfirmPasswordReset(EMAIL, "000000", "new-password-9"));
+        assertEquals("error", bad.status());
+        assertEquals("that code is wrong or has expired", bad.error());
+
+        AccountReply done = drainReset(controller,
+                controller.requestConfirmPasswordReset(EMAIL, code, "new-password-9"));
+        assertEquals("ok", done.status());
+        assertEquals("your password has been updated — sign in with your new password",
+                done.notice());
+        assertNull(done.account());
+        assertEquals("signed-out", controller.loadAccount().status(),
+                "reset does not sign in and closes any old session");
+
+        assertEquals("error",
+                drainSignIn(controller, controller.requestSignIn(EMAIL, PASSWORD, true)).status(),
+                "the old password no longer works");
+        assertEquals("ok", drainSignIn(controller,
+                controller.requestSignIn(EMAIL, "new-password-9", true)).status());
+    }
+
+    @Test
+    void anUnknownResetAddressAnswersTheSameWithoutSending() throws Exception {
+        AccountController controller = controller(recording());
+        claim(controller);
+        controller.requestSignOut();
+        int before = mailed.size();
+
+        AccountReply sent = drainReset(controller,
+                controller.requestPasswordReset("nobody@example.com"));
+
+        assertEquals("code-sent", sent.status());
+        assertEquals(before, mailed.size(), "no mail goes to an unknown address");
+    }
+
     // --------------------------------------------------------------- helpers
 
     /** The controller on this test's database, its fake sender and its executor. */
@@ -332,23 +410,33 @@ class AccountControllerTest {
     /** Drains pollSignUp until this generation resolves (2s deadline). */
     private static AccountReply drain(AccountController controller, int generation)
             throws InterruptedException {
-        return drainUntil(controller, generation, false);
+        return drainUntil(controller, generation, Poll.SIGN_UP);
     }
 
     /** Drains pollSignIn, the page's own name for the same slot. */
     private static AccountReply drainSignIn(AccountController controller, int generation)
             throws InterruptedException {
-        return drainUntil(controller, generation, true);
+        return drainUntil(controller, generation, Poll.SIGN_IN);
     }
 
+    /** Drains pollPasswordReset, the page's own name for the shared slot. */
+    private static AccountReply drainReset(AccountController controller, int generation)
+            throws InterruptedException {
+        return drainUntil(controller, generation, Poll.RESET);
+    }
+
+    private enum Poll { SIGN_UP, SIGN_IN, RESET }
+
     private static AccountReply drainUntil(AccountController controller, int generation,
-                                          boolean signIn) throws InterruptedException {
+                                          Poll poll) throws InterruptedException {
         long deadline = System.currentTimeMillis() + 2000;
         AccountReply reply = null;
         while (System.currentTimeMillis() < deadline) {
-            reply = signIn
-                    ? controller.pollSignIn(generation)
-                    : controller.pollSignUp(generation);
+            reply = switch (poll) {
+                case SIGN_UP -> controller.pollSignUp(generation);
+                case SIGN_IN -> controller.pollSignIn(generation);
+                case RESET -> controller.pollPasswordReset(generation);
+            };
             if (!"pending".equals(reply.status())) {
                 return reply;
             }
@@ -358,7 +446,10 @@ class AccountControllerTest {
     }
 
     private String mailedCode() {
-        String body = mailed.getLast();
+        return sixDigits(mailed.getLast());
+    }
+
+    private static String sixDigits(String body) {
         Matcher matcher = SIX_DIGITS.matcher(body);
         assertTrue(matcher.find(), "the mail carries a six-digit code: " + body);
         return matcher.group();

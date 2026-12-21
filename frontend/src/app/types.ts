@@ -165,7 +165,15 @@ export interface ProfileState {
  * `busy` disables the active form's submit while its drain runs.
  */
 export interface AccountState {
-  status: "loading" | "signed-in" | "signup" | "verify" | "signed-out" | "error";
+  status:
+    | "loading"
+    | "signed-in"
+    | "signup"
+    | "verify"
+    | "signed-out"
+    | "forgot"
+    | "reset"
+    | "error";
   user: AccountView | null;
   pendingEmail: string;
   error: string | null;
@@ -312,6 +320,8 @@ export interface SearchesState {
   updating: boolean;
   /** One line under the set header: an update failure or its confirmation. */
   notice: string;
+  /** The applied saved-name filter from the page's search box; empty shows all. */
+  nameFilter: string;
 }
 
 /** One picked seed; a saved work, a typed line, or a finished concept. */

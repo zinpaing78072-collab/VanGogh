@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { useStore } from "../../app/store";
 import { devBypass, loadAccount } from "../../hooks/useAccount";
+import { ForgotPasswordView } from "./ForgotPasswordView";
+import { ResetPasswordView } from "./ResetPasswordView";
 import { SignInView } from "./SignInView";
 import { SignUpView } from "./SignUpView";
 import { VerifyCodeView } from "./VerifyCodeView";
@@ -10,13 +12,15 @@ import { VerifyCodeView } from "./VerifyCodeView";
  * shared backdrop, with no sidebar and no header. `App` renders this instead
  * of the shell, so none of the shell's hooks mount while the gate is up.
  *
- * The gate owns the frame and the loading/error states; the three forms own their
+ * The gate owns the frame and the loading/error states; the forms own their
  * fields and messages.
  *
- * F8 is the development bypass: it opens the shell without a password and
- * without touching the database, so the next launch still reads the real
- * session. It listens on the window because every gate screen — splash, error,
- * signup, code and sign-in — is covered by the same card.
+ * The development bypass opens the shell without a password and without
+ * touching the database, so the next launch still reads the real session.
+ * F8 works when the webview receives it, but macOS maps the bare F-key to a
+ * media key by default (`com.apple.keyboard.fnState = 0`), so Ctrl+Shift+D is
+ * the reliable trigger. It listens on the window because every gate screen —
+ * splash, error, signup, code and sign-in — is covered by the same card.
  */
 export function AccountGate() {
   const status = useStore((state) => state.account.status);
@@ -24,8 +28,16 @@ export function AccountGate() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "F8" || event.repeat) return;
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.repeat) return;
+      const plainF8 =
+        event.key === "F8" && !event.altKey && !event.ctrlKey && !event.metaKey;
+      const devCombo =
+        event.key.toLowerCase() === "d" &&
+        event.ctrlKey &&
+        event.shiftKey &&
+        !event.altKey &&
+        !event.metaKey;
+      if (!plainF8 && !devCombo) return;
       event.preventDefault();
       devBypass();
     };
@@ -51,6 +63,10 @@ export function AccountGate() {
         {status === "verify" ? <VerifyCodeView /> : null}
 
         {status === "signed-out" ? <SignInView /> : null}
+
+        {status === "forgot" ? <ForgotPasswordView /> : null}
+
+        {status === "reset" ? <ResetPasswordView /> : null}
 
         {status === "error" ? (
           <div className="account-placeholder" id="accountError">

@@ -763,20 +763,38 @@ export function replaceSavedSearches(entries: SavedSearch[]): void {
 /** The list, restored at the scroll it was left at. */
 export function openSearches(): void {
   setState((state) =>
-    state.view === "searches"
+    state.view === "searches" && state.searches.nameFilter === ""
       ? state
       : {
           ...state,
           view: "searches",
-          searches: { ...state.searches, openId: null, notice: "" },
+          searches: { ...state.searches, openId: null, notice: "", nameFilter: "" },
         }
   );
   restorePageScroll(getState().searchesScroll);
 }
 
+/** Apply the My Searches name filter; an empty string shows the full list. */
+export function setSearchesFilter(filter: string): void {
+  const nameFilter = filter.trim();
+  setState((state) =>
+    state.searches.nameFilter === nameFilter
+      ? state
+      : { ...state, searches: { ...state.searches, nameFilter } }
+  );
+}
+
 /** Escape leaves the list for the browse grid. */
 export function closeSearches(): void {
-  setState((state) => (state.view !== "searches" ? state : { ...state, view: "browse" }));
+  setState((state) =>
+    state.view !== "searches"
+      ? state
+      : {
+          ...state,
+          view: "browse",
+          searches: { ...state.searches, nameFilter: "" },
+        }
+  );
 }
 
 /** One saved set: the list's scroll is kept for the way back. */
@@ -785,7 +803,7 @@ export function openSavedSet(id: string): void {
   setState((state) => ({
     ...state,
     view: "searchset",
-    searches: { ...state.searches, openId: id, notice: "" },
+    searches: { ...state.searches, openId: id, notice: "", nameFilter: "" },
     searchesScroll: state.view === "searches" ? scroll : state.searchesScroll,
     searchSetScroll: 0,
   }));
@@ -799,7 +817,7 @@ export function closeSavedSet(): void {
   setState((current) => ({
     ...current,
     view: "searches",
-    searches: { ...current.searches, openId: null, notice: "" },
+    searches: { ...current.searches, openId: null, notice: "", nameFilter: "" },
   }));
   restorePageScroll(state.searchesScroll);
 }
@@ -1761,6 +1779,63 @@ function openCreateAt(patch: (create: AppState["create"]) => AppState["create"])
     setState((state) => ({
       ...patchCreate(state, patch),
       view: "create",
+    }))
+  );
+}
+
+/** Sign in's Forgot password? link: the reset-request form. */
+export function accountForgotPassword(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "forgot",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
+    }))
+  );
+}
+
+/** The reset code went out: the reset form, carrying the address. */
+export function accountResetCodeSent(email: string, notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "reset",
+      pendingEmail: email,
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** The new password was written: back to sign-in with the success notice. */
+export function accountPasswordReset(notice: string): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      user: null,
+      pendingEmail: "",
+      error: null,
+      notice,
+      busy: false,
+    }))
+  );
+}
+
+/** Back from the forgot / reset screens: the clean sign-in form. */
+export function accountBackToSignIn(): void {
+  setState((state) =>
+    patchAccount(state, (account) => ({
+      ...account,
+      status: "signed-out",
+      pendingEmail: "",
+      error: null,
+      notice: "",
+      busy: false,
     }))
   );
 }

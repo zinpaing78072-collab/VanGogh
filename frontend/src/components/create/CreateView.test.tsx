@@ -99,6 +99,21 @@ describe("CreateView", () => {
     expect(savedGrid!.classList.contains("is-scroll")).toBe(true);
   });
 
+  it("marks <html> scroll-bar-free only while Create is on screen", () => {
+    seedLibrary(ITEMS);
+    const { rerender, unmount } = render(<CreateView hidden={false} />);
+    expect(document.documentElement.classList.contains("create-view-open")).toBe(true);
+
+    rerender(<CreateView hidden={true} />);
+    expect(document.documentElement.classList.contains("create-view-open")).toBe(false);
+
+    rerender(<CreateView hidden={false} />);
+    expect(document.documentElement.classList.contains("create-view-open")).toBe(true);
+
+    unmount();
+    expect(document.documentElement.classList.contains("create-view-open")).toBe(false);
+  });
+
   it("deselects every picked seed from Deselect all", () => {
     seedLibrary(ITEMS);
     const { container } = render(<CreateView hidden={false} />);

@@ -3578,10 +3578,15 @@
     var ACCOUNT_SCENARIOS = ["signup", "verify", "signuperror", "signin"];
     var SIGNUP_CODE = "123456";
     /* The sign-in scenario starts signed out; this is the one password it
-     * accepts, the same one the gate tests type. */
+     * accepts, the same one the gate tests type. A reset replaces it. */
     var SIGNIN_PASSWORD = "Starry-Night-1889";
+    var RESET_CODE = "654321";
     var INVALID_CREDENTIALS = "email or password is incorrect";
     var CODE_SENT_NOTICE = "check your inbox for the code";
+    var RESET_CODE_SENT_NOTICE =
+        "if that address has an account, a code is on its way";
+    var RESET_DONE_NOTICE =
+        "your password has been updated — sign in with your new password";
     // The real FetchError.uiMessage strings, so the page's lines read exactly
     // as they do against the shipped controller.
     var CODE_INVALID = "that code is wrong or has expired";
@@ -3607,7 +3612,13 @@
         profileSaves: 0,
         signedIn: scenario !== "signin",
         signIns: 0,
-        signOuts: 0
+        signOuts: 0,
+        rememberedSignIns: 0,
+        unrememberedSignIns: 0,
+        resetEmail: "",
+        resetPending: false,
+        passwordResets: 0,
+        passwordResetConfirms: 0
     };
 
     function accountReply(status, extra) {
@@ -3668,6 +3679,17 @@
     /** A gate scenario starts unclaimed; every content scenario stays signed in. */
     function gateScenario() {
         return ACCOUNT_SCENARIOS.indexOf(scenario) >= 0;
+    }
+
+    /** The address that owns the claimed row, or null before signup claims it. */
+    function claimedEmail() {
+        if (account.claimed) {
+            return String(account.claimed.email).toLowerCase();
+        }
+        if (scenario === "signin" || !gateScenario()) {
+            return String(fixtures.account.email).toLowerCase();
+        }
+        return null;
     }
 
     /** The row saveProfile edits, or null when there is no claimed session. */
@@ -3895,8 +3917,68 @@
 
         account.signedIn = true;
         account.claimed = account.claimed || accountView(fixtures.account);
-        console.log("[preview] signin accepted for " + email);
+        if (args.remember === false) {
+            account.unrememberedSignIns += 1;
+        } else {
+            account.rememberedSignIns += 1;
+        }
+        console.log("[preview] signin accepted for " + email
+            + " (remember=" + (args.remember !== false) + ")");
         return parkAccount(accountReply("ok", { account: signedInAccount() }));
+    }
+
+    function requestPasswordResetMock(args) {
+        args = args || {};
+        account.passwordResets += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+            return parkAccount(accountReply("error", {
+                error: "email: enter a valid email address"
+            }));
+        }
+
+        // Enumeration-resistant: an unknown or unclaimed address answers the
+        // same code-sent notice without recording a code.
+        var claimed = claimedEmail();
+        if (claimed !== null && email === claimed) {
+            account.resetEmail = email;
+            account.resetPending = true;
+            console.log("[preview] reset code sent to " + email);
+        } else {
+            console.log("[preview] reset request for unknown address " + email);
+        }
+        return parkAccount(accountReply("code-sent", { notice: RESET_CODE_SENT_NOTICE }));
+    }
+
+    function requestConfirmPasswordResetMock(args) {
+        args = args || {};
+        account.passwordResetConfirms += 1;
+        var email = String(args.email || "").trim().toLowerCase();
+        var code = String(args.code || "").trim();
+        var password = String(args.password || "");
+
+        if (!account.resetPending || email !== account.resetEmail || code !== RESET_CODE) {
+            console.log("[preview] reset confirm refused for " + email);
+            return parkAccount(accountReply("error", { error: CODE_INVALID }));
+        }
+        if (password.length < 8) {
+            return parkAccount(accountReply("error", {
+                error: "choose a longer password"
+            }));
+        }
+
+        account.resetPending = false;
+        SIGNIN_PASSWORD = password;
+        account.signedIn = false;
+        account.claimed = account.claimed || accountView(fixtures.account);
+        console.log("[preview] password reset for " + email);
+        return parkAccount(accountReply("ok", { notice: RESET_DONE_NOTICE }));
+    }
+
+    /* AccountController.pollPasswordReset answers from the same slot. */
+    function pollPasswordResetMock(args) {
+        return pollSignUpMock(args);
     }
 
     /* AccountController.pollSignIn answers from the same slot as pollSignUp. */
@@ -4208,6 +4290,15 @@
             if (command === "pollSignIn") {
                 return Promise.resolve(pollSignInMock(args));
             }
+            if (command === "requestPasswordReset") {
+                return Promise.resolve(requestPasswordResetMock(args));
+            }
+            if (command === "requestConfirmPasswordReset") {
+                return Promise.resolve(requestConfirmPasswordResetMock(args));
+            }
+            if (command === "pollPasswordReset") {
+                return Promise.resolve(pollPasswordResetMock(args));
+            }
             if (command === "requestSignOut") {
                 return Promise.resolve(requestSignOutMock());
             }
@@ -4361,7 +4452,11 @@
                 accountConfirms: account.confirms,
                 accountProfileSaves: account.profileSaves,
                 accountSignIns: account.signIns,
-                accountSignOuts: account.signOuts
+                accountSignOuts: account.signOuts,
+                accountRememberedSignIns: account.rememberedSignIns,
+                accountUnrememberedSignIns: account.unrememberedSignIns,
+                accountPasswordResets: account.passwordResets,
+                accountPasswordResetConfirms: account.passwordResetConfirms
             };
         }
     };

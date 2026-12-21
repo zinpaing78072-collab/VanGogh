@@ -1,9 +1,12 @@
 import { useEffect } from "react";
 import {
   loadAccount as loadAccountCommand,
+  pollPasswordReset,
   pollSignIn,
   pollSignUp,
+  requestConfirmPasswordReset,
   requestConfirmSignUp,
+  requestPasswordReset,
   requestResendSignUpCode,
   requestSignIn,
   requestSignOut,
@@ -11,9 +14,12 @@ import {
 } from "../bridge/account";
 import { bridgeReady } from "../bridge/bridge";
 import {
+  accountBackToSignIn,
   accountBackToSignUp,
   accountConfirmed,
   accountNotice,
+  accountPasswordReset,
+  accountResetCodeSent,
   accountSignedOut,
   accountSignUpSent,
   failAccount,
@@ -200,7 +206,11 @@ export async function submitCode(code: string): Promise<void> {
  * The sign-in form: check the password and open the session. A refusal keeps
  * the screen and the fields, exactly like the signup form's own errors.
  */
-export async function submitSignIn(email: string, password: string): Promise<void> {
+export async function submitSignIn(
+  email: string,
+  password: string,
+  remember: boolean
+): Promise<void> {
   const seq = ++operationSeq;
   startAccountBusy();
 
@@ -210,7 +220,7 @@ export async function submitSignIn(email: string, password: string): Promise<voi
   }
 
   try {
-    const generation = await requestSignIn(email, password);
+    const generation = await requestSignIn(email, password, remember);
     if (seq !== operationSeq) return;
 
     const reply = await drain(generation, seq, pollSignIn);
@@ -222,6 +232,78 @@ export async function submitSignIn(email: string, password: string): Promise<voi
       failAccount("The account reply carried no user.");
     } else {
       failAccount(reply.error || "That email or password is not right.");
+    }
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+  }
+}
+
+/**
+ * The forgot-password form: mail a reset code and move to the reset screen.
+ * Returns true only when the request was accepted, so the reset screen's
+ * Resend button starts its cooldown on a real send.
+ */
+export async function submitPasswordResetRequest(email: string): Promise<boolean> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return false;
+  }
+
+  try {
+    const generation = await requestPasswordReset(email);
+    if (seq !== operationSeq) return false;
+
+    const reply = await drain(generation, seq, pollPasswordReset);
+    if (!reply) return false;
+
+    if (reply.status === "code-sent") {
+      accountResetCodeSent(
+        email,
+        reply.notice || "if that address has an account, a code is on its way"
+      );
+      return true;
+    }
+    failAccount(reply.error || "Could not send the code.");
+    return false;
+  } catch (error) {
+    if (seq === operationSeq) failAccount(failed(error));
+    return false;
+  }
+}
+
+/**
+ * The reset form: redeem the mailed code and write the new password. Success
+ * returns to sign-in with the confirmation notice; a refusal keeps the form.
+ */
+export async function submitPasswordReset(
+  email: string,
+  code: string,
+  password: string
+): Promise<void> {
+  const seq = ++operationSeq;
+  startAccountBusy();
+
+  if (!bridgeReady()) {
+    failAccount(BRIDGE_NOT_READY);
+    return;
+  }
+
+  try {
+    const generation = await requestConfirmPasswordReset(email, code, password);
+    if (seq !== operationSeq) return;
+
+    const reply = await drain(generation, seq, pollPasswordReset);
+    if (!reply) return;
+
+    if (reply.status === "ok") {
+      accountPasswordReset(
+        reply.notice || "your password has been updated — sign in with your new password"
+      );
+    } else {
+      failAccount(reply.error || "Could not reset the password.");
     }
   } catch (error) {
     if (seq === operationSeq) failAccount(failed(error));
@@ -283,6 +365,15 @@ export function devBypass(): void {
 export function backToSignUp(): void {
   operationSeq += 1;
   accountBackToSignUp();
+}
+
+/**
+ * Back from the forgot / reset screens: drop the pending address and supersede
+ * any reset request or confirmation still in flight.
+ */
+export function backToSignIn(): void {
+  operationSeq += 1;
+  accountBackToSignIn();
 }
 
 /** App runs this once. Nothing else mounts until the read says signed in. */

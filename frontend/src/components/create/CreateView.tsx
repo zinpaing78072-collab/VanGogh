@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   addTypedCreateSeed,
   clearCreateNewProject,
@@ -52,6 +52,13 @@ export function CreateView({ hidden }: { hidden: boolean }) {
 
   // The project list is read when this screen opens, not at app launch.
   useProjectsLoad(!hidden);
+
+  // Only Create paints no scrollbars: the class sits on <html> so both the
+  // document's bar and the saved-works picker's bar are covered.
+  useEffect(() => {
+    document.documentElement.classList.toggle("create-view-open", !hidden);
+    return () => document.documentElement.classList.remove("create-view-open");
+  }, [hidden]);
 
   const savedSeeds = items.map(seedFromLibraryItem);
   const conceptSeeds = create.seeds.filter((seed) => seed.form === "concept");

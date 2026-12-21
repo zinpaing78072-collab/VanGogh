@@ -6,6 +6,7 @@ import { DOMAINS } from "../../bridge/domains";
 import { cn } from "../../lib/cn";
 import {
   cardCount,
+  filterSavedSearches,
   firstCards,
   savedLabel,
   scopeShort,
@@ -102,6 +103,8 @@ export function MySearchesView({ hidden }: MySearchesViewProps) {
   const status = useStore((state) => state.searches.status);
   const error = useStore((state) => state.searches.error);
   const entries = useStore((state) => state.searches.entries);
+  const nameFilter = useStore((state) => state.searches.nameFilter);
+  const visible = filterSavedSearches(entries, nameFilter);
 
   return (
     <main
@@ -138,12 +141,18 @@ export function MySearchesView({ hidden }: MySearchesViewProps) {
         </div>
       ) : null}
 
-      {entries.length > 0 ? (
+      {entries.length > 0 && visible.length > 0 ? (
         <div className="search-list" id="savedSearches" aria-label="Saved searches">
-          {entries.map((entry) => (
+          {visible.map((entry) => (
             <SearchRow key={entry.id} entry={entry} />
           ))}
         </div>
+      ) : null}
+
+      {entries.length > 0 && visible.length === 0 ? (
+        <p className="searches-hint" id="savedSearchesEmpty" role="status">
+          No saved searches match.
+        </p>
       ) : null}
     </main>
   );
