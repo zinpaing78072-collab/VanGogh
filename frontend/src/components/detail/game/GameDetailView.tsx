@@ -12,13 +12,13 @@ import { useMyGame, type MyGameEntry } from "../../../hooks/useMyGames";
 import { CollectionMenuButton } from "../CollectionMenuButton";
 
 /**
- * Game detail: the immersive layout.
+ * Game detail: the cinematic discovery layout.
  *
- * A fanart hero holds the boxart and the identity, a four-cell stat band
- * follows, then a sticky record rail beside the editorial article (pull quote,
- * overview, screenshot gallery with a lightbox, platforms and play) and the
- * related-games rail. Artwork streams by slot: boxart, hero, still:<i>,
- * related:<id>.
+ * A full-bleed fanart stage holds the boxart, identity, score, and actions; a
+ * floating four-cell stat band overlaps its lower edge; then a sticky record
+ * rail sits beside the editorial article (pull quote, overview, screenshot
+ * mosaic with a lightbox, platforms and specs) and the related-games rail.
+ * Artwork streams by slot: boxart, hero, still:<i>, related:<id>.
  */
 
 const GAME_ICON = (
@@ -40,6 +40,71 @@ const GAME_ICON = (
     <path d="M17.32 5H6.68a4 4 0 0 0-3.98 3.59l-.9 8A4 4 0 0 0 5.78 21h1.2a2 2 0 0 0 1.79-1.1l.87-1.9h4.72l.87 1.9A2 2 0 0 0 17.02 21h1.2a4 4 0 0 0 3.98-4.41l-.9-8A4 4 0 0 0 17.32 5z" />
   </svg>
 );
+
+/** The small glyph at the top of each key-fact card. */
+const STAT_ICONS: Record<string, ReactNode> = {
+  released: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="16" rx="2.5" />
+      <path d="M16 3v4M8 3v4M3 10.5h18" />
+      <path d="M7.5 14h3M7.5 17.5h3M13.5 14h3" />
+    </svg>
+  ),
+  score: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
+    </svg>
+  ),
+  rating: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l7 3v5.2c0 4.3-2.9 8.1-7 9.8-4.1-1.7-7-5.5-7-9.8V6z" />
+      <path d="m9 12 2 2 4-4" />
+    </svg>
+  ),
+  players: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M16 20v-1.6a3.4 3.4 0 0 0-3.4-3.4H6.4A3.4 3.4 0 0 0 3 18.4V20" />
+      <circle cx="9.5" cy="7.5" r="3.5" />
+      <path d="M21 20v-1.6a3.4 3.4 0 0 0-2.6-3.3M15.5 4.1a3.5 3.5 0 0 1 0 6.8" />
+    </svg>
+  ),
+  platform: (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="4" width="19" height="13" rx="2.2" />
+      <path d="M8 21h8M12 17v4" />
+    </svg>
+  ),
+};
+
+/**
+ * A compact, brand-neutral mark for a platform name. The record carries names,
+ * not logos, so a short monogram keeps the platform tiles scannable without
+ * inventing artwork or shipping a trademarked icon set.
+ */
+function platformMark(name: string): string {
+  const value = String(name || "").toLowerCase();
+  if (value.includes("playstation")) return "PS";
+  if (value.includes("xbox")) return "XB";
+  if (value.includes("switch")) return "NS";
+  if (value.includes("nintendo")) return "NT";
+  if (value.includes("windows") || value === "pc" || value.startsWith("pc ")) return "PC";
+  if (value.includes("mac") || value.includes("os x")) return "MAC";
+  if (value.includes("linux")) return "LX";
+  if (value.includes("android")) return "AND";
+  if (value.includes("ios") || value.includes("iphone") || value.includes("ipad")) return "iOS";
+  if (value.includes("quest") || value.includes("oculus")) return "VR";
+  if (value.includes("stadia")) return "STD";
+  if (value.includes("sega")) return "SEG";
+  if (value.includes("atari")) return "ATR";
+  if (value.includes("commodore")) return "C64";
+  if (value.includes("web")) return "WEB";
+  return "GEN";
+}
 
 /** "2018-08-01" → { year: "2018", day: "August 1", full: "Aug 1, 2018" }. */
 function released(value: string | null | undefined): { year: string; day: string; full: string } {
@@ -113,6 +178,31 @@ function metaLine(detail: GameDetail): string[] {
   if (detail.players > 0) parts.push(playersText(detail.players));
   if ((detail.platforms || []).length) parts.push(detail.platforms.join(", "));
   return parts;
+}
+
+/** The numeric IGDB score lives in the facts sheet as label "Rating" ("87/100"). */
+function scoreParts(detail: GameDetail): { value: string; scale: string } | null {
+  const raw = (detail.facts || [])
+    .find((fact) => fact.label === "Rating")
+    ?.value?.trim();
+  if (!raw) return null;
+  const [value, scale] = raw.split("/");
+  return {
+    value: (value || raw).trim(),
+    scale: scale ? "/" + scale.trim() : "",
+  };
+}
+
+/** Where the public record lives, so the label follows the real source. */
+function recordSource(recordUrl: string): string {
+  try {
+    const host = new URL(recordUrl).hostname.toLowerCase();
+    if (host.includes("igdb")) return "IGDB";
+    if (host.includes("thegamesdb")) return "TheGamesDB";
+  } catch {
+    // A blank or malformed link simply falls through to the generic label.
+  }
+  return "Record";
 }
 
 /** One streamed artwork slot: image when it arrives, placeholder otherwise. */
@@ -210,6 +300,8 @@ function Hero({
   ).join(" · ");
   const record = secureLink(detail.recordUrl);
   const youtube = secureLink(detail.youtubeUrl);
+  const score = scoreParts(detail);
+  const source = recordSource(record);
 
   return (
     <section className="game-hero" aria-labelledby="gameTitle">
@@ -226,10 +318,12 @@ function Hero({
       </div>
       <div className="game-hero-copy">
         <div className="game-hero-title">
-          <p className="game-kicker">
-            {release.year ? <Chip value={release.year} /> : null}
-          </p>
-          {studio ? <p className="game-eyebrow">{studio}</p> : null}
+          <div className="game-hero-overline">
+            <p className="game-kicker">
+              {release.year ? <Chip value={release.year} /> : null}
+            </p>
+            {studio ? <p className="game-eyebrow">{studio}</p> : null}
+          </div>
           <h1 className="game-title" id="gameTitle">
             {detail.title}
           </h1>
@@ -244,11 +338,20 @@ function Hero({
             ))}
           </div>
         ) : null}
-        <div className="game-chips">
-          {(detail.genres || []).map((name) => (
-            <Chip key={name} value={name} />
-          ))}
-          {rating.big !== "–" ? <Chip value={detail.rating} quiet /> : null}
+        <div className="game-hero-tags">
+          <div className="game-chips">
+            {(detail.genres || []).map((name) => (
+              <Chip key={name} value={name} />
+            ))}
+            {rating.big !== "–" ? <Chip value={detail.rating} quiet /> : null}
+          </div>
+          {score ? (
+            <div className="game-score-badge">
+              <span className="game-score-label">Score</span>
+              <strong className="game-score-value">{score.value}</strong>
+              {score.scale ? <span className="game-score-scale">{score.scale}</span> : null}
+            </div>
+          ) : null}
         </div>
         <div className="game-actions">
           <button
@@ -304,7 +407,7 @@ function Hero({
               target="_blank"
               rel="noopener noreferrer"
             >
-              IGDB <span aria-hidden="true">↗</span>
+              {source} <span aria-hidden="true">↗</span>
             </a>
           ) : null}
         </div>
@@ -327,14 +430,55 @@ function HeroFanart({ uri }: { uri: string }) {
   );
 }
 
-function Stat({ label, big, small }: { label: string; big: string; small?: string }) {
+/** The score's circular progress ring, filled from the real rating pair. */
+function ScoreRing({ value, scale }: { value: string; scale: string }) {
+  const numeric = Number(value);
+  const max = Number(scale.replace("/", "")) || 100;
+  const ratio =
+    Number.isFinite(numeric) && max > 0 ? Math.min(1, Math.max(0, numeric / max)) : 0;
+  const radius = 26;
+  const circumference = 2 * Math.PI * radius;
+
   return (
-    <div className="game-stat">
-      <dt>{label}</dt>
-      <dd>
-        {big}
-        {small ? <small>{small}</small> : null}
-      </dd>
+    <span className="game-score-ring">
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle className="game-score-track" cx="32" cy="32" r={radius} />
+        <circle
+          className="game-score-progress"
+          cx="32"
+          cy="32"
+          r={radius}
+          strokeDasharray={circumference.toFixed(2) + " " + circumference.toFixed(2)}
+          strokeDashoffset={(circumference * (1 - ratio)).toFixed(2)}
+          transform="rotate(-90 32 32)"
+        />
+      </svg>
+      <span className="game-score-figure">
+        <strong>{value}</strong>
+        <span>{scale}</span>
+      </span>
+    </span>
+  );
+}
+
+function Stat({
+  label,
+  tone,
+  children,
+}: {
+  label: string;
+  tone: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="game-stat" data-stat={tone}>
+      <div className="game-stat-head">
+        <span className="game-stat-icon" aria-hidden="true">
+          {STAT_ICONS[tone] ?? STAT_ICONS.platform}
+        </span>
+        <dt>{label}</dt>
+      </div>
+      <dd>{children}</dd>
     </div>
   );
 }
@@ -342,18 +486,68 @@ function Stat({ label, big, small }: { label: string; big: string; small?: strin
 function StatBand({ detail }: { detail: GameDetail }) {
   const release = released(detail.releaseDate);
   const rating = ratingParts(detail.rating);
-  const score = (detail.facts || []).find((fact) => fact.label === "Rating")?.value || "";
-  const platforms = (detail.platforms || []).join(", ");
+  const score = scoreParts(detail);
+  const platforms = detail.platforms || [];
+  const showScore = Boolean(score) && rating.big === "–";
+  const source = recordSource(secureLink(detail.recordUrl));
+
   return (
     <dl className="game-stat-band" aria-label="Key facts">
-      <Stat label="Released" big={release.year || "–"} small={release.day || undefined} />
-      {score && rating.big === "–" ? (
-        <Stat label="Score" big={score} />
+      <Stat tone="released" label="Released">
+        {release.year ? (
+          <>
+            <span className="game-stat-value">{release.year}</span>
+            {release.day ? <small>{release.day}</small> : null}
+          </>
+        ) : (
+          <span className="game-stat-na">Not available</span>
+        )}
+      </Stat>
+      {showScore && score ? (
+        <Stat tone="score" label="Score">
+          <span className="game-score-line">
+            <ScoreRing value={score.value} scale={score.scale} />
+            <span className="game-score-caption">{source} rating</span>
+          </span>
+        </Stat>
+      ) : rating.big !== "–" ? (
+        <Stat tone="rating" label="Age rating">
+          <span className="game-rating-line">
+            <span className="game-rating-badge">{rating.big}</span>
+            {rating.small ? <span className="game-rating-caption">{rating.small}</span> : null}
+          </span>
+        </Stat>
       ) : (
-        <Stat label="Age rating" big={rating.big} small={rating.small || undefined} />
+        <Stat tone="rating" label="Age rating">
+          <span className="game-stat-na">Not available</span>
+        </Stat>
       )}
-      <Stat label="Players" big={detail.players > 0 ? String(detail.players) : "–"} />
-      <Stat label="Platform" big={platforms || "–"} />
+      <Stat tone="players" label="Players">
+        {detail.players > 0 ? (
+          <>
+            <span className="game-stat-value">{detail.players}</span>
+            <small>{detail.players === 1 ? "player" : "players"}</small>
+          </>
+        ) : (
+          <span className="game-stat-na">Not available</span>
+        )}
+      </Stat>
+      <Stat tone="platform" label="Platform">
+        {platforms.length ? (
+          <span className="game-platform-list">
+            {platforms.map((name) => (
+              <span className="game-platform-badge" key={name}>
+                <span className="game-platform-glyph" aria-hidden="true">
+                  {platformMark(name)}
+                </span>
+                <span>{name}</span>
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="game-stat-na">Not available</span>
+        )}
+      </Stat>
     </dl>
   );
 }
@@ -367,6 +561,7 @@ function Rail({
 }) {
   const facts = detail.facts || [];
   const record = secureLink(detail.recordUrl);
+  const source = recordSource(record);
   const stills = (detail.stillUrls || []).length;
 
   return (
@@ -374,6 +569,7 @@ function Rail({
       <div className="game-panel">
         <div className="game-panel-head">
           <h2>The record</h2>
+          <span className="game-panel-sub">{source}</span>
         </div>
         <dl className="game-facts">
           {facts.length ? (
@@ -399,7 +595,8 @@ function Rail({
             target="_blank"
             rel="noopener noreferrer"
           >
-            <span aria-hidden="true">↗</span>IGDB record
+            <span aria-hidden="true">↗</span>
+            {source} record
           </a>
         ) : null}
         {stills ? (
@@ -431,7 +628,8 @@ function Overview({ detail }: { detail: GameDetail }) {
         </blockquote>
       ) : null}
       <header className="game-section-head">
-        <div>
+        <div className="game-section-heading">
+          <p className="game-kicker">Synopsis</p>
           <h2 className="game-section-title" id="gameOverviewHeading">
             Overview
           </h2>
@@ -459,16 +657,27 @@ function Stills({
 }) {
   const stills = detail.stillUrls || [];
   if (!stills.length) return null;
+  const mosaic = stills.length === 3 || stills.length === 5;
   return (
     <section className="game-section" id="gameStills" aria-labelledby="gameStillsHeading">
       <header className="game-section-head">
-        <div>
+        <div className="game-section-heading">
+          <p className="game-kicker">Gallery</p>
           <h2 className="game-section-title" id="gameStillsHeading">
             Screenshots
           </h2>
         </div>
+        <span className="game-count">
+          {stills.length} {stills.length === 1 ? "shot" : "shots"}
+        </span>
       </header>
-      <div className={cn("game-stills", stills.length === 1 && "single")}>
+      <div
+        className={cn(
+          "game-stills",
+          stills.length === 1 && "single",
+          mosaic && "mosaic"
+        )}
+      >
         {stills.map((_url, index) => (
           <figure key={index} className="game-still" data-slot={`still:${index}`}>
             <button
@@ -509,7 +718,8 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
   return (
     <section className="game-section" aria-labelledby="gamePlayHeading">
       <header className="game-section-head">
-        <div>
+        <div className="game-section-heading">
+          <p className="game-kicker">Compatibility</p>
           <h2 className="game-section-title" id="gamePlayHeading">
             Platforms
           </h2>
@@ -520,7 +730,7 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
           {platforms.map((name) => (
             <div key={name} className="game-platform-tile">
               <span className="game-platform-mark" aria-hidden="true">
-                ▣
+                {platformMark(name)}
               </span>
               <span>
                 <b>{name}</b>
@@ -530,14 +740,17 @@ function PlatformsAndPlay({ detail }: { detail: GameDetail }) {
         </div>
       ) : null}
       {spec.length ? (
-        <dl className="game-spec-grid">
-          {spec.map(([label, value]) => (
-            <div key={label} className="game-spec-row">
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="game-spec-block">
+          <h3 className="game-spec-title">Game details</h3>
+          <dl className="game-spec-grid">
+            {spec.map(([label, value]) => (
+              <div key={label} className="game-spec-row">
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
       ) : null}
     </section>
   );
@@ -556,12 +769,15 @@ function Related({ detail, art }: { detail: GameDetail; art: Record<string, stri
   return (
     <section className="game-related" aria-labelledby="gameRelatedHeading">
       <header className="game-section-head">
-        <div>
+        <div className="game-section-heading">
           <p className="game-kicker">{kicker}</p>
           <h2 className="game-section-title" id="gameRelatedHeading">
             More games
           </h2>
         </div>
+        <span className="game-count">
+          {related.length} {related.length === 1 ? "title" : "titles"}
+        </span>
       </header>
       <div className="game-related-row">
         {related.map((game: RelatedGame) => {
@@ -646,6 +862,7 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
   const [lightbox, setLightbox] = useState<{ src: string; alt: string; caption: string } | null>(
     null
   );
+  const source = recordSource(secureLink(detail.recordUrl));
 
   const openStill = (index: number) => {
     const src = art[`still:${index}`] || "";
@@ -653,7 +870,7 @@ function ReadyMarkup({ detail, art }: { detail: GameDetail; art: Record<string, 
     setLightbox({
       src,
       alt: `${detail.title} screenshot ${index + 1}`,
-      caption: `Screenshot ${index + 1} · IGDB`,
+      caption: `Screenshot ${index + 1} · ${source}`,
     });
   };
 
@@ -724,9 +941,9 @@ function LoadingMarkup({ game }: { game: GameLike }) {
         </div>
         <div className="game-hero-copy">
           <div className="game-hero-title">
-            <p className="game-kicker">
-              {year ? <Chip value={year} /> : null}
-            </p>
+            <div className="game-hero-overline">
+              <p className="game-kicker">{year ? <Chip value={year} /> : null}</p>
+            </div>
             <h1 className="game-title">{game.game_title || game.title || "Loading"}</h1>
           </div>
           <p className="game-lede">Loading the record…</p>
@@ -736,6 +953,14 @@ function LoadingMarkup({ game }: { game: GameLike }) {
           </div>
         </div>
       </section>
+      <dl className="game-stat-band game-stat-band-skeleton" aria-hidden="true">
+        {Array.from({ length: 4 }, (_, index) => (
+          <div key={index} className="game-stat game-stat-skeleton">
+            <div className="skeleton-line" style={{ width: "42%" }} />
+            <div className="skeleton-line" style={{ width: "72%", height: 16 }} />
+          </div>
+        ))}
+      </dl>
       <div className="game-body">
         <aside className="game-rail">
           <div className="game-panel">
@@ -763,16 +988,19 @@ function ErrorMarkup({ game, error }: { game: GameLike; error: string }) {
   return (
     <>
       <BackRow />
-      <div className="game-error">
+      <div className="game-error" role="alert">
+        <span className="game-error-mark" aria-hidden="true">
+          !
+        </span>
         <h1 className="game-title">{gameTitle(game)}</h1>
         <p>Could not load this game&apos;s details: {error || "unknown error"}</p>
         <button
           type="button"
-          className="game-back"
+          className="game-back game-retry"
           data-action="retry"
           onClick={() => openDetail("game", game)}
         >
-          Try again
+          <span aria-hidden="true">↻</span> Try again
         </button>
       </div>
     </>
