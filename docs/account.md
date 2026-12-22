@@ -13,9 +13,10 @@ six-digit code mailed over **SMTP**. The same transport covers a local Mailpit
 sink, a consumer mailbox with an app password and any relay, so there is no API
 key to hold and no second provider to wire.
 
-This ships signup, sign-in with Remember me, sign-out, password reset
-(`Forgot password?` on the sign-in form) and profile editing (identity, photo
-and cover banner persisted on the account row).
+This ships signup (behind the sign-in form's **Sign up** link), sign-in with
+Remember me, sign-out, password reset (`Forgot password?` on the sign-in form)
+and profile editing (identity, photo and cover banner persisted on the account
+row).
 
 ## Quick start
 

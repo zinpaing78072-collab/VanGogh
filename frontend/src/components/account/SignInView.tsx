@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStore } from "../../app/store";
 import { accountForgotPassword } from "../../app/actions";
-import { submitSignIn } from "../../hooks/useAccount";
+import { goToSignUp, submitSignIn } from "../../hooks/useAccount";
 import { isValidEmail } from "../../lib/profile";
 
 /**
@@ -17,7 +17,8 @@ import { isValidEmail } from "../../lib/profile";
  * "Remember me" decides whether the next launch reads the session row back or
  * asks for the password again; backing the form with the prototype's habit of
  * saving only the address would promise nothing. Forgot password? opens the
- * reset-request form and mails a six-digit code.
+ * reset-request form and mails a six-digit code. Sign up opens the first-run
+ * form for anyone with no profile on this machine yet.
  */
 export function SignInView() {
   const busy = useStore((state) => state.account.busy);
@@ -139,6 +140,21 @@ export function SignInView() {
         >
           {busy ? "Signing in…" : "Sign in"}
         </button>
+      </div>
+
+      <div className="account-foot">
+        <p className="account-switch">
+          Don&apos;t have an account?{" "}
+          <button
+            type="button"
+            className="account-link"
+            id="signinSignUp"
+            disabled={busy}
+            onClick={goToSignUp}
+          >
+            Sign up
+          </button>
+        </p>
       </div>
     </form>
   );

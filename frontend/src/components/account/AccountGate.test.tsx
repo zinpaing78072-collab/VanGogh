@@ -191,6 +191,21 @@ describe("AccountGate", () => {
     expect(document.getElementById("sidebarNav")).toBeNull();
   });
 
+  it("switches between sign-in and signup from the form links", () => {
+    seed("signed-out");
+    render(<AccountGate />);
+
+    fireEvent.click(screen.getByRole("button", { name: /sign up/i }));
+
+    expect(screen.getByRole("heading", { name: /create your profile/i })).toBeTruthy();
+    expect(getState().account.status).toBe("signup");
+
+    fireEvent.click(screen.getByRole("button", { name: /^sign in$/i }));
+
+    expect(screen.getByRole("heading", { name: /welcome back/i })).toBeTruthy();
+    expect(getState().account.status).toBe("signed-out");
+  });
+
   it("retries the launch read from the error card", async () => {
     load = reply("error", { error: "The account database is locked." });
     render(<App />);

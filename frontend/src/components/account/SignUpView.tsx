@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useStore } from "../../app/store";
-import { submitSignUp } from "../../hooks/useAccount";
+import { backToSignIn, submitSignUp } from "../../hooks/useAccount";
 import { isValidEmail } from "../../lib/profile";
 
 /**
@@ -122,6 +122,21 @@ export function SignUpView() {
         >
           {busy ? "Sending…" : "Send my code"}
         </button>
+      </div>
+
+      <div className="account-foot">
+        <p className="account-switch">
+          Already have an account?{" "}
+          <button
+            type="button"
+            className="account-link"
+            id="signupSignIn"
+            disabled={busy}
+            onClick={backToSignIn}
+          >
+            Sign in
+          </button>
+        </p>
       </div>
     </form>
   );
