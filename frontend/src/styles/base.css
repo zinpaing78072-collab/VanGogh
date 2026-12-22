@@ -2052,6 +2052,17 @@ html[data-hiatus="true"] .app-shell * {
     margin-top: 2px;
 }
 
+.account-switch {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.account-switch .account-link {
+    margin-left: 2px;
+    font-size: inherit;
+}
+
 .account-link {
     padding: 0;
     border: 0;

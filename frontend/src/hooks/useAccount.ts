@@ -376,6 +376,15 @@ export function backToSignIn(): void {
   accountBackToSignIn();
 }
 
+/**
+ * Sign in's "Don't have an account? Sign up" link: open the first-run form and
+ * supersede any sign-in request still in flight.
+ */
+export function goToSignUp(): void {
+  operationSeq += 1;
+  accountBackToSignUp();
+}
+
 /** App runs this once. Nothing else mounts until the read says signed in. */
 export function useAccount(): void {
   useEffect(() => {

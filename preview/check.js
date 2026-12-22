@@ -1185,8 +1185,19 @@ const TESTS = [
                 remember: !!document.getElementById("signinRemember"),
                 checked: (document.getElementById("signinRemember") || {}).checked,
                 forgot: !!document.getElementById("signinForgot"),
-                forgotText: ((document.getElementById("signinForgot") || {}).textContent || "").trim()
+                forgotText: ((document.getElementById("signinForgot") || {}).textContent || "").trim(),
+                signUp: !!document.getElementById("signinSignUp"),
+                switchText: ((document.querySelector(".account-switch") || {}).textContent || "").trim()
             })`));
+
+            await page.evaluate(`document.getElementById("signinSignUp").click(); true`);
+            await page.waitFor(`document.getElementById("signupForm") !== null`, 4000);
+            const signup = JSON.parse(await page.evaluate(`JSON.stringify({
+                form: !!document.getElementById("signupForm"),
+                back: !!document.getElementById("signupSignIn")
+            })`));
+            await page.evaluate(`document.getElementById("signupSignIn").click(); true`);
+            await page.waitFor(`document.getElementById("signinForm") !== null`, 4000);
 
             await typeInto(page, "signinEmail", "john@example.com");
             await typeInto(page, "signinPassword", "Starry-Night-1889");
@@ -1204,6 +1215,10 @@ const TESTS = [
                     box.remember && box.checked === false && box.forgot
                         && box.forgotText === "Forgot password?",
                     box.remember + " / checked " + box.checked + " / " + box.forgotText),
+                check("the sign-in form links to signup and back",
+                    box.signUp && box.switchText.indexOf("Don't have an account?") === 0
+                        && signup.form && signup.back,
+                    box.switchText + " / signup " + signup.form + " / back " + signup.back),
                 check("ticking Remember me sends remember true",
                     done.stats.accountRememberedSignIns === 1
                         && done.stats.accountUnrememberedSignIns === 0

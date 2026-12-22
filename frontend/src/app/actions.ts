@@ -1971,9 +1971,10 @@ export function failCreateLoad(error: string): void {
 }
 
 /**
- * Back from the code screen. There is no `clearPending` command in this slice:
- * the next `requestSignUp` replaces the Java-side pending signup, so only the
- * page's copy of the address is dropped.
+ * The signup form, from the code screen's Back or sign-in's Sign up link.
+ * There is no `clearPending` command in this slice: the next `requestSignUp`
+ * replaces the Java-side pending signup, so only the page's copy of the address
+ * is dropped.
  */
 export function accountBackToSignUp(): void {
   setState((state) =>
